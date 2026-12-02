@@ -26,6 +26,7 @@ function harness(action, fail = false) {
     officeTools: { takeSharedLink: () => null },
     loadPage: async page => { calls.push(page); location.href = 'https://example.test/app?page=' + page; },
     openPushLink: async url => calls.push(url.searchParams.get('classmateChat') || url.searchParams.get('scheduleItem')),
+    classmatePendingMessages: new Map([["chat", { content: "pending" }]]),
     learningLoop: cleanup, classmateNotifications: cleanup, dmAttachments: cleanup, mailboxView: cleanup,
     appearanceController: cleanup, studyHistoryCache: new Map([["kept", "history"]]), emailDraft: { kept: 'draft' }, scheduleQuickRequest: null, scheduleExtractionRequest: null,
     cancelScheduleVoice() {}, uploadPreviewUrls: new Map(), clearTimeout, learningStyleTimer: null,
@@ -46,12 +47,14 @@ for (const problem of ['network error', 'timeout']) {
     assert.deepEqual(h.calls, ['request']);
     assert.equal(h.context.studyHistoryCache.get('kept'), 'history');
     assert.equal(h.context.emailDraft.kept, 'draft');
+    assert.equal(h.context.classmatePendingMessages.size, 1);
     assert.equal(h.state.user.id, 'alice');
     assert.equal(h.button.disabled, false);
   });
 }
 test('successful sign-out confirms invalidation before clearing private client state', async () => {
   const h = harness('logout'); assert.equal(await h.run(), true);
+  assert.equal(h.context.classmatePendingMessages.size, 0);
   assert.equal(h.calls[0], 'request'); assert.equal(h.calls.at(-1), '/login');
   assert.equal(h.context.emailDraft.kept, undefined); assert.equal(h.context.studyHistoryCache.size, 0);
   assert.equal(h.context.deferredStudyReply, null); assert.equal(h.context.deferredStudyTasks, false);

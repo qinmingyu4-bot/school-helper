@@ -24,13 +24,14 @@ test("reminder suppression requires the selected conversation to actually be vis
 });
 
 function harness(action = "send-dm") {
-  const state = { user: { id: "alice" }, page: "classmates", activeClassmateId: "chat", classmateChatOpen: true, directMessageDrafts: { chat: "Hello" } };
+  const state = { user: { id: "alice" }, page: "classmates", activeClassmateId: "chat", classmateChatOpen: true, directMessages: [], directMessageDrafts: { chat: "Hello" } };
   const button = { dataset: { action, id: "request" }, disabled: false, classList: { toggle() {} }, setAttribute() {} };
   const buttons = [button];
   const input = { value: "Hello", focus() {} }, sbInput = { value: "PeerID" };
   const requests = [], loads = [], notices = [];
   let generation = 1;
   const context = vm.createContext({ ui: require("../public/i18n"), state, JSON,
+    classmatePendingMessages: new Map(), updateClassmatesLiveView() {},
     dmAttachments: require("../public/direct-message-attachments").createDrafts({ userId: () => state.user?.id, chatId: () => state.activeClassmateId, createId: () => "test-message-id" }),
     $: (id) => id === "dmInput" ? input : id === "classmateSbId" ? sbInput : null,
     root: { querySelector: (selector) => selector === ".chat-panel" && state.classmateChatOpen ? { dataset: { chatId: state.activeClassmateId } } : null,
@@ -51,9 +52,10 @@ test("classmate sends retain text typed during delivery, including surrounding s
   h.input.value = " Hello ";
   const sent = h.run();
   assert.equal(h.requests[0].options.body.content, "Hello");
+  assert.equal([...h.context.classmatePendingMessages.values()][0].content, "Hello");
   h.input.value = "My next message";
   h.state.directMessageDrafts.chat = "My next message";
-  h.requests[0].resolve({}); await sent;
+  h.requests[0].resolve({ message: { id: "message", mine: true, content: "Hello" } }); await sent;
   assert.equal(h.input.value, "My next message");
   assert.equal(h.state.directMessageDrafts.chat, "My next message");
   assert.equal(h.button.disabled, false);
@@ -61,10 +63,13 @@ test("classmate sends retain text typed during delivery, including surrounding s
 
 test("successful classmate delivery clears only the submitted draft", async () => {
   const h = harness(); const sent = h.run();
-  h.requests[0].resolve({}); await sent;
+  h.requests[0].resolve({ message: { id: "message", mine: true, content: "Hello" } }); await sent;
   assert.equal(h.input.value, "");
   assert.equal(h.state.directMessageDrafts.chat, "");
-  assert.deepEqual(h.loads, ["classmates"]);
+  assert.deepEqual(h.loads, []);
+  assert.equal(h.state.directMessages.length, 1);
+  assert.equal(h.state.directMessages[0].id, "message");
+  assert.equal(h.context.classmatePendingMessages.size, 0);
 });
 
 test("delivery and request decisions never navigate back after the user leaves", async () => {
@@ -103,6 +108,7 @@ test("rerendered send buttons and conflicting request actions share a pending gu
     assert.equal(h.input.value, "Hello");
     assert.equal(h.sbInput.value, "PeerID");
     assert.equal(h.notices[0], "Try again");
+    assert.equal(h.context.classmatePendingMessages.size, 0);
   }
 });
 
@@ -110,7 +116,7 @@ test("old chat delivery cannot clear a different open conversation", async () =>
   const h = harness(); const sent = h.run();
   h.state.activeClassmateId = "other-chat";
   h.input.value = "Other conversation draft";
-  h.requests[0].resolve({}); await sent;
+  h.requests[0].resolve({ message: { id: "message", mine: true, content: "Hello" } }); await sent;
   assert.equal(h.input.value, "Other conversation draft");
   assert.equal(h.state.directMessageDrafts.chat, "");
   assert.deepEqual(h.loads, []);
@@ -126,6 +132,7 @@ test("obsolete live responses stop before fetching another account's chat or clo
       updateClassmatesLiveView: () => updates.push("render"), stopClassmatesLive: () => updates.push("stop") });
     vm.runInContext(`let classmatesSyncing = false, classmatesSyncQueued = false, classmatesGeneration = 1; ${live}`, context);
     const sync = context.syncClassmatesLive();
+    assert.equal(requests[0].path, "/api/classmates/chat/messages");
     state.user = { id: "bob" };
     if (fail) requests[0].reject(Object.assign(new Error("Old session expired"), { status: 401 }));
     else requests[0].resolve({ classmates: [{ id: "chat", peer: { name: "Alice's friend" } }] });

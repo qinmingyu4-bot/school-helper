@@ -466,14 +466,23 @@ function publicCommunityPost(post, viewer) {
   };
 }
 
-async function publicClassmate(connection, viewerId) {
+async function publicClassmate(connection, viewerId, summary) {
   const peerId = (connection.userIds || []).find((id) => id !== viewerId);
   const peer = peerId ? await db.getUser(peerId) : null;
-  const messages = await db.listDirectMessages(connection.id, Infinity);
-  const last = messages[messages.length - 1] || null;
+  if (!summary) {
+    const messages = await db.listDirectMessages(connection.id, Infinity);
+    summary = { last: messages.at(-1), unread: messages.filter((message) => message.senderId !== viewerId && !message.readAt).length };
+  }
+  const last = summary.last;
+  function mediaUrl(field, kind) {
+    const value = peer.profile?.[field] || "";
+    if (!/^data:/i.test(value)) return value;
+    const image = embeddedImage(peer, kind);
+    return image ? `/api/classmates/${encodeURIComponent(connection.id)}/profile-images/${kind}/${image.version}` : "";
+  }
   return {
     id: connection.id,
-    unreadCount: messages.filter((message) => message.senderId !== viewerId && !message.readAt).length,
+    unreadCount: summary.unread,
     peer: peer
       ? {
           id: peer.id,
@@ -481,8 +490,8 @@ async function publicClassmate(connection, viewerId) {
           email: peer.email || "",
           school: peer.profile?.school || "",
           major: peer.profile?.major || "",
-          avatarUrl: peer.profile?.avatarUrl || "",
-          backgroundUrl: peer.profile?.backgroundUrl || "",
+          avatarUrl: mediaUrl("avatarUrl", "avatar"),
+          backgroundUrl: mediaUrl("backgroundUrl", "cover"),
           sbId: peer.profile?.sbId || ""
         }
       : null,
@@ -2499,12 +2508,18 @@ async function routeApi(req, res) {
     return sendJson(res, 200, { storage: await storageQuota.requestExtra(user) });
   }
 
-  const imageMatch = url.pathname.match(/^\/api\/me\/profile-images\/(avatar|cover)\/([a-f0-9]{24})$/);
+  const imageMatch = url.pathname.match(/^\/api\/(?:me|classmates\/([^/]+))\/profile-images\/(avatar|cover)\/([a-f0-9]{24})$/);
   if (imageMatch && (method === "GET" || method === "HEAD")) {
     const user = await requireUser(req, res);
     if (!user) return;
-    const image = embeddedImage(user, imageMatch[1]);
-    if (!image || image.version !== imageMatch[2]) return sendError(res, 404, "Image not found.");
+    let owner = user;
+    if (imageMatch[1]) {
+      const chat = await db.getClassmate(user.id, imageMatch[1]);
+      const peerId = chat?.userIds.find((id) => id !== user.id);
+      owner = peerId ? await db.getUser(peerId) : null;
+    }
+    const image = owner && embeddedImage(owner, imageMatch[2]);
+    if (!image || image.version !== imageMatch[3]) return sendError(res, 404, "Image not found.");
     const etag = '"' + image.version + '"';
     const headers = {
       "cache-control": "private, no-cache",
@@ -3133,7 +3148,8 @@ async function routeApi(req, res) {
   const user = await requireUser(req, res);
   if (!user) return;
   const connections = await db.listClassmates(user.id);
-  const classmates = await Promise.all(connections.map((item) => publicClassmate(item, user.id)));
+  const summaries = await db.localClassmateSummaries(connections, user.id);
+  const classmates = await Promise.all(connections.map((item) => publicClassmate(item, user.id, summaries?.get(item.id))));
   classmates.sort((a, b) =>
     Number(Boolean(b.lastMessage)) - Number(Boolean(a.lastMessage))
     || String(b.lastMessage?.createdAt || b.updatedAt).localeCompare(String(a.lastMessage?.createdAt || a.updatedAt))

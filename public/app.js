@@ -165,6 +165,7 @@
   let classmateProfileChatAtBottom = true;
   const classmateReadPending = new Set();
   const classmateMutations = new Set();
+  const classmatePendingMessages = new Map();
   const directAttachments = window.StudyBridgeDirectAttachments;
   const dmAttachments = directAttachments.createDrafts({ userId: () => state.user?.id, chatId: () => state.activeClassmateId });
   const communityMutations = new Set();
@@ -1680,6 +1681,8 @@
   }
 
   function classmateChatPage(active) {
+    const pending = classmatePendingMessages.get(JSON.stringify([state.user?.id, state.activeClassmateId]));
+    const messages = pending ? [...state.directMessages, pending] : state.directMessages;
     return ui.html`
       <section class="classmates-chat-view">
         <article class="chat-panel" data-chat-id="${esc(active?.id || "")}" aria-label="同学聊天">
@@ -1689,7 +1692,7 @@
             <div class="dm-peer"><h2>${esc(active?.peer?.name || ui.text("请选择一位同学"))}</h2>${active ? `<p>SB ID: ${esc(active.peer?.sbId || "")}${active.peer?.school ? ` · ${esc(active.peer.school)}` : ""}</p>` : ""}</div>
             <button class="dm-icon-button" data-action="refresh-classmates" title="刷新聊天" aria-label="刷新聊天"><svg aria-hidden="true"><use href="/classmates-icons.svg#refresh"></use></svg></button>
           </header>
-          <div class="dm-list" role="log" aria-label="聊天记录">${state.directMessages.length ? state.directMessages.map((msg) => `<div class="dm-row ${msg.mine ? "mine" : ""}">${!msg.mine && active ? classmateProfileAvatar(active.peer) : ""}<div class="dm ${msg.mine ? "mine" : ""}">${!msg.mine ? `<span class="dm-sender">${esc(active?.peer?.name || ui.text("同学"))}</span>` : ""}<div class="dm-content">${esc(msg.content)}</div>${directAttachments.render(msg.attachments)}<small>${esc(formatDate(msg.createdAt))}</small></div></div>`).join("") : `<p class="empty">${active ? ui.text("还没有聊天记录。先打个招呼吧。") : ui.text("选择同学后，这里会显示你们的聊天。")}</p>`}</div>
+          <div class="dm-list" role="log" aria-label="聊天记录">${messages.length ? messages.map((msg) => `<div class="dm-row ${msg.mine ? "mine" : ""}">${!msg.mine && active ? classmateProfileAvatar(active.peer) : ""}<div class="dm ${msg.mine ? "mine" : ""}">${!msg.mine ? `<span class="dm-sender">${esc(active?.peer?.name || ui.text("同学"))}</span>` : ""}<div class="dm-content">${esc(msg.content)}</div>${directAttachments.render(msg.attachments)}<small>${esc(msg.pending ? ui.text("正在发送") : formatDate(msg.createdAt))}</small></div></div>`).join("") : `<p class="empty">${state.busy ? ui.text("正在加载聊天记录…") : active ? ui.text("还没有聊天记录。先打个招呼吧。") : ui.text("选择同学后，这里会显示你们的聊天。")}</p>`}</div>
           <form class="dm-compose" data-dm-dropzone>
             <div class="dm-file-queue" aria-label="待发送附件">${dmAttachments.files().map((file, index) => {
               const preview = dmAttachments.preview(file);
@@ -2900,7 +2903,8 @@
         state.communityNotices = notices.error ? null : notices;
       }
       if (page === "classmates") {
-        const data = await api("/api/classmates");
+        const knownChat = state.classmateChatOpen && state.classmates?.classmates.some((item) => item.id === state.activeClassmateId);
+        const data = knownChat ? state.classmates : await api("/api/classmates");
         if (!isCurrent()) return;
         state.classmates = data;
         const classmates = state.classmates.classmates || [];
@@ -2909,9 +2913,17 @@
           state.classmateChatOpen = false;
         }
         if (state.classmateChatOpen && state.activeClassmateId) {
+          const previous = state.directMessages;
           const dm = await api(`/api/classmates/${state.activeClassmateId}/messages`);
           if (!isCurrent()) return;
-          state.directMessages = dm.messages || [];
+          const messages = dm.messages || [];
+          // A delivery can finish while the sender is reopening this conversation.
+          if (state.directMessages !== previous) {
+            const known = new Set([...previous, ...messages].map((item) => item.id));
+            messages.push(...state.directMessages.filter((item) => !known.has(item.id)));
+            messages.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+          }
+          state.directMessages = messages.slice(-80);
           state.directMessageReadIds = dm.readMessageIds || [];
         } else {
           state.directMessages = [];
@@ -2946,6 +2958,11 @@
       }
     } catch (error) {
       if (!isCurrent()) return;
+      if (page === "classmates" && state.classmateChatOpen && error.status === 404) {
+        state.classmateChatOpen = false;
+        state.activeClassmateId = "";
+        classmatesSyncQueued = true;
+      }
       if (page === "study" && state.studyHistoryLoading) state.studyHistoryError = error.message;
       if (page === "community") {
         state.communityError = error.message;
@@ -2964,7 +2981,7 @@
             root.insertAdjacentHTML("beforeend", `<div class="toast" role="status">${esc(state.toast)}</div>`);
           }
         } else render();
-        if (state.page === "classmates") void syncClassmatesLive();
+        if (state.page === "classmates" && classmatesSyncQueued) void syncClassmatesLive();
       }
     }
   }
@@ -3003,20 +3020,27 @@
     const isCurrent = () => state.user?.id === userId && generation === classmatesGeneration && state.page === "classmates"
       && !state.busy && chatId === state.activeClassmateId && chatOpen === state.classmateChatOpen;
     try {
-      const classmates = await api("/api/classmates");
-      if (!isCurrent()) return;
-      const selected = classmates.classmates.find((mate) => mate.id === chatId);
-      const dm = chatOpen && selected ? await api(`/api/classmates/${selected.id}/messages`) : { messages: [], readMessageIds: [] };
-      if (!isCurrent()) return;
-      state.classmates = classmates;
-      state.activeClassmateId = selected?.id || "";
-      if (!selected) state.classmateChatOpen = false;
-      state.directMessages = dm.messages || [];
-      state.directMessageReadIds = dm.readMessageIds || [];
+      if (chatOpen && chatId) {
+        const before = state.directMessages;
+        const dm = await api(`/api/classmates/${chatId}/messages`);
+        if (!isCurrent() || state.directMessages !== before || classmatePendingMessages.has(JSON.stringify([userId, chatId]))) return;
+        state.directMessages = dm.messages || [];
+        state.directMessageReadIds = dm.readMessageIds || [];
+      } else {
+        const classmates = await api("/api/classmates");
+        if (!isCurrent()) return;
+        state.classmates = classmates;
+      }
       updateClassmatesLiveView();
       requestAnimationFrame(acknowledgeClassmateRead);
     } catch (error) {
       if (isCurrent() && error.status === 401) stopClassmatesLive();
+      if (isCurrent() && chatOpen && error.status === 404) {
+        state.classmateChatOpen = false;
+        state.activeClassmateId = "";
+        classmatesSyncQueued = true;
+        render();
+      }
     } finally {
       classmatesSyncing = false;
       if (classmatesSyncQueued) {
@@ -3049,7 +3073,7 @@
     }
     const template = document.createElement("template");
     template.innerHTML = classmatesPage();
-    const selectors = state.classmateChatOpen ? [".dm-header"] : [".friend-list", ".request-box"];
+    const selectors = state.classmateChatOpen ? [".dm-header", ".dm-file-queue"] : [".friend-list", ".request-box"];
     for (const selector of selectors) {
       const current = root.querySelector(selector);
       const next = template.content.querySelector(selector);
@@ -3104,7 +3128,7 @@
 
   function updateClassmateMutationButtons() {
     root.querySelectorAll('[data-action="add-classmate"], [data-action="friend-accept"], [data-action="friend-ignore"], [data-action="send-dm"]').forEach((button) => {
-      button.disabled = classmateMutations.has(classmateMutationKey(button)) || (button.dataset.action === "send-dm" && !state.activeClassmateId);
+      button.disabled = classmateMutations.has(classmateMutationKey(button)) || (button.dataset.action === "send-dm" && (!state.activeClassmateId || state.busy));
       if (button.dataset.action === "send-dm") {
         const sending = classmateMutations.has(classmateMutationKey(button));
         button.classList.toggle("is-sending", sending);
@@ -3412,6 +3436,7 @@
         learningLoop.reset();
         classmateNotifications.stop();
         dmAttachments.reset();
+        classmatePendingMessages.clear();
         mailboxView.reset();
         for (const key of Object.keys(emailDraft)) delete emailDraft[key];
         scheduleQuickRequest?.abort();
@@ -3862,20 +3887,33 @@
         const input = $("dmInput");
         const draft = input?.value || "";
         const content = draft.trim();
-        if ((!content && !dmAttachments.files().length) || button.disabled) return;
+        if ((!content && !dmAttachments.files().length) || button.disabled || state.busy) return;
         const sent = dmAttachments.snapshot(draft);
         await runClassmateMutation(button, async (isCurrent, userId) => {
-          const attachments = sent.files.length ? await readFiles(sent.files, directAttachments.fileBytes) : [];
-          if (state.user?.id !== userId) return;
-          await api(`/api/classmates/${chatId}/messages`, { method: "POST", body: { content, attachments, clientId: sent.clientId } });
+          const key = JSON.stringify([userId, chatId]);
+          const pending = { mine: true, pending: true, content: content || sent.files.map((file) => file.name).join(", ") };
+          classmatePendingMessages.set(key, pending);
+          let result;
+          try {
+            updateClassmatesLiveView();
+            const list = root.querySelector(".dm-list");
+            if (list) list.scrollTop = list.scrollHeight;
+            const attachments = sent.files.length ? await readFiles(sent.files, directAttachments.fileBytes) : [];
+            if (state.user?.id !== userId) return;
+            result = await api(`/api/classmates/${chatId}/messages`, { method: "POST", body: { content, attachments, clientId: sent.clientId } });
+          } finally {
+            classmatePendingMessages.delete(key);
+            if (!result && state.user?.id === userId && state.page === "classmates" && state.classmateChatOpen && state.activeClassmateId === chatId) updateClassmatesLiveView();
+          }
           if (state.user?.id !== userId) return;
           dmAttachments.sent(sent);
           const currentInput = root.querySelector(".chat-panel")?.dataset.chatId === chatId ? $("dmInput") : null;
           if (currentInput?.value === draft) currentInput.value = "";
           if (state.directMessageDrafts[chatId] === draft) state.directMessageDrafts[chatId] = "";
-          if (!isCurrent() || !state.classmateChatOpen || state.activeClassmateId !== chatId) return;
-          await loadPage("classmates");
-          if (state.user?.id !== userId || state.page !== "classmates" || !state.classmateChatOpen || state.activeClassmateId !== chatId) return;
+          if (state.page !== "classmates" || !state.classmateChatOpen || state.activeClassmateId !== chatId) return;
+          const message = result.message;
+          if (!state.directMessages.some((item) => item.id === message.id)) state.directMessages = [...state.directMessages, message].slice(-80);
+          updateClassmatesLiveView();
           const list = root.querySelector(".dm-list");
           if (list) list.scrollTop = list.scrollHeight;
           $("dmInput")?.focus({ preventScroll: true });

@@ -743,6 +743,29 @@ test("account, course, upload, and persistence health check", { timeout: 90000 }
     }
   });
 
+  await t.test("classmate lists keep embedded profile images behind a peer-only URL", async () => {
+    const previous = (await request("/api/me", { cookie: bob.cookie })).data.user;
+    const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
+    const image = "data:image/png;base64," + bytes.toString("base64");
+    const update = (fields) => request("/api/me/profile", { method: "PUT", cookie: bob.cookie, body: { ...previous.profile, name: previous.name, ...fields } });
+    try {
+      assert.equal((await update({ avatarUrl: image, backgroundUrl: image })).status, 200);
+      const { classmates } = (await request("/api/classmates", { cookie: alice.cookie })).data;
+      const mate = classmates.find((item) => item.peer.id === bob.data.user.id);
+      for (const url of [mate.peer.avatarUrl, mate.peer.backgroundUrl]) {
+        assert.ok(url.startsWith(`/api/classmates/${mate.id}/profile-images/`));
+        const response = await fetch(base + url, { headers: { cookie: alice.cookie } });
+        assert.equal(response.status, 200);
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+        assert.equal((await fetch(base + url, { headers: { cookie: alice.cookie, "if-none-match": response.headers.get("etag") } })).status, 304);
+        assert.equal((await fetch(base + url, { headers: { cookie: admin.cookie } })).status, 404);
+        assert.equal((await fetch(base + url)).status, 401);
+      }
+    } finally {
+      assert.equal((await update({ avatarUrl: previous.profile.avatarUrl || "", backgroundUrl: previous.profile.backgroundUrl || "" })).status, 200);
+    }
+  });
+
   await t.test("private classmate images and files preserve bytes, authorize both peers and survive restart", async () => {
     const mate = (await request("/api/classmates", { cookie: alice.cookie })).data.classmates.find((item) => item.peer.id === bob.data.user.id);
     const route = `/api/classmates/${mate.id}/messages`;

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Load the classmate list without embedded profile photos. Fetch only the selected conversation when opening a chat and during live chat refreshes. Show outgoing messages immediately with a sending indicator and confirm them from the send response.
+
 ## 1.23.0 — 2026-11-26 — Classroom notes on desktop and tablet
 
 MINOR from AWS 1.22.6 for new note editing and tablet paper features.

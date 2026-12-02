@@ -142,3 +142,32 @@ test("recording length, size, permission errors and insecure pages have bounded,
   assert.equal(insecure.controller.supported, false); assert.equal(insecure.instances.length, 0);
   assert.match(insecure.states.at(-1).message, /导入语音/);
 });
+
+test("month/day drafts use the next local occurrence and ask only for missing details", () => {
+  const text = "1月5号我有一趟飞机从香港飞多伦多";
+  const context = inputContext({ text, timeZone: "Asia/Shanghai", selectedDate: "2026-12-04" }, new Date("2026-12-02T12:00Z"));
+  const parse = (source, today, row = {}, clarification = "") => parseInput(JSON.stringify({
+    items: [{ kind: "EVENT", title: "Flight", ...row }], clarification
+  }), context.timeZone, source, today);
+  assert.match(inputMessages(context)[0].content, /resolves to 2027-01-05/);
+  const flight = parse(text, context.today, { warning: "请确认年份。" }, "请问是哪个年份的1月5日？");
+  assert.equal(flight.items[0].date, "2027-01-05");
+  assert.deepEqual(importer.draftIssues(flight.items[0]).map(issue => issue.field), ["time"]);
+  assert.equal(flight.clarification, "");
+  assert.equal(flight.items[0].startsAt, "");
+  for (const [source, today, expected] of [
+    ["一月五日开会", "2027-01-05", "2027-01-05"], ["Jan 5 flight", "2027-01-06", "2028-01-05"],
+    ["二月二十九号出发", "2026-12-02", "2028-02-29"],
+    ["十二月三十一日放假", "2026-12-02", "2026-12-31"]
+  ]) assert.equal(parse(source, today).items[0].date, expected);
+  const overnight = parse(text, context.today, { startsAt: "2026-01-05T21:00", endsAt: "2026-01-06T05:00" }).items[0];
+  assert.equal(overnight.startsAt, "2027-01-05T21:00");
+  assert.equal(overnight.endsAt, "2027-01-06T05:00");
+  for (const phrase of ["2026年1月5号的行程", "去年1月5号的行程", "1月5号和3月1号之间", "2月30号出发"]) {
+    assert.equal(parse(phrase, context.today).items[0].date, undefined);
+  }
+  const multiple = parseInput(JSON.stringify({ items: [
+    { kind: "EVENT", title: "A", evidence: "1月5号飞" }, { kind: "EVENT", title: "B", evidence: "2月6号回" }
+  ] }), context.timeZone, "1月5号飞，2月6号回", context.today);
+  assert.deepEqual(multiple.items.map(i => i.date), ["2027-01-05", "2027-02-06"]);
+});

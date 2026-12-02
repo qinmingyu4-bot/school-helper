@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.2 — 2026-12-02 — Upcoming dates in schedule drafts
+
+- Resolve month-and-day plans without a year to the next occurrence in the schedule time zone, including today. Keep missing clock times available for review.
+
 ## 1.23.1 — 2026-12-02 — Faster classmate chats
 
 - Load the classmate list without embedded profile photos. Fetch only the selected conversation when opening a chat and during live chat refreshes. Show outgoing messages immediately with a sending indicator and confirm them from the send response.

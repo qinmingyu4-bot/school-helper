@@ -3369,10 +3369,10 @@ if (directMessageMatch && method === "POST") {
       let content, parsed;
       try {
         content = await recognize(simpleAiModel);
-        parsed = scheduleInput.parseInput(content, context.timeZone, context.text);
+        parsed = scheduleInput.parseInput(content, context.timeZone, context.text, context.today);
       } catch (error) {
         if (signal.aborted || simpleAiModel === complexAiModel || (content === undefined && error.finishReason !== "length")) throw error;
-        parsed = scheduleInput.parseInput(await recognize(complexAiModel), context.timeZone, context.text);
+        parsed = scheduleInput.parseInput(await recognize(complexAiModel), context.timeZone, context.text, context.today);
       }
       const review = scheduleImport.reviewDuplicates(parsed.items, await listUserScheduleItems(user.id, { includeCompleted: true }), { timeZone: context.timeZone });
       return sendJson(res, 200, { ...review, clarification: parsed.clarification, timeZone: context.timeZone });

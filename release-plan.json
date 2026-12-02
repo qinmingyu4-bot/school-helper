@@ -1,8 +1,8 @@
 {
-  "previousCommit": "b0dfad913ec9e201c1a82e30db8cf70f1235b7f4",
-  "previousVersion": "1.23.0",
-  "version": "1.23.1",
+  "previousCommit": "801eec216b99618b9a52d92db4fbc0d918cd42a8",
+  "previousVersion": "1.23.1",
+  "version": "1.23.2",
   "level": "patch",
-  "reason": "Reduce delays when opening existing classmate lists and conversations and confirming direct messages.",
+  "reason": "Resolve yearless calendar dates in existing natural-language schedule drafts without requesting a year.",
   "features": []
 }

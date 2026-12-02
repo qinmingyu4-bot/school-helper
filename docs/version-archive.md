@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.23.1 — 2026-12-02
+
+- PATCH from AWS 1.23.0 (`b0dfad9`). Classmate lists load profile images separately, opening a conversation reads its messages directly, and sending confirms the pending bubble in place. Source `9130ff2`.
+
 ## 1.23.0 — 2026-11-26
 
 - MINOR from AWS 1.22.6 (`ea1cc416743ce93eeb85fec29087950dd1ce32c5`). Classroom notes add tablet landscape A4 creation, compact navigation, full-width writing, bidirectional scroll handoff and sticky note resize and keyboard commands. Source: `8cb4d50`.

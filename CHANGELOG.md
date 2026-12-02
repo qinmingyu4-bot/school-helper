@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.23.1 — 2026-12-02 — Faster classmate chats
 
 - Load the classmate list without embedded profile photos. Fetch only the selected conversation when opening a chat and during live chat refreshes. Show outgoing messages immediately with a sending indicator and confirm them from the send response.
 

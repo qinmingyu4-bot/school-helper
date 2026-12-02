@@ -1,12 +1,8 @@
 {
-  "previousCommit": "ea1cc416743ce93eeb85fec29087950dd1ce32c5",
-  "previousVersion": "1.22.6",
-  "version": "1.23.0",
-  "level": "minor",
-  "reason": "Add landscape A4 tablet note creation, cross-platform sticky note shortcuts and resizing, and responsive paper scrolling.",
-  "features": [
-    "Tablet landscape A4 blank notes with full-width writing and a collapsible main menu",
-    "Sticky note edge and corner resizing and keyboard editing commands",
-    "Bidirectional paper scrolling and a compact classroom notes workspace"
-  ]
+  "previousCommit": "b0dfad913ec9e201c1a82e30db8cf70f1235b7f4",
+  "previousVersion": "1.23.0",
+  "version": "1.23.1",
+  "level": "patch",
+  "reason": "Reduce delays when opening existing classmate lists and conversations and confirming direct messages.",
+  "features": []
 }

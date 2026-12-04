@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.24.0 — 2026-12-04
+
+- MINOR from AWS 1.23.4 (`83cc8bf`) for the role-gated private beta, fixed entry and developer account role controls. The beta has independent sessions and storage.
+
 ## 1.23.4 — 2026-12-04
 
 - PATCH from AWS 1.23.3 (`cb8ce02`). Refine existing tutoring replies with a contextual invitation after a hands-on plan. An acceptance continues the task, and explicit requests for detailed instructions start directly. Source commit `07636c7`.

@@ -1,8 +1,11 @@
 {
-  "previousCommit": "cb8ce02651b68b80a0da2240fdbe4c0083a6af33",
-  "previousVersion": "1.23.3",
-  "version": "1.23.4",
-  "level": "patch",
-  "reason": "Refine existing study guidance so students can accept a walkthrough after a hands-on project plan.",
-  "features": []
+  "previousCommit": "83cc8bfaed1257ce22b40533d1f9896b87ca42e0",
+  "previousVersion": "1.23.4",
+  "version": "1.24.0",
+  "level": "minor",
+  "reason": "Introduce an isolated private beta for authorized main-site accounts.",
+  "features": [
+    "Fixed private beta entry with email verification for Admins and Co-admins",
+    "Developer console role upgrades and downgrades with beta access revocation"
+  ]
 }

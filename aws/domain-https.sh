@@ -68,7 +68,7 @@ PY
 fi
 
 # Refuse duplicate ownership of these names in another enabled virtual host.
-if grep -R -E '^[[:space:]]*server_name[^;]*(studybridge\.ink)' /etc/nginx/sites-enabled /etc/nginx/conf.d | grep -v '^/etc/nginx/sites-enabled/studybridge-domain:'; then
+if grep -R -E '^[[:space:]]*server_name[[:space:]]+([^;]+[[:space:]])?(www\.)?studybridge\.ink([[:space:]]|;)' /etc/nginx/sites-enabled /etc/nginx/conf.d | grep -v '^/etc/nginx/sites-enabled/studybridge-domain:'; then
   echo 'A different enabled site already owns the domain; review before changing it.' >&2
   exit 1
 fi

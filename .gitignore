@@ -1,5 +1,6 @@
 .data
 .env
+.env.beta
 node_modules
 .DS_Store
 *.log

@@ -67,6 +67,18 @@ test("account, course, upload, and persistence health check", { timeout: 90000 }
   });
   await start();
 
+  await t.test("the public testing_server entry always points to the private beta gate", async () => {
+    for (const [method, route] of [["GET", "/testing_server?next=/app"], ["HEAD", "/testing_server/"]]) {
+      const response = await fetch(base + route, { method, redirect: "manual" });
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), "https://beta.studybridge.ink/beta");
+      assert.equal(response.headers.get("cache-control"), "no-store");
+    }
+    const post = await fetch(base + "/testing_server", { method: "POST", redirect: "manual" });
+    assert.equal(post.status, 405);
+    assert.equal(post.headers.get("location"), null);
+  });
+
   await t.test("entry, authentication guard, and malformed input", async () => {
     assert.equal((await request("/")).status, 200);
     assert.equal((await request("/app.js")).status, 200);

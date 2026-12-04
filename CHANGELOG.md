@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.0 — 2026-12-04 — Private beta access
+
+- MINOR from 1.23.4. Admins and Co-admins can open the isolated test workspace at `/testing_server` and verify their account email. Admins can change an account between Standard, Plus and Co-admin in the developer console. A demotion revokes access on the next request.
+
 ## 1.23.4 — 2026-12-04 — Step-by-step help after project plans
 
 - Study chat can offer to guide a student through the first task after presenting the complete project plan. Accepting starts the walkthrough with the materials already in the conversation.

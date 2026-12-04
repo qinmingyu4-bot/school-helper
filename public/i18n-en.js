@@ -1368,6 +1368,10 @@ Co-admin（同时为 Plus）|Co-admin (includes Plus)
 文档|Document
 聊天|Chat
 邀请码|Invitation code
+用户身份|Account level
+前往主站管理用户身份|Manage account levels on the main site
+保存身份|Save level
+身份已更新|Account level updated
 设为普通用户|Set to Standard
 设为 Plus|Set to Plus
 暂无用户。|No users yet.

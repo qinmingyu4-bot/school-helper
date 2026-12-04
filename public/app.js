@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.23.4";
+  const VERSION = "1.24.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -2495,6 +2495,16 @@
 
   const adminRoleLabel = (role) => ui.text(role === "admin" ? "管理员" : role === "co-admin" ? "Co-admin" : "用户");
 
+  const managedLevel = user => user.role === "co-admin" ? "co-admin" : user.membershipTier;
+  function userLevelControl(user) {
+    if (user.role === "admin" || state.admin?.accountManagementUrl) return "";
+    const current = managedLevel(user);
+    const levels = [["standard", "普通用户"], ["plus", "Plus 用户"], ["co-admin", "Co-admin"]];
+    return ui.html`<select data-user-level data-current="${current}" aria-label="${ui.text("用户身份")} · ${esc(user.email)}">
+      ${levels.map(([value, label]) => `<option value="${value}" ${current === value ? "selected" : ""}>${ui.text(label)}</option>`).join("")}
+      </select><button type="button" data-action="set-user-membership" data-id="${esc(user.id)}" disabled>${ui.text("保存身份")}</button>`;
+  }
+
   function adminInvitesHtml(overview, creator) {
     const invites = overview?.invites || [];
     return ui.html`
@@ -2532,9 +2542,10 @@
         ${adminInvitesHtml(overview, true)}
         <article class="admin-section" aria-labelledby="adminUsersTitle">
           <div class="section-title"><h2 id="adminUsersTitle">用户</h2><small data-membership-count>共 ${users.length} 人 · 普通 ${users.filter(user => user.membershipTier !== "plus").length} · Plus ${users.filter(user => user.membershipTier === "plus").length}</small></div>
+          ${overview?.accountManagementUrl ? ui.html`<a href="${esc(overview.accountManagementUrl)}">${ui.text("前往主站管理用户身份")}</a>` : ""}
           <div class="admin-list">${users.length ? users.map((user) => ui.html`<div class="user-row" data-membership-user-row="${esc(user.id)}">
-            <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span>${adminRoleLabel(user.role)}</span><span class="membership-badge" data-membership="${user.membershipTier === "plus" ? "plus" : "standard"}">${user.membershipTier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户")}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
-            <div class="admin-user-controls"><dl class="admin-user-stats"><div><dt>课程</dt><dd>${user.stats?.courses || 0}</dd></div><div><dt>文档</dt><dd>${user.stats?.documents || 0}</dd></div><div><dt>聊天</dt><dd>${user.stats?.messages || 0}</dd></div></dl><div class="admin-user-actions"><button type="button" data-action="set-user-membership" data-id="${esc(user.id)}" data-tier="${user.membershipTier === "plus" ? "standard" : "plus"}" data-expected="${user.membershipTier === "plus" ? "plus" : "standard"}" ${adminMembershipPending.has(user.id) ? "disabled" : ""}>${user.membershipTier === "plus" ? ui.text("设为普通用户") : ui.text("设为 Plus")}</button>${adminUsage.buttonHtml(user.id)}</div><span class="admin-membership-status" role="status" aria-live="polite"></span></div>
+            <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span data-account-role>${adminRoleLabel(user.role)}</span><span class="membership-badge" data-membership="${user.membershipTier === "plus" ? "plus" : "standard"}">${user.membershipTier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户")}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
+            <div class="admin-user-controls"><dl class="admin-user-stats"><div><dt>课程</dt><dd>${user.stats?.courses || 0}</dd></div><div><dt>文档</dt><dd>${user.stats?.documents || 0}</dd></div><div><dt>聊天</dt><dd>${user.stats?.messages || 0}</dd></div></dl><div class="admin-user-actions">${userLevelControl(user)}${adminUsage.buttonHtml(user.id)}</div><span class="admin-membership-status" role="status" aria-live="polite"></span></div>
             ${adminUsage.summaryHtml(user.id)}
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无用户。</p>`}</div>
         </article>
@@ -4122,15 +4133,17 @@
         const userId = button.dataset.id, actorId = state.user.id;
         if (adminMembershipPending.has(userId)) return;
         const row = button.closest("[data-membership-user-row]"), status = row.querySelector(".admin-membership-status");
-        adminMembershipPending.add(userId); button.disabled = true; status.classList.remove("is-error"); status.textContent = ui.text("正在更新…");
+        const select = row.querySelector("[data-user-level]");
+        const accessLevel = select.value, expectedLevel = select.dataset.current;
+        adminMembershipPending.add(userId); select.disabled = true; button.disabled = true; status.classList.remove("is-error"); status.textContent = ui.text("正在更新…");
         try {
           const result = await api(`/api/admin/users/${encodeURIComponent(userId)}/membership`, { method: "PATCH",
-            headers: { "x-csrf-token": state.admin.membershipCsrfToken }, body: { actorId, membershipTier: button.dataset.tier, expectedTier: button.dataset.expected } });
+            headers: { "x-csrf-token": state.admin.membershipCsrfToken }, body: { actorId, accessLevel, expectedLevel } });
           if (state.user?.id !== actorId) return;
           const target = state.admin?.users.find(user => user.id === userId);
-          if (target) target.membershipTier = result.user.membershipTier;
+          if (target) Object.assign(target, { membershipTier: result.user.membershipTier, role: result.user.role });
           if (userId === actorId) applyMembership(result.user.membershipTier);
-          updateAdminMembershipLabels(); status.textContent = result.user.membershipTier === "plus" ? ui.text("已设为 Plus 用户") : ui.text("已设为普通用户");
+          updateAdminMembershipLabels(); status.textContent = ui.text("身份已更新");
         } catch (error) {
           if (state.user?.id !== actorId) return;
           status.classList.add("is-error"); status.textContent = error.message || ui.text("更新失败，请重试。");
@@ -4576,6 +4589,11 @@
   }, true);
 
   document.addEventListener("change", (event) => {
+    if (event.target.matches?.("[data-user-level]")) {
+      event.target.closest("[data-membership-user-row]").querySelector('[data-action="set-user-membership"]').disabled =
+        event.target.value === event.target.dataset.current;
+      return;
+    }
     if (event.target?.id === "profileSchool") {
       const options = $("campusOptions");
       if (options) options.innerHTML = /^(?:university of toronto|toronto university|uoft|u of t|多伦多大学)$/i.test(event.target.value.trim()) ? '<option value="St. George"></option><option value="Mississauga"></option><option value="Scarborough"></option>' : "";
@@ -4732,8 +4750,15 @@
       const user = byId.get(row.dataset.membershipUserRow); if (!user) return;
       const tier = user.membershipTier === "plus" ? "plus" : "standard", badge = row.querySelector(".membership-badge"), button = row.querySelector('[data-action="set-user-membership"]');
       badge.dataset.membership = tier; badge.textContent = tier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户");
-      button.disabled = adminMembershipPending.has(user.id);
-      if (!adminMembershipPending.has(user.id)) { button.dataset.tier = tier === "plus" ? "standard" : "plus"; button.dataset.expected = tier; button.textContent = tier === "plus" ? ui.text("设为普通用户") : ui.text("设为 Plus"); }
+      row.querySelector("[data-account-role]").textContent = adminRoleLabel(user.role);
+      if (!button) return;
+      const select = row.querySelector("[data-user-level]"), current = managedLevel(user);
+      if (select.dataset.current !== current) {
+        select.dataset.current = current;
+        select.value = current;
+      }
+      select.disabled = adminMembershipPending.has(user.id);
+      button.disabled = select.disabled || select.value === current;
     });
   }
 
@@ -4741,7 +4766,7 @@
     const fresh = new Map(overview.users.map(user => [user.id, user]));
     for (const user of state.admin?.users || []) {
       const value = fresh.get(user.id); if (!value) continue;
-      user.lastSeenAt = value.lastSeenAt; user.membershipTier = value.membershipTier;
+      user.lastSeenAt = value.lastSeenAt; user.membershipTier = value.membershipTier; user.role = value.role;
     }
     state.admin.membershipCsrfToken = overview.membershipCsrfToken;
     updateAdminActivityLabels(); updateAdminMembershipLabels();
@@ -4759,7 +4784,14 @@
       const generation = membershipGeneration;
       const result = await api("/api/me/activity", { method: "POST",
         headers: { "x-studybridge-context": state.mode === "admin" ? "admin" : "student" } });
-      if (state.user?.id === userId && result.userId === userId && generation === membershipGeneration) applyMembership(result.membershipTier);
+      if (state.user?.id === userId && result.userId === userId && generation === membershipGeneration) {
+        applyMembership(result.membershipTier);
+        if (result.role && result.role !== state.user.role) {
+          state.user = { ...state.user, role: result.role };
+          if (state.mode === "admin" && !canManageInvites()) { state.mode = "student"; state.page = "study"; }
+          render();
+        }
+      }
       report.time = Date.now();
     } catch { /* Presence failures must not interrupt studying. */ }
     finally { report.pending = false; }

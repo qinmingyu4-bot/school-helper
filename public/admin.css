@@ -91,6 +91,7 @@
 
 .admin-user-controls { display: grid; justify-items: end; gap: 12px; min-width: 0; }
 .admin-user-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-user-actions select { width: auto; min-height: 40px; font-size: 13px; }
 .admin-user-actions button { min-height: 40px; padding: 8px 12px; font-size: 12px; }
 .admin-membership-status:empty { display: none; }
 .admin-membership-status { min-height: 1.4em; color: var(--muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }

@@ -3,6 +3,7 @@
 const http = require("node:http");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { redirectBetaEntry } = require("../lib/beta-entry");
 const publicDir = path.resolve(__dirname, "../public");
 const assets = new Set([
   "/sample-course.html", "/sample-course.css", "/sample-course.js", "/sample-course-content.js",
@@ -22,8 +23,9 @@ function createPreviewServer() {
   return http.createServer(async (req, res) => {
     const host = req.headers.host || "";
     if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(host)) { res.writeHead(403); return res.end(); }
-    if (!["GET", "HEAD"].includes(req.method)) { res.writeHead(405); return res.end(); }
     const url = new URL(req.url, `http://${host}`);
+    if (redirectBetaEntry(req, res, url.pathname, "http://127.0.0.1:4361/beta")) return;
+    if (!["GET", "HEAD"].includes(req.method)) { res.writeHead(405); return res.end(); }
     if (url.pathname === "/app" && url.searchParams.get("page") === "study") {
       res.writeHead(302, { location: "https://studybridge.ink/app?page=study", "cache-control": "no-store" });
       return res.end();

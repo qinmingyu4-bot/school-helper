@@ -4,6 +4,7 @@ const fsSync = require("fs");
 const fs = require("fs/promises");
 const os = require("os");
 const path = require("path");
+const { redirectBetaEntry } = require("./lib/beta-entry");
 const { createStaticAssets } = require("./lib/static-assets");
 const {
   SESSION_COOKIE,
@@ -537,6 +538,7 @@ async function readJson(req, maxBytes = maxJsonBytes) {
 
 async function serveStatic(req, res) {
   const url = new URL(req.url, "http://localhost");
+  if (!privateBeta && redirectBetaEntry(req, res, url.pathname)) return;
   let requested;
   try {
     requested = decodeURIComponent(url.pathname);

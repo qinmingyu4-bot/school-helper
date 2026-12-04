@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- After a hands-on project plan, StudyBridge can offer to guide the student through the first task. Students can accept in the same chat to get detailed actions and a way to check their work.
+
 - Run a separate copy of StudyBridge with its own accounts, data and integrations. The owner grants or revokes access by email. Approved testers verify their mailbox before opening the beta.
 
 ## 1.23.3 — 2026-12-04 — Course design guidance from attachments

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.23.3 — 2026-12-04 — Course design guidance from attachments
 
 - Study chat uses readable attachment text to guide projects and answer independent questions. Figure references in report guidelines no longer stop a reply, and students can get help with the available information when a diagram is missing.
 

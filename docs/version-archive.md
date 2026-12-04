@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.23.3 — 2026-12-04
+
+- PATCH from AWS 1.23.2 (`4b6e190`). Study chat uses readable project materials when figure citations appear in the text and asks for missing evidence for the affected step. Source commit `295a8ac`.
+
 ## 1.23.2 — 2026-12-02
 
 - PATCH from 1.23.1. Use the schedule time zone to resolve an omitted year in upcoming plans and keep any missing clock time open for review.

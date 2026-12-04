@@ -1,8 +1,8 @@
 {
-  "previousCommit": "801eec216b99618b9a52d92db4fbc0d918cd42a8",
-  "previousVersion": "1.23.1",
-  "version": "1.23.2",
+  "previousCommit": "4b6e1900e8d8c5ab83b9e4990d07f951272a5aeb",
+  "previousVersion": "1.23.2",
+  "version": "1.23.3",
   "level": "patch",
-  "reason": "Resolve yearless calendar dates in existing natural-language schedule drafts without requesting a year.",
+  "reason": "Fix study chat incorrectly stopping when a readable attachment mentions a figure.",
   "features": []
 }

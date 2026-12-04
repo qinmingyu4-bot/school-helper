@@ -1396,6 +1396,7 @@ Co-admin（同时为 Plus）|Co-admin (includes Plus)
 聊天|Chat
 邀请码|Invitation code
 用户身份|Account level
+管理用户身份|Manage account roles
 前往主站管理用户身份|Manage account levels on the main site
 保存身份|Save level
 身份已更新|Account level updated

@@ -34,7 +34,11 @@ function harness(action, fail = false) {
     setToast: message => { state.toast = message; }, render: () => calls.push('render'),
     root: { querySelector: () => null, insertAdjacentHTML: () => calls.push('notice') }
   });
-  vm.runInContext(handler + requestWithTimeout, context);
+  const entry = source.slice(source.indexOf('  function focusAdminUsersEntry('), source.indexOf('  async function boot('));
+  context.canManageInvites = () => context.isAdmin();
+  context.feedbackView = { hasLink: () => false };
+  context.STUDENT_PAGES = ['study', 'schedule', 'classmates'];
+  vm.runInContext(handler + requestWithTimeout + entry, context);
   const button = { dataset: { action }, isConnected: true };
   return { calls, state, context, button, run: () => context.handleAction(button), expire: () => expire() };
 }
@@ -76,4 +80,18 @@ test('Google state rejects external or malformed destinations', () => {
     const oauth = startGoogleOAuth({ mode: 'login', target });
     assert.deepEqual(verifyGoogleOAuth(oauth.state, oauth.cookie).target, {});
   }
+});
+
+test('main user management entry resumes through password and Google sign-in', async () => {
+  const h = harness('login');
+  h.context.isAdmin = () => true;
+  h.context.location.href = 'https://example.test/login?page=admin&section=users';
+  h.context.$ = id => ({ value: '', focus: () => h.calls.push(id) });
+  h.context.loadPage = async page => { h.state.page = page; h.calls.push(page); };
+  await h.run();
+  assert.equal(h.state.mode, 'admin');
+  assert.deepEqual(h.calls, ['request', 'admin', 'adminUsersTitle']);
+
+  const oauth = startGoogleOAuth({ mode: 'login', target: { page: 'admin', section: 'users', redirect: 'ignored' } });
+  assert.deepEqual(verifyGoogleOAuth(oauth.state, oauth.cookie).target, { page: 'admin', section: 'users' });
 });

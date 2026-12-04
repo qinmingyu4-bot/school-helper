@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Label the account-level selector in the main developer console. Each editable account on beta links to the main user list, including when the administrator needs to sign in first.
+
 - The developer console lists updates still on beta, with their first beta date, days waiting, scope and change summary. Refresh compares the active deployments.
 
 - Study chat now has a searchable file library. Existing and new chat attachments receive stable numbers within each conversation. Select a file to insert a reference or type “文件二” / “file 2” to ask about it.

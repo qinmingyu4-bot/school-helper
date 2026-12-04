@@ -3060,7 +3060,7 @@ async function routeApi(req, res) {
       invites: invites.filter((invite) => !isResetRequest(invite)).map(publicInvite),
       resetRequests,
       creator: publicUser(admin),
-      ...(privateBeta && process.env.BETA_ROLE_ORIGIN ? { accountManagementUrl: new URL("/app", process.env.BETA_ROLE_ORIGIN).href } : {}),
+      ...(privateBeta && process.env.BETA_ROLE_ORIGIN ? { accountManagementUrl: new URL("/app?page=admin&section=users", process.env.BETA_ROLE_ORIGIN).href } : {}),
       membershipCsrfToken: hashToken(`admin-membership:${auth.tokenHash}`)
     }, { "cache-control": "private, no-store" });
   }

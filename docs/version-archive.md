@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.26.0 — 2026-12-04 — Private beta single sign-on
+
+- MINOR from AWS 1.25.0 (`7fb7be2`) for main-site single sign-on. Authorized users open their beta workspace directly, including the first visit. Existing beta profiles and courses are preserved.
+
 ## 1.25.0 — 2026-12-04
 
 - MINOR from AWS 1.24.2 (`b2a7edb`). Study chat gains a searchable, numbered attachment library and file references. The developer console compares beta updates with production and shows Users above Invitation code. Beta source `07cb161`.

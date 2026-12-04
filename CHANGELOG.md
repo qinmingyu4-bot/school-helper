@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.0 — 2026-12-04 — Private beta single sign-on
+
+- MINOR from AWS 1.25.0 (`7fb7be2`) for main-site single sign-on. Authorized users open their beta workspace directly, including the first visit. Existing beta profiles and courses are preserved.
+
 ## 1.25.0 — 2026-12-04 — Numbered chat files and developer release tracking
 
 - MINOR from 1.24.2 for two new features in study chat and the developer console.

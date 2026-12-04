@@ -37,7 +37,7 @@
     "commit": "c4d63dedf0db97c51a12e218fcabfdd13c865e5a",
     "area": ["测试服", "Private beta"],
     "title": ["主站内测入口", "Main-site beta entry"],
-    "detail": ["通过主站固定地址进入内测。", "Open the private beta from a fixed main-site address."]
+    "detail": ["主站 Admin 和 Co-admin 从固定入口直接进入个人测试工作区，首次访问自动建立测试资料。", "Admins and Co-admins open their beta workspace with their main-site account, including on the first visit."]
   },
   {
     "id": "project-walkthrough",

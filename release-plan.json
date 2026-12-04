@@ -1,12 +1,10 @@
 {
-  "previousCommit": "b2a7edb60b8fe16cb3fbff71df0bcee0aaf9b146",
-  "previousVersion": "1.24.2",
-  "version": "1.25.0",
+  "previousCommit": "7fb7be28edb36cd69f8684ca7dbf1cd7dd5b890b",
+  "previousVersion": "1.25.0",
+  "version": "1.26.0",
   "level": "minor",
-  "reason": "Add stable, searchable chat file references and a developer view of updates still waiting for production.",
+  "reason": "Enable browser-bound single sign-on from the main site into the isolated private beta workspace.",
   "features": [
-    "Numbered and searchable conversation attachment library",
-    "Beta-to-production update tracking in the developer console",
-    "Show Users before the renamed Invitation code section"
+    "Sign in to the private beta with an existing main-site Admin or Co-admin account"
   ]
 }

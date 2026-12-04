@@ -20,10 +20,10 @@ test("private beta protects the complete site and revokes existing access across
   const owner = "beta-owner@example.test";
   const tester = "google-owner@example.test";
   const roleKey = randomBytes(32).toString("hex");
-  const main = spawn(process.execPath, [path.resolve(__dirname, "../server.js")], {
+  const main = spawn(process.execPath, ["--require", path.resolve(__dirname, "fixtures/google-login-transport.js"), path.resolve(__dirname, "../server.js")], {
     env: { PATH: process.env.PATH, PORT: "0", NODE_ENV: "test", ADMIN_EMAILS: owner,
       LOCAL_DB_FILE: path.join(dir, "main.json"), SESSION_SECRET: "main-test-secret", STUDYBRIDGE_DB: "local",
-      REQUIRE_EMAIL_VERIFICATION: "false", BETA_ROLE_KEY: roleKey }, stdio: ["ignore", "pipe", "pipe"]
+      REQUIRE_EMAIL_VERIFICATION: "false", BETA_ROLE_KEY: roleKey, BETA_PREVIEW_ORIGIN: origin, GOOGLE_CLIENT_ID: "test", GOOGLE_CLIENT_SECRET: "test" }, stdio: ["ignore", "pipe", "pipe"]
   });
   const mainExited = once(main, "exit");
   t.after(async () => { main.kill(); await mainExited; });
@@ -73,10 +73,35 @@ test("private beta protects the complete site and revokes existing access across
     assert.equal((await get(route)).status, 403);
   }
   assert.equal((await get("/app", "", { accept: "text/html" })).headers.get("location"), "/beta");
-  const entry = await get("/beta");
-  assert.equal(entry.status, 200);
-  // Browsers need the same-origin referrer policy for Origin on a form POST.
-  assert.equal(entry.headers.get("referrer-policy"), "same-origin");
+  const mainGet = (route, cookie = "") => fetch(new URL(route, mainOrigin), { headers: { cookie }, redirect: "manual" });
+  async function begin(mainCookie, route = "/beta") {
+    const start = await get(route);
+    assert.equal(start.status, 303);
+    assert.equal(start.headers.get("referrer-policy"), "no-referrer");
+    const mainUrl = new URL(start.headers.get("location"));
+    assert.equal(mainUrl.origin, mainOrigin);
+    const browser = start.headers.getSetCookie()[0].split(";")[0];
+    const auth = await mainGet(mainUrl, mainCookie);
+    return { browser, auth };
+  }
+  async function finish({ auth, browser }) {
+    const callback = new URL(auth.headers.get("location"));
+    assert.equal(callback.origin, origin);
+    const result = await get(callback.pathname + callback.search, browser);
+    assert.equal(result.headers.get("location"), "/app");
+    const cookies = result.headers.getSetCookie().slice(0, 2).map(line => line.split(";")[0]).join("; ");
+    assert.equal((await get("/app", cookies)).status, 200);
+    assert.equal((await get(callback.pathname + callback.search, browser)).status, 403);
+    return cookies;
+  }
+  const entry = await mainGet("/testing_server");
+  assert.equal(entry.headers.get("location"), origin + "/beta");
+  assert.equal((await begin("")).auth.headers.get("location"), "/login?continue=testing_server");
+  assert.equal((await begin(student.cookie)).auth.status, 403);
+  const adminSso = await finish(await begin(creator.cookie, "/login"));
+  const adminProfile = (await (await get("/api/me", adminSso)).json()).user;
+  assert.equal(adminProfile.role, "admin");
+  assert.equal(adminProfile.email, owner);
   assert.equal((await post("code", { email: tester })).status, 200);
   await assert.rejects(readCode, { code: "ENOENT" });
   const admin = await enter(owner);
@@ -132,13 +157,25 @@ test("private beta protects the complete site and revokes existing access across
     assert.equal(new URL(callback.headers.get("location")).searchParams.get("googleAuth"), "ok");
     return access + "; " + callback.headers.getSetCookie().find(value => value.startsWith("sb_beta_session=")).split(";")[0];
   }
+  const oauth = await mainGet("/api/auth/google/start?continue=testing_server");
+  const state = new URL(oauth.headers.get("location")).searchParams.get("state");
+  const loggedIn = await mainGet("/api/auth/google/callback?" + new URLSearchParams({ state, code: "good" }),
+    oauth.headers.getSetCookie()[0].split(";")[0]);
+  assert.equal(loggedIn.headers.get("location"), "/testing_server");
+  const mainGoogleSession = loggedIn.headers.getSetCookie().find(line => line.startsWith("sb_session=")).split(";")[0];
+  const existingSso = await finish(await begin(mainGoogleSession));
+  assert.equal((await me(existingSso)).id, registered.id);
+  assert.ok((await (await get("/api/courses", existingSso)).json()).courses.some(course => course.name === "Beta course"));
   const existing = await googleLogin(cookie, "good");
   assert.equal((await me(existing)).id, registered.id);
   const newEmail = "new-google@example.test";
   const second = await registerMain(newEmail);
   assert.equal((await change("co-admin", "standard", second)).status, 200);
   const newSession = await googleLogin(await enter(newEmail), "new-account");
-  for (const session of [existing, newSession]) {
+  const third = await registerMain("promoted@example.test");
+  assert.equal((await change("co-admin", "standard", third)).status, 200);
+  const firstVisit = await finish(await begin(third.cookie));
+  for (const session of [existing, newSession, firstVisit]) {
     const user = await me(session);
     assert.equal(user.role, "co-admin");
     assert.equal(user.membershipTier, "plus");
@@ -157,6 +194,12 @@ test("private beta protects the complete site and revokes existing access across
     assert.equal(response.status, 201, JSON.stringify(chat));
     assert.match(chat.messages.at(-1).content, /Beta AI response/);
   }
+  const outstanding = await begin(third.cookie);
+  assert.equal((await change("plus", "co-admin", third)).status, 200);
+  const callback = new URL(outstanding.auth.headers.get("location"));
+  assert.equal((await get(callback.pathname + callback.search, outstanding.browser)).status, 403);
+  assert.equal((await get("/api/admin/invites", firstVisit)).status, 403);
+  assert.equal((await begin(third.cookie)).auth.status, 403);
   assert.equal((await change("standard", "co-admin", second)).status, 200);
   for (const route of ["/api/auth/google/start", "/api/me/ai-usage", "/api/admin/invites", "/app"]) {
     assert.equal((await get(route, newSession)).status, 403);

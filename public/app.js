@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.26.0";
+  const VERSION = "1.27.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -269,7 +269,7 @@
   const prepareProfileImage = window.StudyBridgeProfileImages.prepareImage;
   const initials = (name) => String(name || "SB").trim().slice(0, 1).toUpperCase() || "S";
   const isAdmin = () => state.user?.role === "admin";
-  const canManageInvites = () => isAdmin() || state.user?.role === "co-admin";
+  const canAccessAdminConsole = () => isAdmin() || state.user?.role === "co-admin";
   const profile = () => state.user?.profile || {};
   const profileSbId = (user = state.user) => String(user?.profile?.sbId || "").trim();
   const hasProfileSchool = () => Boolean(String(profile().school || "").trim());
@@ -589,10 +589,10 @@
     const p = profile();
     const navOrder = ["community", "classmates", "schedule", "study", "grades", "tools", "email"];
     const userNav = navOrder.map((page) => navButton(page)).join("");
-    const devSwitch = canManageInvites()
+    const devSwitch = canAccessAdminConsole()
       ? ui.html`<div class="mode-switch">
           <button class="${state.mode === "student" ? "active" : ""}" data-action="mode-student">用户端</button>
-          <button class="${state.mode === "admin" ? "active" : ""}" data-action="mode-admin">${ui.text(isAdmin() ? "开发者端" : "Plus 邀请码")}</button>
+          <button class="${state.mode === "admin" ? "active" : ""}" data-action="mode-admin">${ui.text(isAdmin() ? "开发者端" : "Co-admin 工作台")}</button>
         </div>`
       : "";
     return ui.html`
@@ -888,7 +888,7 @@
       <div class="app-shell${fullChat ? " classmate-chat-shell" : ""}${admin ? " admin-shell" : ""}">
         ${sidebarHtml(fullChat)}
         <main class="workspace${state.mode !== "admin" && state.page === "study" ? " study-workspace" : state.page === "grades" ? " grades-workspace" : ""}${state.mode !== "admin" && state.page === "classmates" ? " classmates-workspace" : ""}${fullChat ? " classmate-chat-workspace" : ""}${admin ? " admin-workspace" : ""}" id="workspace" data-course-id="${esc(state.activeCourseId)}" data-conversation-id="${esc(state.activeConversationId)}">
-          <header class="mobile-page-bar"><button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Plus 邀请码" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong>${state.page === "study" ? ui.markup('<button type="button" data-mobile-action="study-panel" aria-expanded="false">课程与资料</button>') : "<span></span>"}</header>
+          <header class="mobile-page-bar"><button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong>${state.page === "study" ? ui.markup('<button type="button" data-mobile-action="study-panel" aria-expanded="false">课程与资料</button>') : "<span></span>"}</header>
           ${content}
         </main>
       </div>
@@ -907,7 +907,7 @@
 
   function routeHtml() {
     if (!state.user) return authHtml(state.authMode);
-    if (state.mode === "admin" && canManageInvites()) return shellHtml(adminPage());
+    if (state.mode === "admin" && canAccessAdminConsole()) return shellHtml(adminPage());
     const pages = {
       study: studyPage,
       grades: () => `<div id="grade-module" data-user-id="${esc(state.user.id)}" aria-label="${esc(ui.text("成绩规划"))}"></div>`,
@@ -2612,7 +2612,7 @@
 
   async function refreshReleaseQueue() {
     const owner = state.user?.id;
-    if (!isAdmin() || (releaseQueueView.owner === owner && releaseQueueView.loading)) return;
+    if (!canAccessAdminConsole() || (releaseQueueView.owner === owner && releaseQueueView.loading)) return;
     const view = { owner, loading: true, report: releaseQueueView.owner === owner ? releaseQueueView.report : null };
     releaseQueueView = view;
     const paint = () => {
@@ -2631,8 +2631,9 @@
     const overview = state.admin;
     if (!isAdmin()) {
       return ui.html`
-        ${pageHeader("", ui.text("Plus 邀请码"), ui.text("生成邀请码或升级已注册用户，共用每月 3 个名额。每月 1 日按北京时间重置。"), false)}
+        ${pageHeader("", ui.text("Co-admin 工作台"), ui.text("生成邀请码或升级已注册用户，共用每月 3 个名额。每月 1 日按北京时间重置。"), false)}
         <section class="admin-management">${adminInvitesHtml(overview, false)}</section>
+        ${releaseQueueHtml()}
       `;
     }
     const users = overview?.users || [];
@@ -3055,7 +3056,8 @@
         state.courses = data.courses || [];
         if (state.tool !== "notes" && (!officeTools.supports(state.tool || "docs") || state.toolView === "generate")) await creativeTools.load(creativeContext());
       }
-      if (page === "admin" && canManageInvites()) {
+      if (page === "admin" && canAccessAdminConsole()) {
+        void refreshReleaseQueue();
         if (!isAdmin()) {
           const invitations = await api("/api/admin/invites");
           if (!isCurrent()) return;
@@ -3064,7 +3066,6 @@
         } else {
           const overview = await api("/api/admin/overview");
           if (!isCurrent()) return;
-          void refreshReleaseQueue();
           const [status, storageReport] = await Promise.all([
             api("/api/admin/system-status").catch(() => state.status),
             api("/api/admin/storage").catch(() => null)
@@ -3582,7 +3583,7 @@
         return;
       }
       if (action === "mode-admin") {
-        if (!canManageInvites()) return;
+        if (!canAccessAdminConsole()) return;
         state.mode = "admin";
         localStorage.setItem("studybridge.mode", "admin");
         await loadPage("admin");
@@ -4605,7 +4606,7 @@
   }
 
   function entryMode(url, preferredMode) {
-    if (!canManageInvites()) return "student";
+    if (!canAccessAdminConsole()) return "student";
     if (isAdmin() && feedbackView.hasLink()) return "admin";
     const page = url.searchParams.get("page");
     if (page === "admin") return "admin";
@@ -4934,7 +4935,7 @@
         applyMembership(result.membershipTier);
         if (result.role && result.role !== state.user.role) {
           state.user = { ...state.user, role: result.role };
-          if (state.mode === "admin" && !canManageInvites()) { state.mode = "student"; state.page = "study"; }
+          if (state.mode === "admin" && !canAccessAdminConsole()) { state.mode = "student"; state.page = "study"; }
           render();
         }
       }

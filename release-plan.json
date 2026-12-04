@@ -1,10 +1,10 @@
 {
-  "previousCommit": "7fb7be28edb36cd69f8684ca7dbf1cd7dd5b890b",
-  "previousVersion": "1.25.0",
-  "version": "1.26.0",
+  "previousCommit": "321eeae988ccae058154d983881bfe01591148b1",
+  "previousVersion": "1.26.0",
+  "version": "1.27.0",
   "level": "minor",
-  "reason": "Add direct Plus upgrades by Co-admins and enforce a shared monthly allowance across invitations and upgrades.",
+  "reason": "Extend the release comparison feature to a new account role.",
   "features": [
-    "Three monthly Plus grants per Co-admin shared across invitations and direct upgrades of registered Standard accounts"
+    "Grant Co-admins read-only access to pending beta updates from their console, including manual refresh."
   ]
 }

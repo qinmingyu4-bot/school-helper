@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.0 — 2026-12-04
+
+- MINOR from 1.26.0 (`321eeae`). Grant Co-admins read-only access to pending beta updates from their console, including manual refresh.
+
 ## 1.26.0 — 2026-12-04 — Monthly Co-admin Plus grants
 
 - Co-admins can upgrade registered Standard accounts by email. Each Co-admin shares three grants per Beijing calendar month across direct upgrades and single-use Plus invitations. Existing current-month invitation records count toward the allowance.

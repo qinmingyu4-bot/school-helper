@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.27.0 — 2026-12-04
+
+- MINOR from 1.26.0 (`321eeae`). Grant Co-admins read-only access to pending beta updates from their console, including manual refresh.
+
 ## 1.26.0 — 2026-12-04
 
 - MINOR from AWS 1.25.0 (`7fb7be2`). Add direct delegated Plus upgrades and a shared monthly grant limit. Source `b1da3ce`.

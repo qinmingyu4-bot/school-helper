@@ -70,8 +70,11 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
   seed.sessions[legacyAdminToken] = { tokenHash: legacyAdminToken, userId: legacyAdmin.id, expiresAt: Date.now() + 3600000 };
   seed.invites.delegatedLegacy = { id: "delegatedLegacy", code: "LEGACY-DELEGATED", label: "Old invite", role: "admin", createdBy: legacyAdmin.id };
   await fs.writeFile(file, JSON.stringify(seed));
+  const releaseCatalog = path.join(directory, "beta-updates.json");
+  const pending = { ...require("../releases/beta-updates.json")[0], id: "fixture-pending" };
+  await fs.writeFile(releaseCatalog, JSON.stringify([pending]));
   const child = spawn(process.execPath, ["--require", "./tests/fixtures/membership-google.js", "server.js"], {
-    cwd: path.resolve(__dirname,".."), env: { ...process.env, NODE_ENV:"test",PORT:"0",STUDYBRIDGE_DB:"local",LOCAL_DB_FILE:file,LOCAL_DB_BACKUP_DISABLED:"true",
+    cwd: path.resolve(__dirname,".."), env: { ...process.env, BETA_RELEASE_CATALOG_FILE: releaseCatalog, NODE_ENV:"test",PORT:"0",STUDYBRIDGE_DB:"local",LOCAL_DB_FILE:file,LOCAL_DB_BACKUP_DISABLED:"true",
       REQUIRE_INVITE_CODE:"true", REQUIRE_EMAIL_VERIFICATION:"false",ADMIN_EMAILS:"admin@example.test",OWNER_INVITE_CODE:"bootstrap-plus-owner", SESSION_SECRET:secret,
       GOOGLE_CLIENT_ID:"fixture-client",GOOGLE_CLIENT_SECRET:"fixture-secret",GOOGLE_REDIRECT_URI:"http://localhost/api/auth/google/callback",APP_BASE_URL:"http://localhost",
       OPENAI_API_KEY:"",SMTP_HOST:"",SMTP_USER:"",SMTP_PASS:"" },stdio:["ignore","pipe","pipe"]
@@ -115,13 +118,17 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     const login=await request("/api/auth/login",credentials("plain@example.test"));assert.equal(login.data.user.id,plain.data.user.id);assert.equal(login.data.user.membershipTier,"standard");
     const raw=JSON.parse(await fs.readFile(file,"utf8"));assert.equal(raw.users[plain.data.user.id].membershipTier,"standard");
   });
-  await t.test("Co-admin sessions only see their own Plus invitations and cannot use creator APIs", async () => {
+  await t.test("Co-admin sessions can read pending releases, see their own Plus invitations and cannot use creator-only APIs", async () => {
     const route = "/api/admin/invites";
     const ownerInvite = await makeInvite();
     const cookie = "sb_session=legacy-admin-session";
     const account = await request("/api/me", undefined, cookie);
     assert.equal(account.data.user.role, "co-admin");
     assert.equal((await request(route, undefined, plain.cookie)).status, 403);
+    const queue = await request("/api/admin/release-queue", undefined, cookie);
+    assert.equal(queue.status, 200);
+    assert.equal(queue.response.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(queue.data.pending.map(item => item.id), [pending.id]);
     const ownList = await request(route, undefined, cookie);
     assert.equal(ownList.status, 200);
     assert.equal(ownList.response.headers.get("cache-control"), "private, no-store");

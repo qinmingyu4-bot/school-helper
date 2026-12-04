@@ -78,6 +78,8 @@ release numbers unchanged.
 
 Start new product features from the current private beta integration branch (`codex/private-beta`). Merge tested task changes there for owner acceptance. Advance production only after the owner approves the tested changes, using the existing release policy and latest production baseline. See `docs/private-beta.md`.
 
+Record each user-visible beta deployment in `releases/beta-updates.json` with its stable ID and actual first beta date (Asia/Shanghai). Preserve that date on fixes. For selective production releases, carry the catalog entries for exactly the features being shipped. See `docs/private-beta.md`.
+
 ## AWS Deployment
 
 Pushing to main triggers .github/workflows/deploy.yml. Application changes must

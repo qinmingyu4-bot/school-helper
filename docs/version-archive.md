@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.25.0 — 2026-12-04
+
+- MINOR from AWS 1.24.2 (`b2a7edb`). Study chat gains a searchable, numbered attachment library and file references. The developer console compares beta updates with production and shows Users above Invitation code. Beta source `07cb161`.
+
 ## 1.24.2 — 2026-12-04
 
 - PATCH from 1.24.1 (`1042bfa`). Clarify the existing developer account role controls and fix navigation to the main user list after sign-in. Source `dbd7fc1`.

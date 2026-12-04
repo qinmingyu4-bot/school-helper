@@ -49,6 +49,7 @@ async function getChatCourse(userId, courseId) {
   // A virtual, account-scoped space reuses durable chat storage without creating a course.
   return courseId === chatSpaces.general.id ? { ...chatSpaces.general, userId } : db.getCourse(userId, courseId);
 }
+const chatFileLibrary = require("./lib/chat-file-library");
 const { buildMaterialContext, selectStudyVisuals } = require("./lib/study-context");
 const { groundingInstruction, missingStudyVisuals } = require("./lib/study-grounding");
 const { expandStudySearch } = require("./lib/study-search");
@@ -122,6 +123,11 @@ if (!privateBeta) {
   loadEnvFile();
 }
 
+const releaseInventory = require("./lib/release-queue");
+const inspectReleaseQueue = releaseInventory.createReleaseQueue({
+  beta: privateBeta,
+  betaCatalogPath: process.env.BETA_RELEASE_CATALOG_FILE || undefined
+});
 const db = new StudyBridgeDatabase();
 const aiCosts = createAiCosts({ db });
 const loginAttempts = createLoginAttempts();
@@ -1093,7 +1099,7 @@ function chatAttachmentLabel(attachments = []) {
 
 function chatAttachmentMetadata(courseId, reference, attachments) {
   return attachments.map((item, index) => ({
-    name: item.name, kind: item.kind, mime: item.mime, size: item.size,
+    name: item.name, kind: item.kind, mime: item.mime, size: item.size, excerpt: chatFileLibrary.excerpt(item),
     ...(item.kind === "image" && /^data:image\/(png|jpeg|webp|gif|avif|bmp);base64,/i.test(item.dataUrl || "")
       ? { url: `/api/courses/${encodeURIComponent(courseId)}/attachments/${encodeURIComponent(reference)}?index=${index}` } : {})
   }));
@@ -1581,14 +1587,15 @@ async function callAi(messages, model = simpleAiModel, stream = null) {
   return callAiWithChatCompletions(messages, model, stream);
 }
 
-async function studyAnswerContext({ user, course, conversationId = courseConversations.DEFAULT_ID, message, mode, attachments, signal, email = false }) {
+async function studyAnswerContext({ user, course, conversationId = courseConversations.DEFAULT_ID, message, mode, attachments, referencedFiles = [], signal, email = false }) {
   const [documents, history, scheduleItems, weatherContext, savedAttachments] = await Promise.all([
-    course.chatType === "general" ? [] : db.listDocuments(user.id, course.id).then(items => items.filter(doc => !doc.blankNote)),
+    referencedFiles.length || course.chatType === "general" ? [] : db.listDocuments(user.id, course.id).then(items => items.filter(doc => !doc.blankNote)),
     db.listMessages(user.id, course.id, 80, conversationId),
     course.chatType === "general" && !/deadline|\bdue\b|\bddl\b|考试|作业|截止|提醒|日程/i.test(message) ? [] : listUserScheduleItems(user.id),
     getWeatherContextForQuestion(message, user),
-    db.listChatAttachments(user.id, course.id, conversationId)
+    referencedFiles.length ? [...referencedFiles, ...attachments] : db.listChatAttachments(user.id, course.id, conversationId)
   ]);
+  if (referencedFiles.length) attachments = savedAttachments;
   const documentPdfs = (await Promise.all(documents.filter((doc) => doc.hasSourcePdf).map(async (doc) => {
     try {
       const file = await db.readMaterial(user.id, course.id, `DOCFILE#${doc.id}#PDF`);
@@ -2313,6 +2320,13 @@ async function routeApi(req, res) {
     return sendError(res, 404, "Task not found.");
   }
 
+  if (url.pathname === "/api/release-inventory" && method === "GET" && !privateBeta) {
+    return sendJson(res, 200, releaseInventory.shipped());
+  }
+  if (url.pathname === "/api/admin/release-queue" && method === "GET") {
+    if (!await requireAdmin(req, res)) return;
+    return sendJson(res, 200, await inspectReleaseQueue());
+  }
   if (url.pathname === "/api/health") {
     const health = await serviceHealth();
     return sendJson(res, health.ok ? 200 : 503, { ...health, schedulePush: schedulePush.health() });
@@ -3927,6 +3941,13 @@ if (directMessageMatch && method === "POST") {
       const project = await summarizeStudyChat({ userId: user.id, course, conversation, language: body.language === "en" ? "en" : "zh-CN" });
       return sendJson(res, 200, { project });
     }
+    if (child === "file-library" && method === "GET") {
+      const conversationId = url.searchParams.get("conversationId") || courseConversations.DEFAULT_ID;
+      if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");
+      res.setHeader("Cache-Control", "private, no-store");
+      const files = await chatFileLibrary.list(db, user.id, courseId, conversationId);
+      return sendJson(res, 200, { files: files.map(({ number, name, kind, excerpt }) => ({ number, name, kind, excerpt })) });
+    }
     if (child === "messages" && method === "GET") {
       const conversationId = url.searchParams.get("conversationId") || courseConversations.DEFAULT_ID;
       if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");
@@ -4004,9 +4025,10 @@ if (directMessageMatch && method === "POST") {
       if (!message) return sendError(res, 400, "Message is required.");
       const effectiveUser = body.learningStyle && typeof body.learningStyle === "object" && !Array.isArray(body.learningStyle)
         ? { ...user, preferences: learningStyle.normalize(body.learningStyle) } : user;
-      const context = { user: effectiveUser, course, conversationId, message, mode, attachments, email };
+      const referencedFiles = await chatFileLibrary.resolve(db, user.id, courseId, conversationId, message);
+      const context = { user: effectiveUser, course, conversationId, message, mode, attachments, email, referencedFiles };
       if (body.background === true && course.chatType !== "general" && process.env.OPENAI_API_KEY) {
-        let sources = attachments.map((item, index) => ({ ...item, id: `upload:${index}` }));
+        let sources = [...attachments.map((item, index) => ({ ...item, id: `upload:${index}` })), ...referencedFiles];
         if (!sources.length && require("./lib/problem-set").wantsWholeSet(message, mode)) {
           const available = await studySources({ userId: user.id, courseId, conversationId });
           const retained = available.filter((source) => source.id.startsWith("attachment:"));

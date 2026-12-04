@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.25.0 — 2026-12-04 — Numbered chat files and developer release tracking
+
+- MINOR from 1.24.2 for two new features in study chat and the developer console.
+
+- In the developer console, Users now appears directly above Invitation code (previously Plus invitations).
+
+- The developer console lists updates still on beta, with their first beta date, days waiting, scope and change summary. Refresh compares the active deployments.
+
+- Study chat now has a searchable file library. Existing and new chat attachments receive stable numbers within each conversation. Select a file to insert a reference or type “文件二” / “file 2” to ask about it.
+
 ## 1.24.2 — 2026-12-04 — Account role management
 
 - The developer console links directly to its user list and labels each editable account’s role selector. Private beta links point to the main console’s user list and preserve the destination through password and Google sign-in.

@@ -48,3 +48,18 @@
 .chat-image-dialog > img { display: block; max-width: 100%; width: auto; height: auto; max-height: calc(100dvh - 140px); margin: auto; object-fit: contain; }
 .chat-image-dialog p:empty { display: none; }
 .chat-image:focus-visible, .chat-image-dialog button:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+
+.composer .chat-file-library { min-width:0; color:var(--ink); font:inherit; }
+.chat-file-library summary { width:fit-content; padding:4px 6px; font-size:13px; cursor:pointer; }
+.chat-file-library summary small { margin-inline-start:4px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.file-library-body { padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+.chat-file-library input { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; color:var(--ink); background:var(--soft); font:inherit; font-size:13px; }
+.file-results { max-height:min(24dvh,200px); overflow:auto; padding-block:4px; color:var(--muted); font-size:13px; }
+.composer .file-results button { width:100%; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:baseline; gap:8px; border:0; background:transparent; color:var(--ink); text-align:start; padding:7px 2px; font:inherit; }
+.file-results button + button { border-top:1px solid var(--line); }
+.composer .file-results button:hover { background:var(--soft); }
+.file-number { background:var(--soft); border-radius:4px; padding-inline:5px; font-variant-numeric:tabular-nums; }
+.file-text { min-width:0; overflow-wrap:anywhere; }
+.file-text small,.file-use { color:var(--muted); font-size:12px; }
+@media (pointer:coarse) { .chat-file-library summary,.composer .file-results button { min-height:44px; } }
+@media (max-width:560px) { .file-text small { display:block; } .chat-file-library input { font-size:16px; } }

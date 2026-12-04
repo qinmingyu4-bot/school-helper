@@ -329,3 +329,18 @@ test("DynamoDB read acknowledgements update only the recipient's displayed messa
   assert.equal(rows[1].readAt, undefined);
   assert.equal(rows[2].readAt, undefined);
 });
+
+test("chat file numbers remain stable across concurrent library reads, removal and late uploads", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "chat-numbers-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const db = new StudyBridgeDatabase();
+  db.dynamo = null;
+  db.local = new (require("../lib/local-store").LocalStore)(path.join(dir, "db.json"));
+  const groups = [{ id: "a", files: [{}, {}] }, { id: "b", files: [{}] }];
+  const assign = groups => db.chatFileNumbers("user", "course", "chat", groups);
+  for (const numbers of await Promise.all([assign(groups), assign(groups)])) assert.deepEqual(numbers, { a: 1, b: 3 });
+  const remaining = await assign([{ id: "c", files: [{}] }, groups[1]]);
+  assert.equal(remaining.b, 3);
+  assert.equal(remaining.c, 4);
+  assert.equal((await db.chatFileNumbers("user", "course", "other", [groups[1]])).b, 1);
+});

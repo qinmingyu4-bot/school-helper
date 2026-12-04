@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.24.2";
+  const VERSION = "1.25.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -1111,6 +1111,52 @@
     return `<svg aria-hidden="true" viewBox="0 0 24 24">${pending ? '<rect x="5" y="5" width="14" height="14" rx="2"/>' : '<path d="M12 19V5m-7 7 7-7 7 7"/>'}</svg>`;
   }
 
+  function bindChatFileLibrary(panel) {
+    const courseId = state.activeCourseId, conversationId = state.activeConversationId;
+    const search = panel.querySelector("input"), results = panel.querySelector(".file-results");
+    const count = panel.querySelector("summary small");
+    let files = [], request = 0, loaded = false;
+    function display() {
+      const normalize = value => String(value).normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+      const query = normalize(search.value);
+      const matches = files.filter(file => normalize(`文件${file.number} File ${file.number} ${file.name} ${file.excerpt}`).includes(query));
+      results.innerHTML = matches.map(file => {
+        const label = ui.message`文件 ${file.number}`;
+        const description = file.excerpt || ui.text(file.kind === "image" ? "图片附件" : "暂无可读文字");
+        return `<button type="button" data-file-number="${file.number}" aria-label="${esc(ui.message`引用 ${label} · ${file.name}`)}"><span class="file-number">${esc(label)}</span><span class="file-text">${esc(file.name)} <small>（${esc(description)}）</small></span><span class="file-use">${ui.text("引用")}</span></button>`;
+      }).join("") || esc(ui.text(files.length ? "没有匹配的文件。" : "此对话还没有已发送的附件。"));
+    }
+    panel.refreshFiles = async () => {
+      const version = ++request;
+      if (!loaded) results.textContent = ui.text("正在读取文件库…");
+      try {
+        const data = await api(`/api/courses/${encodeURIComponent(courseId)}/file-library?conversationId=${encodeURIComponent(conversationId)}`);
+        if (!panel.isConnected || version !== request) return;
+        files = data.files;
+        count.textContent = String(files.length);
+        loaded = true;
+        display();
+      } catch {
+        if (panel.isConnected && version === request) {
+          loaded = false;
+          results.textContent = ui.text("文件库暂时无法读取，重新展开可重试。");
+        }
+      }
+    };
+    search.oninput = () => { if (loaded) display(); };
+    panel.ontoggle = () => { if (panel.open) panel.refreshFiles(); };
+    results.onclick = event => {
+      const button = event.target.closest("[data-file-number]"), input = $("chatInput");
+      if (!button || !input) return;
+      const number = Number(button.dataset.fileNumber);
+      const label = input.value ? ui.message`文件 ${number}` : ui.message`请参考文件 ${number}，`;
+      input.setRangeText(label, input.selectionStart, input.selectionEnd, "end");
+      input.focus();
+      studyComposer.resize();
+    };
+    panel.refreshFiles();
+  }
+
   function composerHtml() {
     return ui.html`
       <footer class="composer composer-light" data-chat-dropzone="true">
@@ -1120,6 +1166,7 @@
           </select></label>`}
           <div class="quick-prompts" aria-label="${isGeneralChat() ? ui.text("自由问答快捷问题") : ui.text("学习快捷指令")}">${quickPromptsHtml()}</div>
         </div>
+        <details class="chat-file-library" data-owner="${esc(state.user?.id)}" data-language="${ui.getLanguage()}"><summary>对话文件库 <small></small></summary><div class="file-library-body"><input type="search" aria-label="搜索对话文件" placeholder="搜索编号、文件名或内容"><div class="file-results" aria-live="polite"></div></div></details>
         <div class="compose-row">
           <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
           <input id="chatFile" class="hidden" type="file" multiple accept="${SUPPORTED_UPLOAD_ACCEPT},*/*">
@@ -1328,6 +1375,9 @@
     state.uploadFiles = [];
     if (input) input.value = "";
     render();
+    const refreshFiles = () => {
+      if (files.length && studyReplyKey() === reply.key) document.querySelector(".chat-file-library")?.refreshFiles?.();
+    };
     let attempt;
     try {
       const attachments = await readFiles(files);
@@ -1356,6 +1406,7 @@
       if (!(response.headers.get("content-type") || "").includes("text/event-stream")) {
         // Keep compatibility with a server that has not yet received the update.
         const data = await response.json();
+        refreshFiles();
         if (data.job && studyTasks) {
           Object.assign(reply.user, data.message); reply.userNeedsRender = true; reply.started = true;
           Object.assign(reply.assistant, { id: data.job.assistantId, studyJobId: data.job.id, studyTask: data.job, content: data.job.content, pending: false });
@@ -1374,6 +1425,7 @@
         await window.StudyBridgeChatStream.readEvents(response, ({ event, data }) => {
           const packet = JSON.parse(data);
           if (event === "start") {
+            refreshFiles();
             Object.assign(reply.user, packet.message);
             reply.userNeedsRender = true;
             reply.started = true;
@@ -2513,7 +2565,7 @@
     const invites = overview?.invites || [];
     return ui.html`
         <article class="admin-section" aria-labelledby="adminInvitesTitle">
-          <div class="section-title"><h2 id="adminInvitesTitle">${ui.text(creator ? "Plus 邀请码" : "我生成的邀请码")}</h2><small>共 ${invites.length} 个</small></div>
+          <div class="section-title"><h2 id="adminInvitesTitle">${ui.text(creator ? "邀请码" : "我生成的邀请码")}</h2><small>共 ${invites.length} 个</small></div>
           <div class="admin-invite-form${creator ? "" : " is-plus-only"}">
             <label class="admin-invite-label" for="inviteLabel">备注<input id="inviteLabel" maxlength="80" placeholder="例如 Kevin / ECO101 小组"></label>
             ${creator ? ui.html`<label for="inviteRole">权限角色<select id="inviteRole"><option value="student">Plus 用户</option><option value="co-admin">Co-admin（同时为 Plus）</option></select></label>` : ""}
@@ -2525,6 +2577,46 @@
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无邀请码。</p>`}</div>
         </article>
     `;
+  }
+
+  let releaseQueueView = {};
+  function releaseQueueHtml() {
+    const view = releaseQueueView.owner === state.user?.id ? releaseQueueView : {};
+    const data = view.report;
+    const en = ui.getLanguage() === "en", lang = en ? 1 : 0;
+    const status = data?.unavailable === "production" ? ui.text("暂时无法核对正式服版本。")
+      : data?.unavailable === "beta" ? ui.text("暂时无法读取测试服清单。")
+      : data?.unavailable ? ui.text("暂时无法读取发布状态。")
+      : data ? ui.message`已核对正式版 ${data.version} · ${formatDate(data.checkedAt)}` : ui.text("正在核对发布状态…");
+    const pending = data?.pending;
+    return ui.html`<section class="admin-management release-queue" id="adminReleaseQueue" aria-labelledby="releaseQueueTitle">
+      <div class="admin-section">
+        <div class="section-title"><div><h2 id="releaseQueueTitle">待发布更新 ${pending ? `<small>(${pending.length})</small>` : ""}</h2>
+        <small role="status">${esc(status)}</small></div><button type="button" data-action="refresh-release-queue" ${view.loading ? "disabled" : ""}>重新核对</button></div>
+        ${pending?.length ? `<ul class="release-list">${pending.map(row => ui.html`<li>
+          <div class="admin-record-details"><b>${esc(row.title[lang])}</b><p class="admin-record-note">${esc(row.detail[lang])}</p>
+          <div class="admin-record-meta"><span>${esc(row.area[lang])}</span>${row.commit ? `<a href="https://github.com/qinmingyu4-bot/school-helper/commit/${esc(row.commit)}" target="_blank" rel="noopener noreferrer">${esc(ui.text("提交"))} ${esc(row.commit.slice(0,7))}</a>` : ""}</div></div>
+          <div class="release-timing"><span>${esc(ui.text("首次上测试服"))} <time datetime="${esc(row.betaDate)}">${esc(row.betaDate)}</time></span>
+          <small>${esc(row.days === 0 ? ui.text("今天进入测试") : ui.message`已等待 ${row.days} 天`)}</small></div>
+        </li>`).join("")}</ul>` : pending ? ui.html`<p class="muted">测试服中的更新均已发布。</p>` : ""}
+      </div></section>`;
+  }
+
+  async function refreshReleaseQueue() {
+    const owner = state.user?.id;
+    if (!isAdmin() || (releaseQueueView.owner === owner && releaseQueueView.loading)) return;
+    const view = { owner, loading: true, report: releaseQueueView.owner === owner ? releaseQueueView.report : null };
+    releaseQueueView = view;
+    const paint = () => {
+      if (releaseQueueView === view && state.user?.id === owner && state.mode === "admin") {
+        const panel = $("adminReleaseQueue");
+        if (panel) panel.outerHTML = releaseQueueHtml();
+      }
+    };
+    paint();
+    try { view.report = await api("/api/admin/release-queue"); }
+    catch { view.report = { unavailable: "request" }; }
+    finally { view.loading = false; paint(); }
   }
 
   function adminPage() {
@@ -2539,12 +2631,12 @@
     const manageUsersLink = ui.html`<a href="${esc(overview?.accountManagementUrl || "#adminUsersTitle")}">${ui.text(overview?.accountManagementUrl ? "前往主站管理用户身份" : "管理用户身份")}</a>`;
     return ui.html`
       ${pageHeader("CREATOR CONSOLE", ui.text("开发者端"), ui.text("查看使用情况，管理用户和邀请码。"), false, manageUsersLink)}
+      ${releaseQueueHtml()}
       ${window.StudyBridgeStorage?.adminHtml(overview?.storageReport) || ""}
       ${adminUsage.html()}
       ${feedbackView.html()}
       ${adminStatusHtml()}
       <section class="admin-management">
-        ${adminInvitesHtml(overview, true)}
         <article class="admin-section" aria-labelledby="adminUsersTitle">
           <div class="section-title"><h2 id="adminUsersTitle" tabindex="-1">用户</h2><small data-membership-count>共 ${users.length} 人 · 普通 ${users.filter(user => user.membershipTier !== "plus").length} · Plus ${users.filter(user => user.membershipTier === "plus").length}</small></div>
           ${overview?.accountManagementUrl ? ui.html`<a href="${esc(overview.accountManagementUrl)}">${ui.text("前往主站管理用户身份")}</a>` : ""}
@@ -2554,6 +2646,7 @@
             ${adminUsage.summaryHtml(user.id)}
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无用户。</p>`}</div>
         </article>
+        ${adminInvitesHtml(overview, true)}
       </section>
       <section class="card"><h2>密码重置申请</h2>${(overview?.resetRequests || []).length ? overview.resetRequests.map((req) => ui.html`<div class="mini-row"><b>${esc(req.email)}</b><small>${esc(req.status)}</small><button data-action="reset-password" data-id="${esc(req.id)}">生成临时密码</button></div>`).join("") : ui.html`<p class="muted">还没有密码重置申请。</p>`}</section>
     `;
@@ -2963,6 +3056,7 @@
         } else {
           const overview = await api("/api/admin/overview");
           if (!isCurrent()) return;
+          void refreshReleaseQueue();
           const [status, storageReport] = await Promise.all([
             api("/api/admin/system-status").catch(() => state.status),
             api("/api/admin/storage").catch(() => null)
@@ -4130,6 +4224,7 @@
         render();
         return;
       }
+      if (action === "refresh-release-queue") return refreshReleaseQueue();
       if (action === "admin-refresh") {
         state.status = await api("/api/admin/system-status?probe=1");
         await loadPage("admin");
@@ -4313,6 +4408,7 @@
     const previousConversationId = previousChat?.parentElement.dataset.conversationId || "default";
     const previousChatKey = previousChat ? studyReplyKey(state.user?.id, previousCourseId, previousConversationId) : "";
     const keepStudyChat = previousChat && state.page === "study" && previousChatKey === studyReplyKey();
+    const previousLibrary = keepStudyChat && root.querySelector(".chat-file-library");
     const wasOnboardingOpen = keepStudyChat && previousChat.querySelector(".study-start")?.open;
     const previousMessages = keepStudyChat ? previousChat.querySelector(".messages")?.innerHTML : null;
     const source = window.StudyBridgeStudySource;
@@ -4380,6 +4476,11 @@
     }
     const chat = root.querySelector(".study-workspace .chat-area");
     if (chat) {
+      const library = root.querySelector(".chat-file-library");
+      if (library) {
+        if (previousLibrary && previousLibrary.dataset.owner === library.dataset.owner && previousLibrary.dataset.language === library.dataset.language) library.replaceWith(previousLibrary);
+        else bindChatFileLibrary(library);
+      }
       const onboarding = chat.querySelector(".study-start");
       if (onboarding && previousChatKey === studyReplyKey()) onboarding.open = Boolean(wasOnboardingOpen);
       if (previousChatInput && previousChatKey === studyReplyKey()) {

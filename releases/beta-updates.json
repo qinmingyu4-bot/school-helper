@@ -1,0 +1,58 @@
+[
+  {
+    "id": "admin-users-before-invites",
+    "commit": "16b47f98cc7beb843ed31e342ded13d056506ea7",
+    "betaDate": "2026-12-04",
+    "area": ["开发者端", "Developer console"],
+    "title": ["用户与邀请码顺序调整", "Users and invitation codes"],
+    "detail": ["「用户」移到「邀请码」上方，「Plus 邀请码」更名为「邀请码」。", "Users now appears above the renamed Invitation code section."]
+  },
+  {
+    "id": "admin-release-queue",
+    "commit": "3e9420770d7ec2be82176c49c5a8aea766430056",
+    "betaDate": "2026-12-04",
+    "area": ["开发者端", "Developer console"],
+    "title": ["待发布更新清单", "Pending releases"],
+    "detail": ["按功能核对测试服与正式服，查看首次上测试服的日期和等待天数。", "Compare features on beta and production and see when each first reached beta."]
+  },
+  {
+    "id": "numbered-chat-files",
+    "betaDate": "2026-12-04",
+    "commit": "83297d383dcc716fe743b4cc876a05e91a2b6ee4",
+    "area": ["学习对话", "Study chat"],
+    "title": ["按编号引用对话附件", "Numbered chat attachments"],
+    "detail": ["展开文件库，按编号、文件名或内容摘录搜索，也可以直接提问“请参考文件二”。", "Search chat attachments by number, name or excerpt, or refer to a file by number in a question."]
+  },
+  {
+    "id": "beta-account-roles",
+    "betaDate": "2026-12-04",
+    "commit": "1042bfa5a3bb0ed7357fc7bef560ef5a1089e938",
+    "area": ["账号管理", "Account management"],
+    "title": ["按主站身份管理内测资格", "Role-based beta admission"],
+    "detail": ["已有和新注册的内测账号同步主站角色、会员等级和 AI 额度，Co-admin 可管理自己的 Plus 邀请码。", "Existing and new beta accounts follow main-site roles and membership for access, AI allowances and Plus invitations."]
+  },
+  {
+    "id": "beta-entry",
+    "betaDate": "2026-12-04",
+    "commit": "c4d63dedf0db97c51a12e218fcabfdd13c865e5a",
+    "area": ["测试服", "Private beta"],
+    "title": ["主站内测入口", "Main-site beta entry"],
+    "detail": ["通过主站固定地址进入内测。", "Open the private beta from a fixed main-site address."]
+  },
+  {
+    "id": "project-walkthrough",
+    "betaDate": "2026-12-04",
+    "commit": "07636c779f2602ecbd7f5c765dec7e662abe3589",
+    "area": ["学习对话", "Study chat"],
+    "title": ["项目分步指导", "Guided project walkthroughs"],
+    "detail": ["收到项目计划后，可在同一对话继续第一步。", "Continue with the first project task in the same conversation."]
+  },
+  {
+    "id": "isolated-private-beta",
+    "betaDate": "2026-12-04",
+    "commit": "bf214fb53e596eda5b20c3307dc013446c5007cd",
+    "area": ["测试服", "Private beta"],
+    "title": ["独立内测工作区", "Isolated beta workspace"],
+    "detail": ["测试版使用独立账号、数据和邮箱验证入口。", "The beta has separate accounts, data and email admission."]
+  }
+]

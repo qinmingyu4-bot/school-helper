@@ -308,6 +308,9 @@ test("account, course, upload, and persistence health check", { timeout: 90000 }
   });
 
   await t.test("profile uniqueness, role boundary, and exhausted invites", async () => {
+    assert.equal((await request("/api/admin/release-queue")).status, 401);
+    assert.equal((await request("/api/admin/release-queue", { cookie: alice.cookie })).status, 403);
+    assert.equal((await request("/api/admin/release-queue", { cookie: admin.cookie })).status, 200);
     assert.equal((await request("/api/admin/overview", { cookie: alice.cookie })).status, 403);
     assert.equal((await request("/api/auth/register", { method: "POST", body: registration("Extra", "extra@example.test", code) })).status, 403);
     assert.equal((await request("/api/me/profile", { method: "PUT", cookie: alice.cookie, body: { name: "Alice", sbId: "alice", school: "Health University" } })).status, 200);

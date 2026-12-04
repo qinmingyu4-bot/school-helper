@@ -1,8 +1,12 @@
 {
-  "previousCommit": "1042bfa5a3bb0ed7357fc7bef560ef5a1089e938",
-  "previousVersion": "1.24.1",
-  "version": "1.24.2",
-  "level": "patch",
-  "reason": "Make existing account role controls visible and preserve the user-management destination after sign-in.",
-  "features": []
+  "previousCommit": "b2a7edb60b8fe16cb3fbff71df0bcee0aaf9b146",
+  "previousVersion": "1.24.2",
+  "version": "1.25.0",
+  "level": "minor",
+  "reason": "Add stable, searchable chat file references and a developer view of updates still waiting for production.",
+  "features": [
+    "Numbered and searchable conversation attachment library",
+    "Beta-to-production update tracking in the developer console",
+    "Show Users before the renamed Invitation code section"
+  ]
 }

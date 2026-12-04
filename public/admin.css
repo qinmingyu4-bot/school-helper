@@ -155,3 +155,14 @@
   .admin-usage-errors li { flex-direction: column; gap: 3px; }
   .admin-usage-errors code { text-align: start; }
 }
+
+.release-queue.admin-management { padding-bottom:0; }
+.release-queue h2 small { white-space:nowrap; }
+.release-list { list-style:none; margin:0; padding:0; }
+.release-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:16px; border-top:1px solid var(--line); padding:14px 0; }
+.release-timing { display:grid; gap:4px; text-align:end; font-size:13px; font-variant-numeric:tabular-nums; }
+.release-timing small { color:var(--muted); }
+@container (max-width:540px) {
+  .release-list li { grid-template-columns:1fr; gap:6px; }
+  .release-timing { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px; text-align:start; }
+}

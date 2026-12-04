@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.23.3";
+  const VERSION = "1.24.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -2575,6 +2575,46 @@
     `;
   }
 
+  let releaseQueueView = {};
+  function releaseQueueHtml() {
+    const view = releaseQueueView.owner === state.user?.id ? releaseQueueView : {};
+    const data = view.report;
+    const en = ui.getLanguage() === "en", lang = en ? 1 : 0;
+    const status = data?.unavailable === "production" ? ui.text("暂时无法核对正式服版本。")
+      : data?.unavailable === "beta" ? ui.text("暂时无法读取测试服清单。")
+      : data?.unavailable ? ui.text("暂时无法读取发布状态。")
+      : data ? ui.message`已核对正式版 ${data.version} · ${formatDate(data.checkedAt)}` : ui.text("正在核对发布状态…");
+    const pending = data?.pending;
+    return ui.html`<section class="admin-management release-queue" id="adminReleaseQueue" aria-labelledby="releaseQueueTitle">
+      <div class="admin-section">
+        <div class="section-title"><div><h2 id="releaseQueueTitle">待发布更新 ${pending ? `<small>(${pending.length})</small>` : ""}</h2>
+        <small role="status">${esc(status)}</small></div><button type="button" data-action="refresh-release-queue" ${view.loading ? "disabled" : ""}>重新核对</button></div>
+        ${pending?.length ? `<ul class="release-list">${pending.map(row => ui.html`<li>
+          <div class="admin-record-details"><b>${esc(row.title[lang])}</b><p class="admin-record-note">${esc(row.detail[lang])}</p>
+          <div class="admin-record-meta"><span>${esc(row.area[lang])}</span>${row.commit ? `<a href="https://github.com/qinmingyu4-bot/school-helper/commit/${esc(row.commit)}" target="_blank" rel="noopener noreferrer">${esc(ui.text("提交"))} ${esc(row.commit.slice(0,7))}</a>` : ""}</div></div>
+          <div class="release-timing"><span>${esc(ui.text("首次上测试服"))} <time datetime="${esc(row.betaDate)}">${esc(row.betaDate)}</time></span>
+          <small>${esc(row.days === 0 ? ui.text("今天进入测试") : ui.message`已等待 ${row.days} 天`)}</small></div>
+        </li>`).join("")}</ul>` : pending ? ui.html`<p class="muted">测试服中的更新均已发布。</p>` : ""}
+      </div></section>`;
+  }
+
+  async function refreshReleaseQueue() {
+    const owner = state.user?.id;
+    if (!isAdmin() || (releaseQueueView.owner === owner && releaseQueueView.loading)) return;
+    const view = { owner, loading: true, report: releaseQueueView.owner === owner ? releaseQueueView.report : null };
+    releaseQueueView = view;
+    const paint = () => {
+      if (releaseQueueView === view && state.user?.id === owner && state.mode === "admin") {
+        const panel = $("adminReleaseQueue");
+        if (panel) panel.outerHTML = releaseQueueHtml();
+      }
+    };
+    paint();
+    try { view.report = await api("/api/admin/release-queue"); }
+    catch { view.report = { unavailable: "request" }; }
+    finally { view.loading = false; paint(); }
+  }
+
   function adminPage() {
     const overview = state.admin;
     if (!isAdmin()) {
@@ -2586,6 +2626,7 @@
     const users = overview?.users || [];
     return ui.html`
       ${pageHeader("CREATOR CONSOLE", ui.text("开发者端"), ui.text("查看使用情况，管理用户和邀请码。"), false)}
+      ${releaseQueueHtml()}
       ${window.StudyBridgeStorage?.adminHtml(overview?.storageReport) || ""}
       ${adminUsage.html()}
       ${feedbackView.html()}
@@ -3010,6 +3051,7 @@
         } else {
           const overview = await api("/api/admin/overview");
           if (!isCurrent()) return;
+          void refreshReleaseQueue();
           const [status, storageReport] = await Promise.all([
             api("/api/admin/system-status").catch(() => state.status),
             api("/api/admin/storage").catch(() => null)
@@ -4176,6 +4218,7 @@
         render();
         return;
       }
+      if (action === "refresh-release-queue") return refreshReleaseQueue();
       if (action === "admin-refresh") {
         state.status = await api("/api/admin/system-status?probe=1");
         await loadPage("admin");

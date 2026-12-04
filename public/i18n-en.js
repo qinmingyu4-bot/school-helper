@@ -5,6 +5,18 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+待发布更新|Pending releases
+首次上测试服|First on beta
+今天进入测试|On beta today
+已等待 {0} 天|{0} days on beta
+提交|Commit
+重新核对|Check again
+已核对正式版 {0} · {1}|Checked production {0} · {1}
+正在核对发布状态…|Checking release status…
+暂时无法读取发布状态。|Release status is unavailable.
+暂时无法读取测试服清单。|The beta inventory is unavailable.
+暂时无法核对正式服版本。|The production build could not be verified.
+测试服中的更新均已发布。|All updates on beta have shipped.
 对话文件库|Chat files
 搜索对话文件|Search chat files
 搜索编号、文件名或内容|Search number, name or description

@@ -1,0 +1,23 @@
+[Unit]
+Description=StudyBridge private beta
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=studybridge-beta
+Group=studybridge-beta
+WorkingDirectory=/opt/studybridge-beta/current
+Environment=BETA_CONFIG_FILE=/etc/studybridge-beta/config
+ExecStart=/usr/bin/node scripts/start-private-beta.js
+StateDirectory=studybridge-beta
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

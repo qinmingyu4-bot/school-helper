@@ -122,6 +122,11 @@ if (!privateBeta) {
   loadEnvFile();
 }
 
+const releaseInventory = require("./lib/release-queue");
+const inspectReleaseQueue = releaseInventory.createReleaseQueue({
+  beta: privateBeta,
+  betaCatalogPath: process.env.BETA_RELEASE_CATALOG_FILE || undefined
+});
 const db = new StudyBridgeDatabase();
 const aiCosts = createAiCosts({ db });
 const loginAttempts = createLoginAttempts();
@@ -2281,6 +2286,13 @@ async function routeApi(req, res) {
     return sendError(res, 404, "Task not found.");
   }
 
+  if (url.pathname === "/api/release-inventory" && method === "GET" && !privateBeta) {
+    return sendJson(res, 200, releaseInventory.shipped());
+  }
+  if (url.pathname === "/api/admin/release-queue" && method === "GET") {
+    if (!await requireAdmin(req, res)) return;
+    return sendJson(res, 200, await inspectReleaseQueue());
+  }
   if (url.pathname === "/api/health") {
     const health = await serviceHealth();
     return sendJson(res, health.ok ? 200 : 503, { ...health, schedulePush: schedulePush.health() });

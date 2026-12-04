@@ -1,0 +1,64 @@
+name: Verify Plus beta workspace
+on:
+  push:
+    branches: [codex/check-plus-beta-ui]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a41bd2bea85a9c428a4bb50db31973650b7f8a36
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund && npm install --prefix "$RUNNER_TEMP/plus-browser" playwright-core@1.58.2
+      - name: Exercise actual workspace and quota with an isolated fixture
+        env:
+          NODE_ENV: test
+          PORT: "4181"
+          STUDYBRIDGE_DB: local
+          LOCAL_DB_FILE: ${{ runner.temp }}/plus-fixture/data.json
+          LOCAL_DB_BACKUP_DISABLED: "true"
+          REQUIRE_EMAIL_VERIFICATION: "false"
+          NODE_PATH: ${{ runner.temp }}/plus-browser/node_modules
+        run: |
+          set -euo pipefail
+          export CHROME_BIN="$(command -v google-chrome)"
+          mkdir -p "$RUNNER_TEMP/plus-fixture"
+          node server.js > "$RUNNER_TEMP/plus-app.log" 2>&1 &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true' EXIT
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:4181/api/health -o /dev/null
+          cat > "$RUNNER_TEMP/plus-browser/check.cjs" <<'JS'
+          const assert = require('node:assert/strict');
+          const {chromium} = require('playwright-core');
+          (async()=>{
+           const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN});
+           try {
+            const page=await browser.newPage({locale:'zh-CN',viewport:{width:1350,height:900}});
+            const base='http://127.0.0.1:4181';
+            const signup=await page.request.post(base+'/api/auth/register',{data:{name:'Beta reviewer',email:'plans@example.test',password:'ReviewOnly2026!',passwordConfirm:'ReviewOnly2026!'}});
+            assert.equal(signup.status(),201);
+            await page.goto(base+'/app'); await page.locator('.plans-entry:visible').click();const d=page.locator('.plus-plans[open]');
+            assert.equal(await d.locator('.plans-card').count(),3);assert.match(await d.innerText(),/5 GiB/);
+            const before=(await (await page.request.get(base+'/api/me/storage')).json()).storage;assert.equal(before.limitBytes,512*1024**2);
+            await d.locator('[data-plan-action=semester]').click();
+            assert(await d.locator('[data-plan-action=pay]').isDisabled());
+            await d.locator('[data-plan-consent]').check();await d.locator('[data-plan-action=pay]').click();await d.locator('[data-plan-action=pending]').click();await d.locator('[data-plan-action=paid]').click();await d.locator('[data-plan-action=refunded]').click();await d.locator('[data-plan-action=plans]').click();
+            await d.locator('[data-plan-action=appearance]').click();await page.locator('.settings-dialog[open] [name=sb-dark-mode]').check();await page.locator('.settings-dialog[open] .settings-close').click();await d.waitFor();assert.equal(await page.locator('html').getAttribute('data-sb-mode'),'dark');
+            await d.locator('[data-plan-action=back]').click();
+            const usage=page.locator('.sidebar:visible [data-usage-disclosure]');await usage.locator('summary').click();await usage.locator('[data-usage-refresh]').click();await usage.locator('[data-refresh-state=success]').waitFor();await usage.locator('[data-usage-plans]').click();await d.waitFor();await d.locator('[data-plan-action=back]').click();
+            await page.locator('.storage-summary-button:visible').click();await page.locator('[data-storage-plus]:visible').click();await d.waitFor();await d.locator('[data-plan-action=back]').click();
+            await page.locator('.sidebar:visible [data-action=settings]').click();await page.locator('[data-settings-section=billing]').click();await page.locator('[data-open-plus-plans]').click();await d.waitFor();
+            for(const width of [1024,390,320]){await page.setViewportSize({width,height:840});assert(await d.evaluate(el=>el.scrollWidth<=el.clientWidth+1))}
+            assert.equal((await (await page.request.get(base+'/api/me/storage')).json()).storage.limitBytes,before.limitBytes);
+            console.log('PASS: four real entry points, allowance refresh, account appearance, consent, simulated payment and refund, responsive layout, unchanged account entitlement');
+           }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
+          node "$RUNNER_TEMP/plus-browser/check.cjs"

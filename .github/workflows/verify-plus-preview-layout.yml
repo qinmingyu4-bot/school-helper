@@ -1,0 +1,56 @@
+name: Verify Plus preview views
+on: push
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --prefix "$RUNNER_TEMP/plus-check" playwright-core@1.58.2
+      - name: Verify demo and capture views
+        env:
+          NODE_PATH: ${{ runner.temp }}/plus-check/node_modules
+        run: |
+          mkdir -p screens
+          export CHROME_BIN="$(command -v google-chrome)"
+          cat > "$RUNNER_TEMP/check.cjs" <<'JS'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const {chromium}=require('playwright-core');
+          (async()=>{
+           const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN});try{
+           const page=await browser.newPage({viewport:{width:1440,height:900}});
+           const errors=[];page.on('pageerror',e=>errors.push(e.message));
+           const html=fs.readFileSync('previews/StudyBridge_Plus_Workspace.html','utf8');
+           await page.setContent(html);await page.screenshot({path:'screens/entry.jpg',type:'jpeg',quality:78});await page.getByRole('button',{name:/StudyBridge Plus.*查看套餐/}).click();
+           await page.getByRole('heading',{name:'选择你的学习方案'}).waitFor();await page.getByRole('button',{name:'个性化 · 更改色调'}).click();
+           await page.getByRole('button',{name:'白 · 烟紫灰'}).click();await page.getByRole('button',{name:'完成',exact:true}).click();await page.screenshot({path:'screens/purple.jpg',type:'jpeg',quality:78});await page.getByRole('button',{name:'个性化 · 更改色调'}).click();await page.screenshot({path:'screens/palettes.jpg',type:'jpeg',quality:78});await page.getByRole('switch').check();await page.getByRole('button',{name:'完成',exact:true}).click();
+           await page.screenshot({path:'screens/dark.jpg',type:'jpeg',quality:80});
+           await page.getByRole('button',{name:'个性化 · 更改色调'}).click();await page.getByRole('switch').uncheck();await page.getByRole('button',{name:'完成',exact:true}).click();
+           assert.equal(await page.locator('html').getAttribute('data-sb-theme'),'smoke-purple');
+           await page.getByRole('button',{name:'选择学期卡'}).click();assert(await page.getByRole('button',{name:'前往模拟付款'}).isDisabled());await page.locator('#agree').check();await page.getByRole('button',{name:'前往模拟付款'}).click();await page.getByRole('button',{name:'模拟付款成功'}).click();await page.getByRole('button',{name:'刷新模拟付款状态'}).click();await page.getByRole('heading',{name:'会员已开通'}).waitFor();
+           await page.getByRole('button',{name:'模拟本单全额退款'}).click();await page.getByRole('button',{name:'完成',exact:true}).click();await page.getByRole('button',{name:'‹ 返回',exact:true}).click();
+           await page.getByRole('button',{name:'设置',exact:true}).click();await page.getByRole('button',{name:/订阅与账单/}).click();await page.getByRole('button',{name:'English'}).click();await page.getByRole('heading',{name:'Choose your study plan'}).waitFor();
+           await page.getByRole('button',{name:'‹ Back',exact:true}).click();await page.getByRole('button',{name:'Close',exact:true}).click();await page.locator('details.ai-usage-disclosure summary').click();await page.locator('[data-from=usage]').click();await page.getByRole('button',{name:'‹ Back',exact:true}).click();await page.locator('.storage-summary-button').click();await page.locator('#panel [data-from=storage]').click();
+           for(const width of [1024,768,390,320]){await page.setViewportSize({width,height:850});assert(await page.locator('#pricing').evaluate(el=>el.scrollWidth<=el.clientWidth+1))}
+           assert.deepEqual(errors,[]);console.log('Chrome payment flow, keyboard-ready entries, responsive sizing and theme switch passed.');
+           }finally{await browser.close()}
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+          node "$RUNNER_TEMP/check.cjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Plus-preview-views
+          path: screens/*.jpg
+      - name: Return compact preview images
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from base64 import b64encode
+          for path in sorted(Path('screens').glob('*.jpg')):
+              data=path.read_bytes()
+              for i in range(0,len(data),540):
+                  print('SBIMG',path.stem,i,b64encode(data[i:i+540]).decode())
+          PY

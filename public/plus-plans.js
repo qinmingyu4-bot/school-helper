@@ -8,11 +8,13 @@
   const text = key => ui.text(key);
   const button = (action, label, primary = false) => '<button type="button" data-plan-action="' + action + '"' +
     (primary ? ' class="plans-primary"' : '') + '>' + text(label) + '</button>';
-  function card(name, description, price, term, action, note, features) {
+  function card({ name, description, price, term, action, note, features }) {
     return '<article class="plans-card"><div class="plans-top"><img class="plans-logo" src="/brand/book-bridge-monochrome.svg" alt="">' +
-      '<h2>' + text(name) + '</h2><p>' + text(description) + '</p><div class="plans-price"><b>$' + price +
-      '</b><small>CAD' + (term ? ' / ' + text(term) : '') + '</small></div>' + action + '<small>' + text(note) +
-      '</small></div><ul>' + features.map(feature => '<li>' + text(feature) + '</li>').join('') + '</ul></article>';
+      '<h2>' + text(name) + '</h2>' +
+      (description ? '<p>' + text(description) + '</p>' : '') +
+      (price ? '<div class="plans-price"><b>$' + price + '</b><small>CAD' + (term ? ' / ' + text(term) : '') + '</small></div>' : '') +
+      action + (note ? '<small>' + text(note) + '</small>' : '') + '</div>' +
+      (features ? '<ul>' + features.map(feature => '<li>' + text(feature) + '</li>').join('') + '</ul>' : '') + '</article>';
   }
   function open({ getUser, appearance }) {
     if (!getUser() || document.querySelector('.plus-plans[open]')) return;
@@ -26,14 +28,27 @@
       const pass = passes[selected];
       let body;
       if (step === "plans") {
-        const member = getUser()?.membershipTier === "plus";
+        const tier = getUser()?.membershipTier || "standard";
         body = '<div class="plans-grid">' +
-          card("普通版", "日常学习，从这里开始。", "0", "", '<button type="button" disabled>' + text(member ? "基础方案" : "当前方案") + '</button>', "免费使用",
-            ["标准每周 AI 额度", "512 MiB 基础上传空间", "课程资料、笔记和学习对话"]) +
-          card(passes.month.name, "适合接下来一个月的集中学习。", passes.month.cad, "30 天", button("month", "选择月卡", true), "一次性购买 · 手动续费",
-            ["每周 AI 额度为普通版的 4 倍", "5 GiB 基础上传空间", "保留已有课程和学习记录"]) +
-          card(passes.semester.name, "一次购买，覆盖 120 天的学习。", passes.semester.cad, "120 天", button("semester", "选择学期卡", true), "比连续买 4 张月卡省 CAD 9.97",
-            ["与月卡相同的 Plus 权益", "5 GiB 基础上传空间", "提前续费，剩余天数接续"]) + '</div>';
+          card({
+            name: "普通版", description: "日常学习，从这里开始。", price: "0",
+            action: '<button type="button" disabled>' + text(tier === "standard" ? "当前方案" : "基础方案") + '</button>',
+            note: "免费使用", features: ["标准每周 AI 额度", "512 MiB 基础上传空间", "课程资料、笔记和学习对话"]
+          }) +
+          card({
+            name: passes.month.name, description: "适合接下来一个月的集中学习。", price: passes.month.cad,
+            term: "30 天", action: button("month", "选择月卡", true), note: "一次性购买 · 手动续费",
+            features: ["每周 AI 额度为普通版的 4 倍", "5 GiB 基础上传空间", "保留已有课程和学习记录"]
+          }) +
+          card({
+            name: passes.semester.name, description: "一次购买，覆盖 120 天的学习。", price: passes.semester.cad,
+            term: "120 天", action: button("semester", "选择学期卡", true), note: "比连续买 4 张月卡省 CAD 9.97",
+            features: ["与月卡相同的 Plus 权益", "5 GiB 基础上传空间", "提前续费，剩余天数接续"]
+          }) +
+          card({
+            name: "Pro",
+            action: '<button type="button" class="plans-unavailable" disabled>' + text(tier === "pro" ? "当前方案" : "暂未开放") + '</button>'
+          }) + '</div>';
       } else {
         const summary = '<p><b>' + text(pass.name) + '</b> · CAD ' + pass.cad + ' · ' + text(pass.days === 30 ? "30 天" : "120 天") + '</p>';
         const details = {

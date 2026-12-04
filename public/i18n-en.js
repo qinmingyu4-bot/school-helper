@@ -997,6 +997,11 @@ Google 可直接进入，首次使用将自动创建普通账号。|Continue wit
 设置|Settings
 完善学校和专业|Add your school and major
 Plus 用户|Plus member
+Pro 用户|Pro member
+StudyBridge 会员|StudyBridge Membership
+查看会员套餐|View membership plans
+请选择普通用户、Plus、Pro 或 Co-admin。|Choose Standard, Plus, Pro, or Co-admin.
+Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through the developer console.
 普通用户|Standard member
 未设置|Not set
 {0} · 还有 {1}|{0} · in {1}
@@ -1421,7 +1426,7 @@ Plus 邀请码|Plus invitations
 权限角色|Role
 Co-admin（同时为 Plus）|Co-admin (includes Plus)
 生成邀请码|Create invitation
-共 {0} 人 · 普通 {1} · Plus {2}|{0} users · Standard {1} · Plus {2}
+共 {0} 人 · 普通 {1} · Plus {2} · Pro {3}|{0} users · Standard {1} · Plus {2} · Pro {3}
 密码重置申请|Password reset requests
 管理邀请码、用户、系统状态和密码重置申请。|Manage invitations, users, system status and password resets.
 注册为 Plus|Register as Plus

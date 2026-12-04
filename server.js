@@ -28,7 +28,7 @@ const { StudyBridgeDatabase } = require("./lib/database");
 const { createPushService } = require("./lib/push-service");
 const mailboxProviders = require("./lib/mailbox-providers");
 const { createMailboxService } = require("./lib/mailbox-service");
-const { membershipTier } = require("./lib/membership");
+const { MEMBERSHIP_TIERS, membershipTier } = require("./lib/membership");
 const { createStorageQuota, bytes: storedBytes, documentBytes } = require("./lib/storage-quota");
 const { createAiUsage } = require("./lib/ai-usage");
 const { effectiveRole, inviteRole } = require("./lib/account-roles");
@@ -416,7 +416,7 @@ function betaRoleLookup() {
       const { grant, role, membershipTier } = access;
       const validGrant = role === "student" ? grant === null :
         ["admin", "co-admin"].includes(role) && typeof grant === "string" && /^[a-f0-9]{64}$/.test(grant);
-      if (!validGrant || !["standard", "plus"].includes(membershipTier)) throw new Error("Invalid role response");
+      if (!validGrant || !MEMBERSHIP_TIERS.includes(membershipTier)) throw new Error("Invalid role response");
       return access;
     } catch {
       throw Object.assign(new Error("主站身份校验暂不可用。"), { statusCode: 503 });
@@ -2704,13 +2704,13 @@ async function routeApi(req, res) {
       || !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) return sendError(res, 403, "请重新打开账号设置后再试。");
     const body = await readJson(req);
     if (body.userId !== auth.user.id) return sendError(res, 409, "登录账号已变更，请重新打开设置。");
-    if (membershipTier(auth.user) === "plus") return sendJson(res, 200, { user: ownUserView(url, auth.user), redeemed: false }, { "cache-control": "private, no-store" });
+    if (membershipTier(auth.user) !== "standard") return sendJson(res, 200, { user: ownUserView(url, auth.user), redeemed: false }, { "cache-control": "private, no-store" });
     if (typeof body.inviteCode !== "string" || !body.inviteCode.trim() || body.inviteCode.trim().length > 128) return sendError(res, 400, "请填写有效的邀请码（最多 128 个字符）。");
     let grant;
     try { grant = await validateInviteForRegistration(body.inviteCode, auth.user.email); }
     catch (error) {
       const fresh = await db.getUser(auth.user.id, { consistent: true });
-      if (fresh && membershipTier(fresh) === "plus") return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(fresh)), redeemed: false }, { "cache-control": "private, no-store" });
+      if (fresh && membershipTier(fresh) !== "standard") return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(fresh)), redeemed: false }, { "cache-control": "private, no-store" });
       return sendError(res, 400, "邀请码无效、已使用或已停用，请核对后重试。");
     }
     let result;
@@ -3173,6 +3173,7 @@ async function routeApi(req, res) {
     }
     const body = await readJson(req, 16 * 1024);
     if (coAdmin && body.actorId !== user.id) return sendError(res, 409, "登录账号已变更，请刷新后再试。");
+    if (String(body.role || "").trim().toLowerCase() === "pro") return sendError(res, 403, "Pro 身份仅可在开发者端手动分配。");
     const role = inviteRole({ role: body.role });
     if (coAdmin && role !== "student") return sendError(res, 403, "只能生成 Plus 用户邀请码。");
     const invite = await db.createInvite({

@@ -147,9 +147,8 @@ test("private beta protects the complete site and revokes existing access across
     const invite = await fetch(origin + "/api/admin/invites", { method: "POST", headers: {
       cookie: session, "content-type": "application/json", "x-csrf-token": inviteList.csrfToken
     }, body: JSON.stringify({ actorId: user.id, label: "Study group" }) });
-    assert.equal(invite.status, 201);
-    const created = (await invite.json()).invite;
-    assert.ok((await (await get("/api/admin/invites", session)).json()).invites.some(i => i.id === created.id));
+    assert.equal(inviteList.mainGrantUrl, mainOrigin + "/app?page=admin");
+    assert.equal(invite.status, 403);
     assert.equal((await get("/api/admin/overview", session)).status, 403);
     const course = (await (await api("/api/courses", { name: "AI practice" }, session)).json()).course;
     const response = await api(`/api/courses/${course.id}/chat`, { message: "What is supply?" }, session);

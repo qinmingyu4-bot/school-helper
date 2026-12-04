@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Each Co-admin has three Plus grants per Beijing calendar month, shared between issuing a single-use invite and upgrading a registered Standard account by email. Hosted beta directs issuance to the main account system.
+
 - Open the themed Plus plan comparison and simulated checkout from the workspace, billing settings, AI allowance or storage. Refreshing the allowance remains available next to the plan entry.
 
 - Active Plus accounts now have 5 GiB of base upload storage. Standard accounts have 512 MiB, and previously granted storage stays additive.

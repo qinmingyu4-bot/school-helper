@@ -31,6 +31,7 @@ const { createMailboxService } = require("./lib/mailbox-service");
 const { membershipTier } = require("./lib/membership");
 const { createStorageQuota, bytes: storedBytes, documentBytes } = require("./lib/storage-quota");
 const { createAiUsage } = require("./lib/ai-usage");
+const coAdminPlus = require("./lib/coadmin-plus");
 const { effectiveRole, inviteRole } = require("./lib/account-roles");
 const { createFeedback } = require("./lib/feedback");
 const { createAiCosts } = require("./lib/ai-costs");
@@ -3150,19 +3151,24 @@ async function routeApi(req, res) {
     return sendJson(res, 200, { user: publicUser(withEffectiveRole(result.user)), changed: result.changed }, { "cache-control": "private, no-store" });
   }
 
-  if (url.pathname === "/api/admin/invites" && ["GET", "POST"].includes(method)) {
+  const directPlus = url.pathname === "/api/admin/plus-grants" && method === "POST";
+  if (directPlus || url.pathname === "/api/admin/invites" && ["GET", "POST"].includes(method)) {
     const auth = await requireAdminSession(req, res, { allowCoAdmin: true });
     if (!auth) return;
     const { user } = auth;
     const coAdmin = user.role === "co-admin";
     const csrfToken = hashToken(`admin-invites:${auth.tokenHash}`);
     const headers = { "cache-control": "private, no-store" };
+    const mainGrantUrl = coAdmin && hostedBeta ? new URL("/app?page=admin", process.env.BETA_ROLE_ORIGIN).href : null;
+    if (directPlus && !coAdmin) return sendError(res, 403, "仅 Co-admin 可以使用该名额。");
     if (method === "GET") {
-      const invites = (await db.listInvites())
+      const records = await db.listInvites();
+      const invites = records
         .filter((invite) => !isResetRequest(invite) && (!coAdmin || invite.createdBy === user.id && inviteRole(invite) === "student"))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
         .map(publicInvite);
-      return sendJson(res, 200, { invites, csrfToken, actorId: user.id }, headers);
+      const limits = mainGrantUrl ? { mainGrantUrl } : coAdmin ? { quota: await coAdminPlus.quota(db, user.id, records) } : {};
+      return sendJson(res, 200, { invites, csrfToken, actorId: user.id, ...limits }, headers);
     }
     if (coAdmin) {
       const supplied = String(req.headers["x-csrf-token"] || "");
@@ -3175,14 +3181,32 @@ async function routeApi(req, res) {
     if (coAdmin && body.actorId !== user.id) return sendError(res, 409, "登录账号已变更，请刷新后再试。");
     const role = inviteRole({ role: body.role });
     if (coAdmin && role !== "student") return sendError(res, 403, "只能生成 Plus 用户邀请码。");
-    const invite = await db.createInvite({
+    if (mainGrantUrl) return sendError(res, 403, "请前往主站发放 Plus 名额。");
+    const invitation = {
       id: createId("invite"),
       code: createInviteCode(role),
       label: String(body.label || "Friend invite").trim().slice(0, 80),
       role,
       maxUses: 1,
       createdBy: user.id
-    });
+    };
+    if (coAdmin) {
+      const requestId = body.requestId ?? crypto.randomUUID();
+      if (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(requestId)) return sendError(res, 400, "操作编号无效。");
+      const command = { actorId: user.id, requestId, expectedMonth: body.month, creators: adminEmails() };
+      if (directPlus) {
+        if (Object.keys(body).some(key => !["actorId", "requestId", "month", "email"].includes(key))) return sendError(res, 400, "此入口仅可升级为 Plus。");
+        const email = normalizeEmail(body.email);
+        if (!validEmail(email)) return sendError(res, 400, "请输入已注册账号的邮箱。");
+        const target = await db.findUserByEmail(email, { consistent: true });
+        if (!target) return sendError(res, 400, "该账号无法通过此入口升级。");
+        const { changed, quota } = await coAdminPlus.grant(db, { ...command, targetId: target.id });
+        return sendJson(res, 200, { changed, quota }, headers);
+      }
+      const { invite, quota } = await coAdminPlus.grant(db, { ...command, invite: invitation });
+      return sendJson(res, 201, { invite: publicInvite(invite), quota }, headers);
+    }
+    const invite = await db.createInvite(invitation);
     return sendJson(res, 201, { invite: publicInvite(invite) }, headers);
   }
 

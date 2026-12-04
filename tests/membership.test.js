@@ -127,7 +127,7 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     assert.equal(ownList.response.headers.get("cache-control"), "private, no-store");
     assert.deepEqual(ownList.data.invites, []);
     assert.equal(ownList.data.actorId, legacyAdmin.id);
-    assert.deepEqual(Object.keys(ownList.data).sort(), ["actorId", "csrfToken", "invites"]);
+    assert.deepEqual(Object.keys(ownList.data).sort(), ["actorId", "csrfToken", "invites", "quota"]);
 
     const headers = { "x-csrf-token": ownList.data.csrfToken };
     const create = (body, auth = headers) => request(route, { actorId: legacyAdmin.id, ...body }, cookie, "POST", auth);
@@ -155,6 +155,21 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     }
     assert.equal((await request(`${route}/${created.data.invite.id}`, undefined, cookie, "DELETE")).status, 403);
     assert.equal((await request("/api/admin/password-resets/fixture", {}, cookie)).status, 403);
+
+    const upgrade = (email, extra = {}, token = headers) => request("/api/admin/plus-grants", { email, actorId: legacyAdmin.id, ...extra }, cookie, "POST", token);
+    assert.equal((await upgrade(admin.data.user.email)).status, 400);
+    assert.equal((await upgrade("unknown@example.test", {}, {})).status, 403);
+    assert.equal((await upgrade("unknown@example.test", { accessLevel: "co-admin" })).status, 400);
+    assert.equal((await upgrade("unknown@example.test")).status, 400);
+    const target = await request("/api/auth/register", credentials("direct-plus@example.test"));
+    assert.equal((await upgrade(target.data.user.email)).data.quota.remaining, 1);
+    assert.equal((await upgrade(target.data.user.email)).data.changed, false);
+    const upgradedAccount = (await request("/api/me", undefined, target.cookie)).data.user;
+    assert.equal(upgradedAccount.role, "student");
+    assert.equal(upgradedAccount.membershipTier, "plus");
+    assert.equal((await create({ label: "Third grant" })).status, 201);
+    assert.equal((await create({ label: "Over limit" })).status, 409);
+    assert.equal((await request(route, undefined, cookie)).data.quota.remaining, 0);
 
     const legacySignup = await request("/api/auth/register", credentials("legacy-delegated-plus@example.test", "LEGACY-DELEGATED"));
     assert.equal(legacySignup.data.user.role, "student");

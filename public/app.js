@@ -2571,14 +2571,22 @@
 
   function adminInvitesHtml(overview, creator) {
     const invites = overview?.invites || [];
+    const quota = overview?.quota;
+    const disabled = !creator && (!quota || quota.remaining === 0);
     return ui.html`
         <article class="admin-section" aria-labelledby="adminInvitesTitle">
           <div class="section-title"><h2 id="adminInvitesTitle">${ui.text(creator ? "邀请码" : "我生成的邀请码")}</h2><small>共 ${invites.length} 个</small></div>
+          ${!creator && quota ? ui.html`<p class="muted">${ui.message`本月剩余 ${quota.remaining} / ${quota.limit} 个 Plus 名额`} · ${esc(quota.month)} <button type="button" data-action="refresh-plus-grants">刷新</button></p>` : ""}
+          ${overview?.mainGrantUrl ? ui.html`<a href="${esc(overview.mainGrantUrl)}">前往主站发放 Plus 名额</a>` : ui.html`
           <div class="admin-invite-form${creator ? "" : " is-plus-only"}">
             <label class="admin-invite-label" for="inviteLabel">备注<input id="inviteLabel" maxlength="80" placeholder="例如 Kevin / ECO101 小组"></label>
             ${creator ? ui.html`<label for="inviteRole">权限角色<select id="inviteRole"><option value="student">Plus 用户</option><option value="co-admin">Co-admin（同时为 Plus）</option></select></label>` : ""}
-            <button type="button" class="primary" data-action="generate-invite" ${!creator && !overview ? "disabled" : ""}>生成邀请码</button>
+            <button type="button" class="primary" data-action="${creator ? "generate-invite" : "coadmin-invite"}" ${disabled ? "disabled" : ""}>生成邀请码</button>
           </div>
+          ${creator ? "" : ui.html`<div class="admin-invite-form is-plus-only">
+            <label for="coAdminPlusEmail">已注册账号的邮箱<input id="coAdminPlusEmail" type="email" maxlength="254" autocomplete="off"></label>
+            <button type="button" data-action="coadmin-upgrade" ${disabled ? "disabled" : ""}>升级为 Plus</button>
+          </div>`}`}
           <div class="admin-list">${invites.length ? invites.map((invite) => ui.html`<div class="invite-row">
             <div class="admin-record-details"><b class="admin-invite-code">${esc(invite.code)}</b><div class="admin-record-meta">${creator ? `<span>${adminRoleLabel(invite.role)}</span>` : ""}<span>注册为 Plus</span><span>仅限一次</span><span class="admin-invite-status ${invite.uses > 0 || !invite.active ? "is-disabled" : "is-active"}">${invite.uses > 0 ? ui.text("已使用") : invite.active ? ui.text("未使用") : ui.text("已停用")}</span></div>${invite.label ? `<p class="admin-record-note">${esc(invite.label)}</p>` : ""}</div>
             <div class="admin-row-actions"><button data-copy="${esc(invite.code)}" aria-label="复制邀请码 ${esc(invite.code)}">复制</button>${creator ? ui.html`<button data-action="toggle-invite" data-id="${esc(invite.id)}" data-active="${invite.active ? "false" : "true"}" ${invite.uses > 0 ? "disabled" : ""}>${invite.uses > 0 ? ui.text("已使用") : invite.active ? ui.text("停用") : ui.text("启用")}</button><button class="admin-delete-invite" data-action="delete-invite" data-id="${esc(invite.id)}" data-code="${esc(invite.code)}" aria-label="删除邀请码 ${esc(invite.code)}">删除</button>` : ""}</div>
@@ -2631,7 +2639,7 @@
     const overview = state.admin;
     if (!isAdmin()) {
       return ui.html`
-        ${pageHeader("", ui.text("Plus 邀请码"), ui.text("生成并分享你的一次性 Plus 邀请码。"), false)}
+        ${pageHeader("", ui.text("Plus 邀请码"), ui.text("生成邀请码或升级已注册用户，共用每月 3 个名额。每月 1 日按北京时间重置。"), false)}
         <section class="admin-management">${adminInvitesHtml(overview, false)}</section>
       `;
     }
@@ -4267,25 +4275,51 @@
         }
         return;
       }
-      if (action === "generate-invite") {
-        if (!canManageInvites() || button.disabled) return;
-        const label = $("inviteLabel")?.value || "";
-        const overview = state.admin;
-        const actorId = state.user.id;
-        const creator = isAdmin();
+      if (action === "refresh-plus-grants") { await loadPage("admin"); return; }
+      if (action === "coadmin-invite" || action === "coadmin-upgrade") {
+        const overview = state.admin, actorId = state.user?.id;
+        if (state.user?.role !== "co-admin" || overview?.actorId !== actorId || !overview.quota || overview.submitting) return;
+        const upgrade = action === "coadmin-upgrade", input = $(upgrade ? "coAdminPlusEmail" : "inviteLabel");
+        if (upgrade && (!input.value.trim() || !input.validity.valid)) {
+          input.required = true; input.reportValidity(); return;
+        }
+        const value = input.value.trim(), intent = JSON.stringify([action, value, overview.quota.month]);
+        if (overview.retry?.intent !== intent) overview.retry = { intent, requestId: crypto.randomUUID() };
+        overview.submitting = true;
         button.disabled = true;
         try {
-          const result = await api("/api/admin/invites", { method: "POST", body: { label, role: creator ? $("inviteRole")?.value || "student" : "student", actorId },
-            ...(creator ? {} : { headers: { "x-csrf-token": overview.csrfToken } }) });
-          if (state.user?.id !== actorId || state.mode !== "admin") return;
-          if (creator || state.admin !== overview) await loadPage("admin");
-          else {
-            overview.invites.unshift(result.invite);
-            render();
+          const result = await api(upgrade ? "/api/admin/plus-grants" : "/api/admin/invites", {
+            method: "POST", headers: { "x-csrf-token": overview.csrfToken },
+            body: { actorId, month: overview.quota.month, requestId: overview.retry.requestId, ...(upgrade ? { email: value } : { label: value }) }
+          });
+          if (state.user?.id !== actorId || state.page !== "admin" || state.admin !== overview) return;
+          overview.quota = result.quota;
+          overview.retry = null;
+          if (result.invite && !overview.invites.some(i => i.id === result.invite.id)) overview.invites.unshift(result.invite);
+          setToast(ui.text(upgrade ? (result.changed ? "已升级为 Plus。" : "该用户已是 Plus，本次未占用名额。") : "Plus 邀请码已生成。"));
+          render();
+        } catch (error) {
+          if (state.user?.id !== actorId || state.page !== "admin" || state.admin !== overview) return;
+          if (error.status === 409) await loadPage("admin");
+          if (state.user?.id === actorId && state.page === "admin") {
+            setToast(error.message);
+            // Keep the email or invitation label and the retry key after an uncertain response.
+            root.querySelector(".toast")?.remove();
+            root.insertAdjacentHTML("beforeend", `<div class="toast" role="status">${esc(error.message)}</div>`);
           }
-        } finally {
-          button.disabled = false;
-        }
+        } finally { overview.submitting = false; button.disabled = false; }
+        return;
+      }
+      if (action === "generate-invite") {
+        if (!isAdmin() || button.disabled) return;
+        const actorId = state.user.id;
+        button.disabled = true;
+        try {
+          await api("/api/admin/invites", { method: "POST", body: {
+            label: $("inviteLabel")?.value || "", role: $("inviteRole")?.value || "student", actorId
+          } });
+          if (state.user?.id === actorId && state.mode === "admin") await loadPage("admin");
+        } finally { button.disabled = false; }
         return;
       }
       if (action === "toggle-invite") {

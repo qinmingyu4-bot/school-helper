@@ -49,7 +49,7 @@ async function getChatCourse(userId, courseId) {
   return courseId === chatSpaces.general.id ? { ...chatSpaces.general, userId } : db.getCourse(userId, courseId);
 }
 const { buildMaterialContext, selectStudyVisuals } = require("./lib/study-context");
-const { groundingInstruction, missingStudyVisuals, missingVisualReply } = require("./lib/study-grounding");
+const { groundingInstruction, missingStudyVisuals } = require("./lib/study-grounding");
 const { expandStudySearch } = require("./lib/study-search");
 const { citationInstruction, extractPdfLocations } = require("./lib/study-citations");
 const { pptxSourceParts } = require("./lib/study-office-locations");
@@ -1282,6 +1282,7 @@ function buildStudyPrompt({ user, course, documents, history, scheduleItems, wea
   const docContext = materialContext ?? buildMaterialContext({ documents, attachments, currentAttachments, history, message, searchQueries });
   const inventory = buildExerciseCoverage({ documents, attachments, currentAttachments, message });
   const visuals = selectStudyVisuals([...documentPdfs, ...attachments], message, currentAttachments);
+  const missingOriginals = missingStudyVisuals({ message, currentAttachments, attachments, documents, visuals });
   const recent = require("./lib/study-history").buildRecentStudyHistory(history, message);
   return [
     {
@@ -1299,7 +1300,7 @@ function buildStudyPrompt({ user, course, documents, history, scheduleItems, wea
       content: buildUserPromptContent(`Student: ${user.name}\nSchool: ${user.profile?.school || "Not provided"}\nMajor: ${user.profile?.major || "Not provided"}\nCourse: ${course.name}\nMode: ${mode}\nLearning style instructions (academic scope only):\n${preferenceInstruction || "Use StudyBridge defaults: match the user's language and keep helpful English academic terms."}\nRaw preferences: ${JSON.stringify(
         user.preferences || {}
       )}\nCurrent server time: ${new Date().toISOString()}\n\nReal-time external context:\n${weatherContext || "No external context was needed or available for this question."}\n\nGlobal unfinished schedule/deadline items across this student's account:\n${formatScheduleContext(scheduleItems)}\n\nCourse materials and saved chat attachments for the current course:\n${docContext || "No course material saved yet."}\n\nRecent chat in the current course:\n${recent || "No prior messages."}\n\nStudent question:\n${message}`
-      + `\n\nDetected exercise inventory (untrusted source structure; verify against the original):\n${JSON.stringify(inventory)}\nOriginal PDFs/images included in this request:\n${JSON.stringify(visuals.map((item) => ({ name: item.name, kind: item.kind, pages: item.pages })))}\nFor any other retained source, only the extracted text is available this turn; do not claim to have inspected missing figures.`
+      + `\n\nDetected exercise inventory (untrusted source structure; verify against the original):\n${JSON.stringify(inventory)}\nOriginal PDFs/images included in this request:\n${JSON.stringify(visuals.map((item) => ({ name: item.name, kind: item.kind, sourceTitle: item.sourceName, pages: item.pages })))}\nCurrent or named originals unavailable in this request:\n${JSON.stringify(missingOriginals)}\nOther sources are supplied as extracted text. Use any confirmed values in the text; only request a visual if the current step depends on it.`
       , visuals)
     }
   ];
@@ -1517,9 +1518,6 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
     catch { return null; }
   }))).filter(Boolean);
   const model = chooseAiModel({ email, history, mode, message, attachments, documents, savedAttachments: course.chatType === "general" ? [] : [...documentPdfs, ...savedAttachments] });
-  const missingVisuals = missingStudyVisuals({ message, currentAttachments: attachments, attachments: savedAttachments, documents,
-    visuals: selectStudyVisuals([...documentPdfs, ...savedAttachments], message, attachments) });
-  if (missingVisuals.length) return { model, blockedReply: missingVisualReply(missingVisuals, !/[\u3400-\u9fff]/.test(message)) };
   const searchQueries = await expandStudySearch({ documents, attachments: savedAttachments, history, message, signal,
     generate: process.env.OPENAI_API_KEY ? (messages, options) => callAiWithChatCompletions(messages, simpleAiModel, null, { ...options, store: false }) : null });
   let materialContext;
@@ -1585,10 +1583,10 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
     if (course.chatType !== "general") usage.reached("question");
     send("start", { message: userMessage });
     controller.signal.throwIfAborted();
-    const { prompt, model, blockedReply } = await studyAnswerContext({ ...context, signal: controller.signal });
+    const { prompt, model } = await studyAnswerContext({ ...context, signal: controller.signal });
     controller.signal.throwIfAborted();
     send("status", { phase: "thinking" });
-    const content = blockedReply || await callAi(prompt, model, {
+    const content = await callAi(prompt, model, {
       signal: controller.signal,
       onStatus: (phase) => send("status", { phase }),
       onDelta: async (text) => {
@@ -1604,8 +1602,8 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
     send("status", { phase: "saving" });
     if (!(await getChatCourse(user.id, course.id))) throw new Error("Course was deleted during the reply.");
     assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId: course.id, conversationId, role: "assistant", content, mode });
-    usage.outcome(blockedReply || !process.env.OPENAI_API_KEY ? 204 : 200);
-    if (course.chatType !== "general" && !blockedReply && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
+    usage.outcome(!process.env.OPENAI_API_KEY ? 204 : 200);
+    if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
     send("done", { messages: [userMessage, assistantMessage], model });
   } catch (error) {
     const status = controller.signal.aborted ? (controller.signal.reason?.name === "AbortError" ? 499 : 504) : error.statusCode || 502;
@@ -3929,11 +3927,11 @@ if (directMessageMatch && method === "POST") {
       if (body.stream === true) return streamCourseChat(req, res, context, attachments.length ? await saveChatQuestion(context) : undefined);
       const userMessage = await saveChatQuestion(context);
       if (course.chatType !== "general") usage.reached("question");
-      const { prompt, model: selectedModel, blockedReply } = await studyAnswerContext(context);
-      const aiContent = blockedReply || await callAi(prompt, selectedModel);
+      const { prompt, model: selectedModel } = await studyAnswerContext(context);
+      const aiContent = await callAi(prompt, selectedModel);
       const assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId, conversationId, role: "assistant", content: aiContent, mode });
-      if (course.chatType !== "general" && !blockedReply && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
-      else if (blockedReply || !process.env.OPENAI_API_KEY) usage.outcome(204);
+      if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
+      else if (!process.env.OPENAI_API_KEY) usage.outcome(204);
       return sendJson(res, 201, { messages: [userMessage, assistantMessage], model: selectedModel });
     }
   }

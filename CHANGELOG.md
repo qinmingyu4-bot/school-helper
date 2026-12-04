@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Study chat uses readable attachment text to guide projects and answer independent questions. Figure references in report guidelines no longer stop a reply, and students can get help with the available information when a diagram is missing.
+
 ## 1.23.2 — 2026-12-02 — Upcoming dates in schedule drafts
 
 - Resolve month-and-day plans without a year to the next occurrence in the schedule time zone, including today. Keep missing clock times available for review.

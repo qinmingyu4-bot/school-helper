@@ -90,14 +90,36 @@ test("study PDFs retain original private bytes across restart, API transports, s
   const incompleteHistory = await request(incompleteRoute + "/messages", "GET", null, cookie);
   assert(!incompleteHistory.data.messages.some((item) => item.role === "assistant" && !item.interrupted));
 
+  const projectCourse = await request("/api/courses", "POST", { name: "Course design planning" }, cookie);
+  const projectRoute = `/api/courses/${projectCourse.data.course.id}/chat`;
+  function wordAttachment(name, body) {
+    const zip = new (require("adm-zip"))();
+    zip.addFile("word/document.xml", Buffer.from(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${body}</w:t></w:r></w:p></w:body></w:document>`));
+    return { name, fileData: zip.toBuffer().toString("base64") };
+  }
+  const projectFiles = [
+    wordAttachment("设计指导书.docx", "使用 COMSOL 建立二维参数化模型"),
+    wordAttachment("格式规范.docx", "正文须标明图表编号，如图1所示"),
+    wordAttachment("设计任务书.docx", "单号设计U型，双号设计V型，驱动电压上限为5V")
+  ];
+  const project = await request(projectRoute, "POST", { background: true, message: "请根据这三份材料出一个方案，一步一步指导我完成", attachments: projectFiles }, cookie);
+  assert.equal(project.status, 201);
+  const projectPrompt = JSON.parse(project.data.messages[1].content).input;
+  for (const detail of ["二维参数化模型", "如图1所示", "驱动电压上限为5V"]) assert(projectPrompt[1].content.includes(detail));
+  assert.match(projectPrompt[0].content, /give concrete stages/);
+  assert.match(projectPrompt[1].content, /unavailable in this request:\n\[\]/);
+
   const missingCourse = await request("/api/courses", "POST", { name: "Missing question figure" }, cookie), missingRoute = `/api/courses/${missingCourse.data.course.id}`;
   const missing = await request(missingRoute + "/chat", "POST", { message: "请解答第一题", attachments: [{ name: "figure-question.txt", kind: "text", text: "Question 1: Find x from the graph." }] }, cookie);
   assert.equal(missing.status, 201); assert.match(missing.data.messages[1].content, /figure-question.txt/);
-  assert.match(missing.data.messages[1].content, /不能给出可靠答案/);
+  const missingPrompt = JSON.parse(missing.data.messages[1].content).input;
+  assert.match(missingPrompt[0].content, /Never infer missing labels/);
+  assert.match(missingPrompt[1].content, /Find x from the graph/);
+  assert.match(missingPrompt[1].content, /Original PDFs\/images included in this request:\n\[\]/);
   const missingStream = await fetch(base + missingRoute + "/chat", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ stream: true, mode: "guided", message: "继续解答第一题" }) });
   let missingDone, streamedText = "";
   await readEvents(missingStream, ({ event, data }) => { if (event === "delta") streamedText += JSON.parse(data).text; if (event === "done") missingDone = JSON.parse(data); });
-  assert(missingDone); assert.equal(streamedText, missingDone.messages[1].content); assert.match(streamedText, /图中标注和单位/);
+  assert(missingDone); assert.equal(streamedText, missingDone.messages[1].content); assert.match(streamedText, /逐步输出中文/);
   const typed = await request(missingRoute + "/chat", "POST", { message: "继续 figure-question.txt。补充说明：图中直角三角形两条直角边分别为 3 和 4，x 为斜边长。" }, cookie);
   assert.equal(typed.status, 201); assert.match(JSON.parse(typed.data.messages[1].content).input[0].content, /Never infer missing labels/);
   const repaired = await request(missingRoute + "/chat", "POST", { message: "请根据补充的原图继续第一题", attachments: [{ name: "figure.pdf", mime: "application/pdf", dataUrl }] }, cookie);
@@ -110,5 +132,5 @@ test("study PDFs retain original private bytes across restart, API transports, s
   await require("../lib/material-files").remove(database, lostRow.userId, lostRow.courseId, lostRow.id);
   const lostReply = await request(missingRoute + "/chat", "POST", { message: "请讲解 lost-original.pdf 第一题" }, cookie);
   assert.equal(lostReply.status, 201); assert.match(lostReply.data.messages[1].content, /lost-original.pdf/);
-  assert.match(lostReply.data.messages[1].content, /不能给出可靠答案/);
+  assert.match(JSON.parse(lostReply.data.messages[1].content).input[1].content[0].text, /unavailable in this request:\n\["lost-original.pdf"\]/);
 });

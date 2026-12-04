@@ -31,14 +31,14 @@ const row=(label,value)=>'<div class="row"><span>'+label+'</span><strong>'+value
 const notice=(title,text)=>'<div class="notice" role="status"><b>'+title+'</b><p>'+text+'</p></div>';
 function options(el,items,current){el.innerHTML=Object.entries(items).map(([key,label])=>'<option value="'+key+'"'+(key===current?' selected':'')+'>'+t(...label)+'</option>').join('')}
 function entryScreen(){
- const labels={settings:[t('你的账号','Your account'),t('会员卡、付款记录与有效期。','Passes, payment history and expiry.'),t('订阅与账单','Subscription & billing')],usage:[t('本周 AI 额度','Weekly AI allowance'),t('本周额度已用完。你可以等待额度恢复，或查看 Plus 每周额度。','You have used this week’s allowance. Wait for the next reset or view the Plus weekly allowance.'),t('查看 Plus','View Plus')],storage:[t('上传空间','Upload storage'),t('普通账号基础空间为 512 MiB。你可以清理资料，或查看 Plus 的 1 GiB 基础空间。','Standard includes 512 MiB. Remove files or view the 1 GiB included with Plus.'),t('查看 Plus','View Plus')]};
+ const labels={settings:[t('你的账号','Your account'),t('会员卡、付款记录与有效期。','Passes, payment history and expiry.'),t('订阅与账单','Subscription & billing')],usage:[t('本周 AI 额度','Weekly AI allowance'),t('本周额度已用完。你可以等待额度恢复，或查看 Plus 每周额度。','You have used this week’s allowance. Wait for the next reset or view the Plus weekly allowance.'),t('查看 Plus','View Plus')],storage:[t('上传空间','Upload storage'),t('普通账号基础空间为 512 MiB。你可以清理资料，或查看 Plus 的 5 GiB 基础空间。','Standard includes 512 MiB. Remove files or view the 5 GiB included with Plus.'),t('查看 Plus','View Plus')]};
  const [title,text,button]=labels[entry];
  return '<h1 id="title">'+title+'</h1><p>'+text+'</p>'+btn('enter',button,true);
 }
 function passScreen(){
  const selected=plans[plan],closed=scene==='closed';
  const intro='<h1 id="title">StudyBridge Plus</h1><p class="note">'+t('按次购买会员卡，到期手动续费。','Buy a pass once and renew when you choose.')+'</p>';
- const benefits='<div class="benefits"><div><small>'+t('每周 AI 额度','Weekly AI allowance')+'</small><b>'+t('普通账号的 4 倍','4× Standard')+'</b></div><div><small>'+t('基础上传空间','Included upload storage')+'</small><b>1 GiB</b></div></div>';
+ const benefits='<div class="benefits"><div><small>'+t('每周 AI 额度','Weekly AI allowance')+'</small><b>'+t('普通账号的 4 倍','4× Standard')+'</b></div><div><small>'+t('基础上传空间','Included upload storage')+'</small><b>5 GiB</b></div></div>';
  if(scene==='error')return intro+notice(t('暂时无法读取付款状态','Payment status unavailable'),t('请稍后刷新订单。若已付款，请先核对状态再购买。','Refresh the order shortly. If you have paid, check its status before purchasing again.'))+btn('verify',t('刷新付款状态','Refresh payment status'));
  if(scene==='pending')return intro+notice(t('正在确认付款','Confirming your payment'),t('正在等待支付结果。你可以关闭窗口，稍后在「订阅与账单」查看进度。','We are waiting for payment confirmation. You can close this window and check back in Subscription & billing.'))+btn('verify',t('刷新付款状态','Refresh payment status'));
  let message='';

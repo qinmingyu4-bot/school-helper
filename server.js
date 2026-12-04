@@ -166,7 +166,7 @@ const requireEmailVerification = verificationPolicy.required;
 const allowEmailCodeFallback = verificationPolicy.fallbackAllowed;
 const passwordResetBinding = (user) => `${user.id}:${Number(user.passwordVersion || 0)}`;
 const { issue: issueEmailCode, verify: verifyEmailCode } = createEmailVerification({ db, sendEmail, policy: verificationPolicy });
-const betaGate = privateBeta ? require("./lib/private-beta").createBetaGate({ db, issueEmailCode, verifyEmailCode }) : null;
+const betaGate = privateBeta ? require("./lib/private-beta").createBetaGate({ lookupGrant: betaRoleLookup(), issueEmailCode, verifyEmailCode }) : null;
 const maxJsonBytes = 32 * 1024 * 1024;
 const maxPdfBytes = 8 * 1024 * 1024;
 const maxOfficeBytes = 12 * 1024 * 1024;
@@ -364,6 +364,39 @@ function feedbackOrigin() {
     if (["https:", "http:"].includes(url.protocol)) return url.origin;
   } catch { /* Fall back to the official console for notification links. */ }
   return "https://studybridge.ink";
+}
+
+async function betaRoleGrant(email) {
+  const user = await db.findUserByEmail(email, { consistent: true });
+  if (!user) return null;
+  const role = effectiveRole(user, adminEmails());
+  if (!["admin", "co-admin"].includes(role)) return null;
+  return hashToken(JSON.stringify(["beta-role", user.id, role, user.betaRoleVersion || "initial"]));
+}
+
+function betaRoleLookup() {
+  const authority = process.env.BETA_ROLE_ORIGIN;
+  if (!authority) {
+    if (process.env.NODE_ENV !== "development" || new URL(process.env.APP_BASE_URL).hostname !== "127.0.0.1") {
+      throw new Error("Hosted beta requires the main-site role authority.");
+    }
+    // Standalone loopback preview only. The hosted launcher requires a main-site authority.
+    return async email => email === process.env.BETA_OWNER_EMAIL ? hashToken("beta-preview-owner:" + email) : betaRoleGrant(email);
+  }
+  return async email => {
+    try {
+      const response = await fetch(new URL("/api/internal/beta-role", authority), {
+        method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + process.env.BETA_ROLE_KEY },
+        body: JSON.stringify({ email }), redirect: "error", signal: AbortSignal.timeout(4000)
+      });
+      if (!response.ok) throw new Error("Role lookup failed");
+      const { grant } = await response.json();
+      if (grant !== null && !(typeof grant === "string" && /^[a-f0-9]{64}$/.test(grant))) throw new Error("Invalid role response");
+      return grant;
+    } catch {
+      throw Object.assign(new Error("主站身份校验暂不可用。"), { statusCode: 503 });
+    }
+  };
 }
 
 function withEffectiveRole(user) {
@@ -593,7 +626,7 @@ async function currentUser(req) {
     return null;
   }
   const user = await db.getUser(session.userId, { consistent: true });
-  if (!user || Number(session.passwordVersion || 0) !== Number(user.passwordVersion || 0)) return null;
+  if (!user || (req.betaEmail && normalizeEmail(user.email) !== req.betaEmail) || Number(session.passwordVersion || 0) !== Number(user.passwordVersion || 0)) return null;
   if (aiUsage.context.getStore()) aiUsage.context.getStore().userId = user.id;
   const paidMembershipExpiresAt = await alipay.entitlement(user.id);
   return { user: withEffectiveRole({ ...user, paidMembershipExpiresAt }), tokenHash, session };
@@ -1979,6 +2012,7 @@ async function signInWithGoogle(req, res, url) {
     if (googleProfile.email_verified !== true || !googleProfile.sub) throw new Error("Google did not confirm a verified account identity.");
 
     const email = normalizeEmail(googleProfile.email);
+    if (req.betaEmail && email !== req.betaEmail) throw new Error("请使用通过内测验证的邮箱登录。");
     const existing = await db.findUserByEmail(email, { consistent: true });
     let user = existing;
 
@@ -2284,6 +2318,7 @@ async function routeApi(req, res) {
   if (url.pathname === "/api/auth/send-verification" && method === "POST") {
     const body = await readJson(req);
     const email = normalizeEmail(body.email);
+    if (req.betaEmail && email !== req.betaEmail) return sendError(res, 403, "请使用通过内测验证的邮箱。");
     if (!validEmail(email)) return sendError(res, 400, "Please enter a valid email address first.");
     if (await db.findUserByEmail(email)) return sendError(res, 409, "This email is already registered.");
     try {
@@ -2391,6 +2426,7 @@ async function routeApi(req, res) {
   if (url.pathname === "/api/auth/register" && method === "POST") {
     const body = await readJson(req);
     const email = normalizeEmail(body.email);
+    if (req.betaEmail && email !== req.betaEmail) return sendError(res, 403, "请使用通过内测验证的邮箱。");
     const name = String(body.name || "").trim().slice(0, 80);
     try {
       validatePasswordPair(body.password, body.passwordConfirm);
@@ -2440,6 +2476,7 @@ async function routeApi(req, res) {
   if (url.pathname === "/api/auth/login" && method === "POST") {
     const body = await readJson(req, 16 * 1024);
     const email = normalizeEmail(typeof body.email === "string" ? body.email : "");
+    if (req.betaEmail && email !== req.betaEmail) return sendError(res, 403, "请使用通过内测验证的邮箱。");
     const attempt = loginAttempts.begin(email, clientAddress(req));
     if (!attempt.allowed) return sendJson(res, attempt.status, {
       error: attempt.status === 429 ? "登录尝试过于频繁，请稍后再试。" : "登录服务繁忙，请稍后重试。"
@@ -2494,7 +2531,7 @@ async function routeApi(req, res) {
     if (!user) return;
     await db.recordUserActivity(user.id);
     if (req.headers["x-studybridge-context"] === "student") usage.foreground();
-    return sendJson(res, 200, { ok: true, userId: user.id, membershipTier: membershipTier(user) }, { "cache-control": "private, no-store" });
+    return sendJson(res, 200, { ok: true, userId: user.id, role: user.role, membershipTier: membershipTier(user) }, { "cache-control": "private, no-store" });
   }
 
   if (url.pathname === "/api/me" && method === "GET") {
@@ -2974,6 +3011,16 @@ async function routeApi(req, res) {
     });
   }
 
+  if (!privateBeta && url.pathname === "/api/internal/beta-role" && method === "POST") {
+    const key = process.env.BETA_ROLE_KEY || "";
+    const header = Buffer.from(req.headers.authorization || "");
+    const expected = Buffer.from("Bearer " + key);
+    if (key.length < 32 || header.length !== expected.length || !crypto.timingSafeEqual(header, expected)) return sendError(res, 403, "Forbidden");
+    const email = normalizeEmail((await readJson(req, 2048)).email);
+    if (!validEmail(email)) return sendError(res, 400, "Invalid email");
+    return sendJson(res, 200, { grant: await betaRoleGrant(email) }, { "cache-control": "no-store" });
+  }
+
   if (url.pathname === "/api/admin/overview" && method === "GET") {
     const auth = await requireAdminSession(req, res);
     if (!auth) return;
@@ -2999,6 +3046,7 @@ async function routeApi(req, res) {
       invites: invites.filter((invite) => !isResetRequest(invite)).map(publicInvite),
       resetRequests,
       creator: publicUser(admin),
+      ...(privateBeta && process.env.BETA_ROLE_ORIGIN ? { accountManagementUrl: new URL("/app", process.env.BETA_ROLE_ORIGIN).href } : {}),
       membershipCsrfToken: hashToken(`admin-membership:${auth.tokenHash}`)
     }, { "cache-control": "private, no-store" });
   }
@@ -3045,8 +3093,12 @@ async function routeApi(req, res) {
       || !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) return sendError(res, 403, "请刷新开发者端后再试。");
     const body = await readJson(req);
     if (body.actorId !== auth.user.id) return sendError(res, 409, "登录账号已变更，请刷新后再试。");
-    if (!["standard", "plus"].includes(body.membershipTier) || !["standard", "plus"].includes(body.expectedTier)) return sendError(res, 400, "请选择普通用户或 Plus 用户。");
-    const result = await db.setUserMembership(membershipMatch[1], body.membershipTier, auth.user.id, body.expectedTier);
+    if (privateBeta && process.env.BETA_ROLE_ORIGIN && Object.hasOwn(body, "accessLevel")) {
+      return sendError(res, 403, "请在主站开发者端管理用户身份。");
+    }
+    const result = Object.hasOwn(body, "accessLevel")
+      ? await db.setUserAccess(membershipMatch[1], body.accessLevel, auth.user.id, body.expectedLevel, adminEmails())
+      : await db.setUserMembership(membershipMatch[1], body.membershipTier, auth.user.id, body.expectedTier);
     return sendJson(res, 200, { user: publicUser(withEffectiveRole(result.user)), changed: result.changed }, { "cache-control": "private, no-store" });
   }
 

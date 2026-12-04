@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
+const { randomBytes } = require("node:crypto");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
@@ -18,7 +19,33 @@ test("private beta protects the complete site and revokes existing access across
   const config = path.join(dir, "settings");
   const owner = "beta-owner@example.test";
   const tester = "student@example.test";
-  await fs.writeFile(config, `APP_BASE_URL=${origin}\nBETA_DATA_DIR="${dir}"\nBETA_OWNER_EMAIL=${owner}\n`);
+  const roleKey = randomBytes(32).toString("hex");
+  const main = spawn(process.execPath, [path.resolve(__dirname, "../server.js")], {
+    env: { PATH: process.env.PATH, PORT: "0", NODE_ENV: "test", ADMIN_EMAILS: owner,
+      LOCAL_DB_FILE: path.join(dir, "main.json"), SESSION_SECRET: "main-test-secret", STUDYBRIDGE_DB: "local",
+      REQUIRE_EMAIL_VERIFICATION: "false", BETA_ROLE_KEY: roleKey }, stdio: ["ignore", "pipe", "pipe"]
+  });
+  const mainExited = once(main, "exit");
+  t.after(async () => { main.kill(); await mainExited; });
+  const [started] = await once(main.stdout, "data");
+  const mainOrigin = "http://127.0.0.1:" + String(started).match(/localhost:(\d+)/)[1];
+  const mainApi = (route, body, cookie = "", method = "POST", token = "") => fetch(mainOrigin + route, {
+    method, headers: { cookie, "content-type": "application/json", "x-csrf-token": token },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const registerMain = async email => {
+    const response = await mainApi("/api/auth/register", { email, name: "Test user", password: "BetaTest123!", passwordConfirm: "BetaTest123!" });
+    assert.equal(response.status, 201);
+    return { id: (await response.json()).user.id, cookie: response.headers.get("set-cookie").split(";")[0] };
+  };
+  const creator = await registerMain(owner), student = await registerMain(tester);
+  const overview = await (await mainApi("/api/admin/overview", null, creator.cookie, "GET")).json();
+  const change = (accessLevel, expectedLevel, target = student, actor = creator) => mainApi(
+    `/api/admin/users/${target.id}/membership`, { actorId: actor.id, accessLevel, expectedLevel }, actor.cookie, "PATCH", overview.membershipCsrfToken);
+  assert.equal((await mainApi("/api/internal/beta-role", { email: owner })).status, 403);
+  assert.equal((await change("co-admin", "standard", creator)).status, 403);
+  assert.equal((await change("admin", "standard")).status, 400);
+  await fs.writeFile(config, `APP_BASE_URL=${origin}\nBETA_DATA_DIR="${dir}"\nBETA_OWNER_EMAIL=${owner}\nBETA_ROLE_ORIGIN=${mainOrigin}\nBETA_ROLE_KEY=${roleKey}\n`);
   const start = async () => {
     const child = spawn(process.execPath, [path.resolve(__dirname, "../scripts/start-private-beta.js")],
       { env: { ...process.env, BETA_CONFIG_FILE: config, LOCAL_DB_FILE: path.join(dir, "production.json") }, stdio: ["ignore", "pipe", "pipe"] });
@@ -53,12 +80,18 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal((await post("code", { email: tester })).status, 200);
   await assert.rejects(readCode, { code: "ENOENT" });
   const admin = await enter(owner);
-  assert.equal((await get("/beta/access", admin)).status, 200);
-  assert.equal((await post("grant", { email: tester }, admin, "https://elsewhere.example")).status, 403);
-  assert.equal((await post("grant", { email: tester }, admin)).status, 303);
+  assert.equal((await get("/api/health", admin)).status, 200);
+  assert.equal((await post("grant", { email: tester }, admin)).status, 403);
+  assert.equal((await change("plus", "standard")).status, 200);
+  const lastMail = await fs.readFile(path.join(dir, "latest-email.txt"), "utf8");
+  await post("code", { email: tester });
+  assert.equal(await fs.readFile(path.join(dir, "latest-email.txt"), "utf8"), lastMail);
+  assert.equal((await change("co-admin", "standard")).status, 409);
+  const promoted = await change("co-admin", "plus");
+  assert.equal(promoted.status, 200);
+  assert.equal((await promoted.json()).user.role, "co-admin");
+  assert.equal((await change("plus", "co-admin", student, student)).status, 403);
   const cookie = await enter(tester);
-  assert.equal((await get("/beta/access", cookie)).status, 403);
-  assert.equal((await post("grant", { email: "another@example.test" }, cookie)).status, 403);
   assert.equal((await get("/api/health", cookie)).status, 200);
   assert.equal((await get("/app", cookie)).headers.get("location"), "/login");
   assert.equal((await get("/sample-course", cookie)).status, 200);
@@ -66,6 +99,7 @@ test("private beta protects the complete site and revokes existing access across
   const api = (route, fields, cookies) => fetch(origin + route, {
     method: "POST", headers: { "content-type": "application/json", cookie: cookies }, body: JSON.stringify(fields)
   });
+  assert.equal((await api("/api/auth/login", { email: owner, password: "BetaTest123!" }, cookie)).status, 403);
   assert.equal((await api("/api/auth/send-verification", { email: tester }, cookie)).status, 200);
   const registration = await api("/api/auth/register", {
     name: "Tester", email: tester, password: "BetaTest123!", passwordConfirm: "BetaTest123!", emailCode: await readCode()
@@ -80,10 +114,16 @@ test("private beta protects the complete site and revokes existing access across
   await start();
   assert.equal((await get("/api/health", cookie)).status, 200);
   assert.equal((await get("/api/courses", signedIn)).status, 200);
-  assert.equal((await post("revoke", { email: tester }, admin)).status, 303);
+  assert.equal((await change("plus", "co-admin")).status, 200);
   assert.equal((await get("/api/courses", signedIn)).status, 403);
   assert.equal((await get("/api/health", cookie)).status, 403);
-  assert.equal((await post("grant", { email: tester }, admin)).status, 303);
+  assert.equal((await change("standard", "plus")).status, 200);
+  assert.equal((await change("co-admin", "standard")).status, 200);
   assert.equal((await get("/api/health", cookie)).status, 403);
+  const fresh = await enter(tester);
+  assert.equal((await get("/api/health", fresh)).status, 200);
+  const demoted = await change("standard", "co-admin");
+  assert.equal((await demoted.json()).user.membershipTier, "standard");
+  assert.equal((await get("/api/health", fresh)).status, 403);
   await assert.rejects(fs.access(path.join(dir, "production.json")), { code: "ENOENT" });
 });

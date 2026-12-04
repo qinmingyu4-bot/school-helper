@@ -331,6 +331,16 @@ for (const mode of ["local","dynamodb"]) test(`${mode}: admin membership adjustm
   await assert.rejects(db.setUserMembership(original.id,"invalid","creator","standard"),{statusCode:400});
   const raised=await db.setUserMembership(original.id,"plus","creator","standard");assert.equal(raised.user.membershipTier,"plus");
   await db.setUserMembership(original.id,"standard","creator","plus");
+  const coAdmin = await db.setUserAccess(original.id, "co-admin", "creator", "standard", []);
+  assert.equal(coAdmin.user.role, "co-admin");
+  assert.equal(coAdmin.user.membershipTier, "plus");
+  const retried = await db.setUserAccess(original.id, "co-admin", "creator", "standard", []);
+  assert.equal(retried.user.betaRoleVersion, coAdmin.user.betaRoleVersion);
+  await assert.rejects(db.setUserAccess(original.id, "standard", "creator", "plus", []), {statusCode:409});
+  await assert.rejects(db.setUserAccess(original.id, "standard", "creator", "co-admin", [original.email]), {statusCode:403});
+  const lowered = await db.setUserAccess(original.id, "standard", "creator", "co-admin", []);
+  assert.equal(lowered.user.role, "student");
+  assert.notEqual(lowered.user.betaRoleVersion, coAdmin.user.betaRoleVersion);
   const invite=await db.createInvite({id:"new-valid",code:"NEW-VALID",active:true,uses:0});
   const redeemed=await db.redeemMembershipInvite(original.id,invite);assert.equal(redeemed.user.membershipTier,"plus");assert.equal(redeemed.user.membershipSource,"invitation");
   await db.setUserMembership(original.id,"standard","creator","plus");

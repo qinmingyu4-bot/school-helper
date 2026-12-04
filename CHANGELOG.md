@@ -5,7 +5,7 @@
 - After a hands-on project plan, StudyBridge can offer to guide the student through the first task. Students can accept in the same chat to get detailed actions and a way to check their work.
 
 - Open the private beta from the fixed main-site address `/testing_server`. It redirects to the beta site for email verification.
-- Run a separate copy of StudyBridge with its own accounts, data and integrations. The owner grants or revokes access by email. Approved testers verify their mailbox before opening the beta.
+- Run a separate copy of StudyBridge with its own accounts, data and integrations. Main-site Admins and Co-admins can verify their mailbox to enter. The creator console can promote and demote users between Standard, Plus and Co-admin. Demotion revokes beta access on the next request.
 
 ## 1.23.3 — 2026-12-04 — Course design guidance from attachments
 

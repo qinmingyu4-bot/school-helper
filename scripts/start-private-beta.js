@@ -17,6 +17,15 @@ const owner = (config.BETA_OWNER_EMAIL || (preview ? "owner@example.test" : ""))
 if (!preview && (!config.SMTP_HOST || !(config.MAIL_FROM || config.SMTP_FROM || config.SMTP_USER))) {
   throw new Error("Set beta SMTP_HOST and sender before serving an HTTPS beta.");
 }
+if (!preview || config.BETA_ROLE_ORIGIN) {
+  const authority = new URL(config.BETA_ROLE_ORIGIN || "https://studybridge.ink");
+  if (authority.href !== authority.origin + "/" || authority.origin === origin.origin ||
+      !(authority.protocol === "https:" || (preview && authority.protocol === "http:" && authority.hostname === "127.0.0.1")) ||
+      (config.BETA_ROLE_KEY || "").length < 32) {
+    throw new Error("Set the main-site BETA_ROLE_ORIGIN and a shared BETA_ROLE_KEY of at least 32 characters.");
+  }
+  config.BETA_ROLE_ORIGIN = authority.origin;
+}
 const directory = path.resolve(root, config.BETA_DATA_DIR || ".data/private-beta");
 fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 const secretFile = path.join(directory, "session.key");

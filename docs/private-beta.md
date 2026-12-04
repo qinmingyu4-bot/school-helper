@@ -34,10 +34,18 @@
    ```
 
 3. 在主站和测试站设置同一个至少 32 字符的随机 `BETA_ROLE_KEY`（可用 `openssl rand -hex 32` 生成），并发布主站的只读身份查询接口。测试站只获取当前准入凭据。以独立服务账号运行 `node scripts/start-private-beta.js`。为测试域名配置 DNS 和 HTTPS，将该虚拟主机的全部路径代理到 `127.0.0.1:4361`，转发原始 Host 和 HTTPS 协议信息，关闭代理缓存，保持流式响应可用。测试版只监听回环地址，HTTPS 配置要求提供 SMTP 和所有者邮箱。
-4. 先直接验证测试域名，再按正式版发布流程上线主站固定入口。用新浏览器打开 `https://studybridge.ink/testing_server`，验证管理员收信、普通用户升级为 Co-admin 后进入、降级后已有会话被拦截。需要测试 AI、Google 登录、邮箱同步或推送时，在测试版配置中提供专用凭据及测试域名回调。支付服务的服务器回调也受入口保护，此版本未开放外部 webhook。
+4. 先直接验证测试域名，再按正式版发布流程上线主站固定入口。用新浏览器打开 `https://studybridge.ink/testing_server`，验证管理员收信、普通用户升级为 Co-admin 后进入、降级后已有会话被拦截。AI 和 Google 登录按下节配置。邮箱同步和推送需要各自的测试配置。支付服务的服务器回调也受入口保护，此版本未开放外部 webhook。
 5. 保持单个测试版进程写入数据目录。持久保存整个 `BETA_DATA_DIR`（包括会话密钥），守护进程重启、更新代码后可继续使用原有名单和数据。
 
 AWS 使用 `aws/studybridge-beta.service` 运行测试版。配置文件放在 `/etc/studybridge-beta/config`，仅服务账号可读；应用目录为 `/opt/studybridge-beta/current`，测试数据放在 `/var/lib/studybridge-beta`。更新时将通过检查的提交解包到独立版本目录，安装锁定依赖，切换 current 并重启服务。域名使用 `aws/studybridge-beta.nginx` 和单独的域名证书。
+
+## AWS 内测的 AI 和 Google 登录
+
+为便于小范围测试，内测服复用正式版的 OpenAI 项目和 Google 网页登录客户端。模型请求计入同一 OpenAI 项目。测试账号、课程、应用会话和用量记录保存在测试服。
+
+- 在 AWS 的内测配置文件中设置模型调用密钥和正式版使用的模型选项。轮换模型密钥时同步更新两套服务。OpenAI 组织费用管理密钥只保存在正式版。
+- 在 Google 登录客户端的「已获授权的重定向 URI」中保留正式站地址，并登记 `https://beta.studybridge.ink/api/auth/google/callback`。在内测配置中设置相应的 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` 和该地址作为 `GOOGLE_REDIRECT_URI`。轮换客户端密钥时同步更新两套服务。
+- 配置更新后重启 `studybridge-beta`。从固定入口验证邮箱，再用同一邮箱选择「使用 Google 登录」。登录仅申请身份、邮箱和基本资料权限。Gmail 同步、浏览器推送和支付有各自的配置。
 
 ## 测试通过后发布
 

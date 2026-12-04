@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04 — AWS private beta configuration
+
+- Enable AI and Google sign-in for the private beta. Testers verify their authorized email and can sign in to their independent beta account with the same Google address. Beta AI requests use the main site’s OpenAI project and model choices.
+
 ## 1.24.0 — 2026-12-04 — Private beta access
 
 - MINOR from 1.23.4. Admins and Co-admins can open the isolated test workspace at `/testing_server` and verify their account email. Admins can change an account between Standard, Plus and Co-admin in the developer console. A demotion revokes access on the next request.

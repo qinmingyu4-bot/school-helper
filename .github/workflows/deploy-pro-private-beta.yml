@@ -1,0 +1,103 @@
+name: Deploy Pro to StudyBridge private beta
+
+on:
+  push:
+    branches:
+      - codex/deploy-pro-private-beta-4f3f14f
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studybridge-private-beta
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Update the independent beta service
+        env:
+          LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
+          LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
+          LIGHTSAIL_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
+          BETA_TARGET: 4f3f14f517132ac8f69f7e4570cc47b6e2afbc5f
+          BETA_PREVIOUS: 0d1e946c64c2264c8176d812932b5c569652df7f
+        run: |
+          set -euo pipefail
+          umask 077
+          connection=$(mktemp -d)
+          trap 'rm -rf "$connection"' EXIT
+          test -n "$LIGHTSAIL_HOST" && test -n "$LIGHTSAIL_USER" && test -n "$LIGHTSAIL_SSH_KEY_B64"
+          printf '%s' "$LIGHTSAIL_SSH_KEY_B64" | tr -d '[:space:]' | base64 -d | tr -d '\r' > "$connection/key"
+          printf '\n' >> "$connection/key"
+          ssh-keygen -y -f "$connection/key" >/dev/null
+          printf '%s\n' 'studybridge-beta-lightsail ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGUtd0OXnedBURTas9x668N/pTm19+wnYgk5aDAGETxP' > "$connection/known_hosts"
+          ssh -i "$connection/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o HostKeyAlias=studybridge-beta-lightsail \
+            -o UserKnownHostsFile="$connection/known_hosts" \
+            "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" bash -s -- "$BETA_TARGET" "$BETA_PREVIOUS" <<'DEPLOY'
+          set -euo pipefail
+          target=$1
+          previous=$2
+          [[ "$target" =~ ^[a-f0-9]{40}$ && "$previous" =~ ^[a-f0-9]{40}$ ]]
+          root=/opt/studybridge-beta
+          repo=/home/ubuntu/school-helper
+          candidate="$root/releases/$target"
+          previous_release="$root/releases/$previous"
+          exec 9>/tmp/studybridge-private-beta-update.lock
+          flock -n 9
+          current=$(readlink -f "$root/current")
+          if [[ "$current" != "$previous_release" && "$current" != "$candidate" ]]; then
+            echo "The live beta is on a different release. Refusing to replace it."
+            exit 1
+          fi
+          remote_head=$(git -C "$repo" ls-remote --exit-code origin refs/heads/codex/private-beta | cut -f1)
+          test "$remote_head" = "$target"
+          git -C "$repo" fetch --no-write-fetch-head --quiet origin "$target"
+          git -C "$repo" merge-base --is-ancestor "$previous" "$target"
+
+          switch_to() {
+            sudo ln -s "$1" "$root/.pro-current-$target-$$"
+            sudo mv -Tf "$root/.pro-current-$target-$$" "$root/current"
+          }
+          verify() {
+            sudo systemctl is-active studybridge-beta
+            pid=$(systemctl show --value -p MainPID studybridge-beta)
+            test "$(sudo readlink -f "/proc/$pid/cwd")" = "$candidate"
+            curl -fsS --retry 12 --retry-connrefused --retry-delay 1 --max-time 4 \
+              -H 'Host: beta.studybridge.ink' http://127.0.0.1:4361/beta -o /dev/null
+            test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: beta.studybridge.ink' http://127.0.0.1:4361/api/admin/overview)" = 403
+            curl -fsS --retry 3 --retry-delay 1 --max-time 8 https://beta.studybridge.ink/beta -o /dev/null
+            grep -Fq 'name: "Pro"' "$candidate/public/plus-plans.js"
+            echo "Verified private beta $target, public entry and protected developer API"
+          }
+          if [[ "$current" = "$candidate" ]]; then
+            verify
+            exit
+          fi
+          if ! test -d "$candidate"; then
+            staging=$(mktemp -d)
+            trap 'test ! -d "$staging" || sudo rm -rf -- "$staging"' EXIT
+            git -C "$repo" archive "$target" | tar -x -C "$staging"
+            (cd "$staging" && npm ci --omit=dev --no-fund --no-audit >/dev/null && node --test tests/release-queue.test.js)
+            sudo chown -R root:root "$staging"
+            sudo chmod 755 "$staging"
+            sudo mv -T "$staging" "$candidate"
+            trap - EXIT
+          fi
+          test "$(readlink -f "$root/current")" = "$previous_release"
+          recover() {
+            code=$?
+            if [[ "$code" -ne 0 ]] && [[ "$(readlink -f "$root/current")" = "$candidate" ]]; then
+              echo "Verification failed. Restoring the previous private beta release."
+              switch_to "$previous_release"
+              sudo systemctl restart studybridge-beta
+            fi
+          }
+          trap recover EXIT
+          switch_to "$candidate"
+          sudo systemctl restart studybridge-beta
+          verify
+          DEPLOY

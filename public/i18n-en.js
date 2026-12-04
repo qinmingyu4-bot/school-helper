@@ -1367,6 +1367,24 @@ AI 文件生成|Generate with AI
 管理员|Administrator
 用户|Users
 Plus 邀请码|Plus invitations
+本月剩余 {0} / {1} 个 Plus 名额|{0} of {1} monthly Plus grants remaining
+生成邀请码或升级已注册用户，共用每月 3 个名额。每月 1 日按北京时间重置。|Invite codes and direct upgrades share three grants per month. Grants reset on the first of each month, Beijing time.
+已注册账号的邮箱|Registered account email
+升级为 Plus|Upgrade to Plus
+前往主站发放 Plus 名额|Issue Plus grants on the main site
+请前往主站发放 Plus 名额。|Use the main site to issue Plus grants.
+请输入已注册账号的邮箱。|Enter a registered account email.
+该账号无法通过此入口升级。|This account cannot be upgraded here.
+该用户已是 Plus，本次未占用名额。|This account already has Plus. No grant was used.
+已升级为 Plus。|Upgraded to Plus.
+Plus 邀请码已生成。|Plus invitation created.
+本月的 3 个 Plus 名额已用完。|All three Plus grants for this month have been used.
+月份已变更，请刷新名额后重试。|A new month has started. Refresh your grants and try again.
+仅 Co-admin 可以使用该名额。|Only Co-admins can use these grants.
+此入口仅可升级为 Plus。|Only upgrades to Plus are available here.
+操作已变更，请重试。|The request has changed. Please try again.
+操作编号无效。|Invalid request ID.
+账号信息已变更，请刷新后重试。|Account information changed. Refresh and try again.
 我生成的邀请码|My invitations
 生成并分享你的一次性 Plus 邀请码。|Create and share your single-use Plus invitations.
 请刷新邀请码页面后再试。|Refresh the invitations page and try again.

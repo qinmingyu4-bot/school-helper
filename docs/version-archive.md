@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.26.0 — 2026-12-04
+
+- MINOR from AWS 1.25.0 (`7fb7be2`). Add direct delegated Plus upgrades and a shared monthly grant limit. Source `b1da3ce`.
+
 ## 1.25.0 — 2026-12-04
 
 - MINOR from AWS 1.24.2 (`b2a7edb`). Study chat gains a searchable, numbered attachment library and file references. The developer console compares beta updates with production and shows Users above Invitation code. Beta source `07cb161`.

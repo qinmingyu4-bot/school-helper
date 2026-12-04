@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Active Plus accounts now have 5 GiB of base upload storage. Standard accounts have 512 MiB, and previously granted storage stays additive.
+
 - In the developer console, Users now appears directly above Invitation code (previously Plus invitations).
 
 - The developer console lists updates still on beta, with their first beta date, days waiting, scope and change summary. Refresh compares the active deployments.

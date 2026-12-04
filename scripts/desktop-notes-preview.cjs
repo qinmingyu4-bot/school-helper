@@ -31,7 +31,7 @@ function buildDesktopPreview(root, comparison) {
     officeTools:{supports:()=>false}, creativeTools:{videoEnabled:()=>false},
     usageView,
     storageView:scope.StudyBridgeStorage.create({})
-  }).replace('data-storage-summary>查看','data-storage-summary>0 MiB / 1 GiB').replace('data-usage-summary></span>','data-usage-summary>剩余 75%</span>');
+  }).replace('data-storage-summary>查看','data-storage-summary>0 MiB / 5 GiB').replace('data-usage-summary></span>','data-usage-summary>剩余 75%</span>');
 
   const mime = {'.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.svg':'image/svg+xml','.png':'image/png'};
   const embed = file => 'data:' + mime[path.extname(file)] + ';base64,' + fs.readFileSync(file).toString('base64');

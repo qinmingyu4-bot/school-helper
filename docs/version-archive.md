@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.24.1 — 2026-12-04
+
+- PATCH from AWS 1.24.0 (`252aa9e`). Correct existing private beta access so authorized accounts also receive the matching workspace role and membership.
+
 ## 1.24.0 — 2026-12-04
 
 - MINOR from AWS 1.23.4 (`83cc8bf`) for the role-gated private beta, fixed entry and developer account role controls. The beta has independent sessions and storage.

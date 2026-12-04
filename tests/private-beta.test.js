@@ -18,7 +18,7 @@ test("private beta protects the complete site and revokes existing access across
   await new Promise(resolve => socket.close(resolve));
   const config = path.join(dir, "settings");
   const owner = "beta-owner@example.test";
-  const tester = "student@example.test";
+  const tester = "google-owner@example.test";
   const roleKey = randomBytes(32).toString("hex");
   const main = spawn(process.execPath, [path.resolve(__dirname, "../server.js")], {
     env: { PATH: process.env.PATH, PORT: "0", NODE_ENV: "test", ADMIN_EMAILS: owner,
@@ -45,10 +45,10 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal((await mainApi("/api/internal/beta-role", { email: owner })).status, 403);
   assert.equal((await change("co-admin", "standard", creator)).status, 403);
   assert.equal((await change("admin", "standard")).status, 400);
-  await fs.writeFile(config, `APP_BASE_URL=${origin}\nBETA_DATA_DIR="${dir}"\nBETA_OWNER_EMAIL=${owner}\nBETA_ROLE_ORIGIN=${mainOrigin}\nBETA_ROLE_KEY=${roleKey}\n`);
+  await fs.writeFile(config, `APP_BASE_URL=${origin}\nBETA_DATA_DIR="${dir}"\nBETA_OWNER_EMAIL=${owner}\nBETA_ROLE_ORIGIN=${mainOrigin}\nBETA_ROLE_KEY=${roleKey}\nGOOGLE_CLIENT_ID=test-client\nGOOGLE_CLIENT_SECRET=test-secret\nOPENAI_API_KEY=test-only\nOPENAI_WEB_SEARCH=false\n`);
   const start = async () => {
-    const child = spawn(process.execPath, [path.resolve(__dirname, "../scripts/start-private-beta.js")],
-      { env: { ...process.env, BETA_CONFIG_FILE: config, LOCAL_DB_FILE: path.join(dir, "production.json") }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, ["--require", path.resolve(__dirname, "fixtures/beta-providers.js"), path.resolve(__dirname, "../scripts/start-private-beta.js")],
+      { env: { ...process.env, NODE_ENV: "test", BETA_CONFIG_FILE: config, LOCAL_DB_FILE: path.join(dir, "production.json") }, stdio: ["ignore", "pipe", "pipe"] });
     const exited = once(child, "exit");
     const stop = async () => { child.kill(); await exited; };
     t.after(stop);
@@ -105,13 +105,62 @@ test("private beta protects the complete site and revokes existing access across
     name: "Tester", email: tester, password: "BetaTest123!", passwordConfirm: "BetaTest123!", emailCode: await readCode()
   }, cookie);
   assert.equal(registration.status, 201);
+  const registered = (await registration.json()).user;
+  assert.equal(registered.role, "co-admin");
+  assert.equal(registered.membershipTier, "plus");
   const appSession = registration.headers.get("set-cookie").split(";")[0];
   assert.match(appSession, /^sb_beta_session=/);
   const signedIn = cookie + "; " + appSession;
   assert.equal((await get("/app", signedIn)).status, 200);
   assert.equal((await api("/api/courses", { name: "Beta course" }, signedIn)).status, 201);
   await stop();
+  // Simulate an account and an open app session created by the previous beta.
+  const dbFile = path.join(dir, "beta.json");
+  const legacy = JSON.parse(await fs.readFile(dbFile, "utf8"));
+  Object.assign(legacy.users[registered.id], { role: "student", membershipTier: "standard" });
+  await fs.writeFile(dbFile, JSON.stringify(legacy));
   await start();
+  const me = async cookies => (await (await get("/api/me", cookies)).json()).user;
+  assert.equal((await me(signedIn)).role, "co-admin");
+  async function googleLogin(access, code) {
+    const start = await get("/api/auth/google/start", access);
+    const google = new URL(start.headers.get("location"));
+    assert.equal(google.hostname, "accounts.google.com");
+    const state = google.searchParams.get("state");
+    const callback = await get("/api/auth/google/callback?" + new URLSearchParams({ code, state }),
+      access + "; " + start.headers.getSetCookie()[0].split(";")[0]);
+    assert.equal(new URL(callback.headers.get("location")).searchParams.get("googleAuth"), "ok");
+    return access + "; " + callback.headers.getSetCookie().find(value => value.startsWith("sb_beta_session=")).split(";")[0];
+  }
+  const existing = await googleLogin(cookie, "good");
+  assert.equal((await me(existing)).id, registered.id);
+  const newEmail = "new-google@example.test";
+  const second = await registerMain(newEmail);
+  assert.equal((await change("co-admin", "standard", second)).status, 200);
+  const newSession = await googleLogin(await enter(newEmail), "new-account");
+  for (const session of [existing, newSession]) {
+    const user = await me(session);
+    assert.equal(user.role, "co-admin");
+    assert.equal(user.membershipTier, "plus");
+    assert.equal((await (await get("/api/me/ai-usage", session)).json()).usage.unlimited, true);
+    const inviteList = await (await get("/api/admin/invites", session)).json();
+    const invite = await fetch(origin + "/api/admin/invites", { method: "POST", headers: {
+      cookie: session, "content-type": "application/json", "x-csrf-token": inviteList.csrfToken
+    }, body: JSON.stringify({ actorId: user.id, label: "Study group" }) });
+    assert.equal(invite.status, 201);
+    const created = (await invite.json()).invite;
+    assert.ok((await (await get("/api/admin/invites", session)).json()).invites.some(i => i.id === created.id));
+    assert.equal((await get("/api/admin/overview", session)).status, 403);
+    const course = (await (await api("/api/courses", { name: "AI practice" }, session)).json()).course;
+    const response = await api(`/api/courses/${course.id}/chat`, { message: "What is supply?" }, session);
+    const chat = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(chat));
+    assert.match(chat.messages.at(-1).content, /Beta AI response/);
+  }
+  assert.equal((await change("standard", "co-admin", second)).status, 200);
+  for (const route of ["/api/auth/google/start", "/api/me/ai-usage", "/api/admin/invites", "/app"]) {
+    assert.equal((await get(route, newSession)).status, 403);
+  }
   assert.equal((await get("/api/health", cookie)).status, 200);
   assert.equal((await get("/api/courses", signedIn)).status, 200);
   assert.equal((await change("plus", "co-admin")).status, 200);

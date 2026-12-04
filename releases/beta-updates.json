@@ -1,5 +1,13 @@
 [
   {
+    "id": "admin-users-before-invites",
+    "commit": "16b47f98cc7beb843ed31e342ded13d056506ea7",
+    "betaDate": "2026-12-04",
+    "area": ["开发者端", "Developer console"],
+    "title": ["用户与邀请码顺序调整", "Users and invitation codes"],
+    "detail": ["「用户」移到「邀请码」上方，「Plus 邀请码」更名为「邀请码」。", "Users now appears above the renamed Invitation code section."]
+  },
+  {
     "id": "admin-release-queue",
     "commit": "3e9420770d7ec2be82176c49c5a8aea766430056",
     "betaDate": "2026-12-04",

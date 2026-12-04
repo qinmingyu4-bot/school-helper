@@ -2561,7 +2561,7 @@
     const invites = overview?.invites || [];
     return ui.html`
         <article class="admin-section" aria-labelledby="adminInvitesTitle">
-          <div class="section-title"><h2 id="adminInvitesTitle">${ui.text(creator ? "Plus 邀请码" : "我生成的邀请码")}</h2><small>共 ${invites.length} 个</small></div>
+          <div class="section-title"><h2 id="adminInvitesTitle">${ui.text(creator ? "邀请码" : "我生成的邀请码")}</h2><small>共 ${invites.length} 个</small></div>
           <div class="admin-invite-form${creator ? "" : " is-plus-only"}">
             <label class="admin-invite-label" for="inviteLabel">备注<input id="inviteLabel" maxlength="80" placeholder="例如 Kevin / ECO101 小组"></label>
             ${creator ? ui.html`<label for="inviteRole">权限角色<select id="inviteRole"><option value="student">Plus 用户</option><option value="co-admin">Co-admin（同时为 Plus）</option></select></label>` : ""}
@@ -2632,7 +2632,6 @@
       ${feedbackView.html()}
       ${adminStatusHtml()}
       <section class="admin-management">
-        ${adminInvitesHtml(overview, true)}
         <article class="admin-section" aria-labelledby="adminUsersTitle">
           <div class="section-title"><h2 id="adminUsersTitle">用户</h2><small data-membership-count>共 ${users.length} 人 · 普通 ${users.filter(user => user.membershipTier !== "plus").length} · Plus ${users.filter(user => user.membershipTier === "plus").length}</small></div>
           ${overview?.accountManagementUrl ? ui.html`<a href="${esc(overview.accountManagementUrl)}">${ui.text("前往主站管理用户身份")}</a>` : ""}
@@ -2642,6 +2641,7 @@
             ${adminUsage.summaryHtml(user.id)}
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无用户。</p>`}</div>
         </article>
+        ${adminInvitesHtml(overview, true)}
       </section>
       <section class="card"><h2>密码重置申请</h2>${(overview?.resetRequests || []).length ? overview.resetRequests.map((req) => ui.html`<div class="mini-row"><b>${esc(req.email)}</b><small>${esc(req.status)}</small><button data-action="reset-password" data-id="${esc(req.id)}">生成临时密码</button></div>`).join("") : ui.html`<p class="muted">还没有密码重置申请。</p>`}</section>
     `;

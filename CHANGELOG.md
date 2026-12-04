@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Admins and Co-admins enter the beta workspace with their existing main-site session. First visits provision a beta profile automatically and returning users keep their test data.
+
 - Selecting a chat library file adds a removable reference above the question. The sent message retains its file labels separately from the question text.
 
 - Open the themed Plus plan comparison and simulated checkout from the workspace, billing settings, AI allowance or storage. Refreshing the allowance remains available next to the plan entry.

@@ -3454,6 +3454,7 @@
         const entryUrl = new URL(location.href);
         state.toast = "";
         const data = await api("/api/auth/login?view=workspace", { method: "POST", body: { email: $("authEmail")?.value || "", password: $("authPassword")?.value || "" } });
+        if (entryUrl.searchParams.get("continue") === "testing_server") return location.replace("/testing_server");
         state.user = data.user;
         state.mode = isAdmin() && feedbackView.hasLink() ? "admin" : "student";
         await loadPage(entryUrl.searchParams.get("page") || "study", { officeShare: officeTools.takeSharedLink() });
@@ -3477,6 +3478,7 @@
             emailCode: $("authEmailCode")?.value || ""
           }
         });
+        if (new URL(location.href).searchParams.get("continue") === "testing_server") return location.replace("/testing_server");
         state.user = data.user;
         state.mode = "student";
         await loadPage("profile", { officeShare: officeTools.takeSharedLink() });
@@ -3519,6 +3521,7 @@
         const params = new URLSearchParams({ mode: button.dataset.authMode || "login" });
         if (button.dataset.authMode === "register") params.set("inviteCode", $("authInvite")?.value || "");
         const entry = new URL(location.href);
+        if (entry.searchParams.get("continue") === "testing_server") params.set("continue", "testing_server");
         for (const key of ["page", "scheduleItem", "classmateChat"]) {
           if (entry.searchParams.has(key)) params.set(key, entry.searchParams.get(key));
         }

@@ -1,5 +1,13 @@
 [
   {
+    "id": "chat-file-reference-chips",
+    "commit": "7cbbd871dcdb3739a6bf00c325a43e106858752f",
+    "betaDate": "2026-12-04",
+    "area": ["学习对话", "Study chat"],
+    "title": ["输入框上方的文件引用", "File references above the chat input"],
+    "detail": ["选择文件后，输入框上方会显示可移除的编号和文件名，问题正文保留原样。", "Selecting a library file adds its number and name above the composer while preserving the question."]
+  },
+  {
     "id": "plus-plans-five-gib",
     "betaDate": "2026-12-04",
     "area": ["会员与空间", "Membership and storage"],

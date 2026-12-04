@@ -88,7 +88,7 @@ test("feature switches keep desktop sidebar scroll, scoped to the account and mo
   const context = vm.createContext({
     state, ui: require("../public/i18n"), esc: (value) => String(value ?? ""),
     profile: () => ({}), profileSbId: () => "alice", brandMarkHtml: () => "", initials: () => "A",
-    navButton: () => "", canManageInvites: () => false, isAdmin: () => false,
+    navButton: () => "", canAccessAdminConsole: () => false, isAdmin: () => false,
     usageView: { disclosureHtml: () => "" },
     window: { scrollX: 0, scrollY: 0, scrollTo() {} },
     mobileNavigation: { snapshot: () => ({ active: mobile }) },
@@ -214,8 +214,11 @@ test("late tools and admin results cannot change the current page or its loading
   ]) {
     const h = harness([path, "/api/schedule/items"]);
     h.state.user.role = role;
+    let queueChecks = 0;
+    h.context.refreshReleaseQueue = () => { queueChecks++; };
     if (page === "admin") h.state.mode = "admin";
     const old = h.context.loadPage(page);
+    assert.equal(queueChecks, page === "admin" ? 1 : 0);
     h.state.mode = "student";
     const current = h.context.loadPage("schedule");
     const renders = h.renders.length;

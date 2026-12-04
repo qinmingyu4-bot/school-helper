@@ -35,7 +35,7 @@ function harness(action, fail = false) {
     root: { querySelector: () => null, insertAdjacentHTML: () => calls.push('notice') }
   });
   const entry = source.slice(source.indexOf('  function focusAdminUsersEntry('), source.indexOf('  async function boot('));
-  context.canManageInvites = () => context.isAdmin();
+  context.canAccessAdminConsole = () => context.isAdmin();
   context.feedbackView = { hasLink: () => false };
   context.STUDENT_PAGES = ['study', 'schedule', 'classmates'];
   vm.runInContext(handler + requestWithTimeout + entry, context);

@@ -2369,8 +2369,8 @@ async function routeApi(req, res) {
     return sendJson(res, 200, releaseInventory.shipped());
   }
   if (url.pathname === "/api/admin/release-queue" && method === "GET") {
-    if (!await requireAdmin(req, res)) return;
-    return sendJson(res, 200, await inspectReleaseQueue());
+    if (!await requireAdminSession(req, res, { allowCoAdmin: true })) return;
+    return sendJson(res, 200, await inspectReleaseQueue(), { "cache-control": "private, no-store" });
   }
   if (url.pathname === "/api/health") {
     const health = await serviceHealth();

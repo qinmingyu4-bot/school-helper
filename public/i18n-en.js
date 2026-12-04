@@ -1366,6 +1366,7 @@ PDF 最大支持 8 MB。|PDF files can be up to 8 MB.
 AI 文件生成|Generate with AI
 管理员|Administrator
 用户|Users
+Co-admin 工作台|Co-admin console
 Plus 邀请码|Plus invitations
 本月剩余 {0} / {1} 个 Plus 名额|{0} of {1} monthly Plus grants remaining
 生成邀请码或升级已注册用户，共用每月 3 个名额。每月 1 日按北京时间重置。|Invite codes and direct upgrades share three grants per month. Grants reset on the first of each month, Beijing time.

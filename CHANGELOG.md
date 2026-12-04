@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.28.0 — 2026-12-04
+
+- MINOR from 1.27.0 (`d20b77e`). Grant Co-admins read-only access to pending beta updates from their console, including manual refresh.
+
 ## 1.27.0 — 2026-12-04 — Private beta single sign-on
 
 - MINOR from 1.26.0 (`321eeae`) for main-site single sign-on. Authorized users open their beta workspace directly, including the first visit. Existing beta profiles and courses are preserved.

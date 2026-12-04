@@ -1,10 +1,10 @@
 {
-  "previousCommit": "321eeae988ccae058154d983881bfe01591148b1",
-  "previousVersion": "1.26.0",
-  "version": "1.27.0",
+  "previousCommit": "d20b77edf919a61f09dee3344a64a870120f4202",
+  "previousVersion": "1.27.0",
+  "version": "1.28.0",
   "level": "minor",
-  "reason": "Enable browser-bound single sign-on from the main site into the isolated private beta workspace.",
+  "reason": "Extend the release comparison feature to a new account role.",
   "features": [
-    "Sign in to the private beta with an existing main-site Admin or Co-admin account"
+    "Grant Co-admins read-only access to pending beta updates from their console, including manual refresh."
   ]
 }

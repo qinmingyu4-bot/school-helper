@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.23.4 — 2026-12-04
+
+- PATCH from AWS 1.23.3 (`cb8ce02`). Refine existing tutoring replies with a contextual invitation after a hands-on plan. An acceptance continues the task, and explicit requests for detailed instructions start directly. Source commit `07636c7`.
+
 ## 1.23.3 — 2026-12-04
 
 - PATCH from AWS 1.23.2 (`4b6e190`). Study chat uses readable project materials when figure citations appear in the text and asks for missing evidence for the affected step. Source commit `295a8ac`.

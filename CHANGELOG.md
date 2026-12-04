@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.4 — 2026-12-04 — Step-by-step help after project plans
+
+- Study chat can offer to guide a student through the first task after presenting the complete project plan. Accepting starts the walkthrough with the materials already in the conversation.
+
 ## 1.23.3 — 2026-12-04 — Course design guidance from attachments
 
 - Study chat uses readable attachment text to guide projects and answer independent questions. Figure references in report guidelines no longer stop a reply, and students can get help with the available information when a diagram is missing.

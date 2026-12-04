@@ -107,6 +107,15 @@ test("study PDFs retain original private bytes across restart, API transports, s
   const projectPrompt = JSON.parse(project.data.messages[1].content).input;
   for (const detail of ["二维参数化模型", "如图1所示", "驱动电压上限为5V"]) assert(projectPrompt[1].content.includes(detail));
   assert.match(projectPrompt[0].content, /give concrete stages/);
+  assert.match(projectPrompt[0].content, /complete requested plan first/);
+  assert.match(projectPrompt[0].content, /offering to walk through the first concrete task/);
+  const accept = await request(projectRoute, "POST", { message: "好" }, cookie);
+  assert.equal(accept.status, 201);
+  const followup = JSON.parse(accept.data.messages[1].content).input;
+  assert.match(followup[0].content, /begin the offered task/);
+  assert.match(followup[1].content, /assistant: /);
+  assert.match(followup[1].content, /二维参数化模型/);
+  assert.match(followup[1].content, /Student question:\n好\n/);
   assert.match(projectPrompt[1].content, /unavailable in this request:\n\[\]/);
 
   const missingCourse = await request("/api/courses", "POST", { name: "Missing question figure" }, cookie), missingRoute = `/api/courses/${missingCourse.data.course.id}`;

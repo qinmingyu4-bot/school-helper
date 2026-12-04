@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Admins and Co-admins enter the beta workspace with their existing main-site session. First visits provision a beta profile automatically and returning users keep their test data.
+
 - Selecting a chat library file adds a removable reference above the question. The sent message retains its file labels separately from the question text.
 
 - Show Pro on the membership plans page with purchasing unavailable and pricing and benefits pending. The developer console can assign or remove Pro.

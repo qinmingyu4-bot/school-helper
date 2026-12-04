@@ -63,3 +63,11 @@
 .file-text small,.file-use { color:var(--muted); font-size:12px; }
 @media (pointer:coarse) { .chat-file-library summary,.composer .file-results button { min-height:44px; } }
 @media (max-width:560px) { .file-text small { display:block; } .chat-file-library input { font-size:16px; } }
+
+.file-reference-list { display:flex; flex-wrap:wrap; gap:5px; min-width:0; }
+.file-reference-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; min-width:0; box-sizing:border-box; padding:3px 8px; border:1px solid var(--line); border-radius:8px; background:var(--soft); color:var(--ink); font-size:13px; line-height:1.5; }
+.file-reference-number { flex:none; color:var(--muted); font-variant-numeric:tabular-nums; }
+.file-reference-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.composer .file-reference-chip button { flex:none; padding:0; width:24px; height:24px; border:0; background:transparent; color:var(--muted); font:inherit; font-size:17px; }
+.composer .file-reference-chip button:hover { color:var(--ink); }
+.message .file-reference-list { margin-block-end:4px; }

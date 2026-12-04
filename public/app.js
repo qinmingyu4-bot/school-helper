@@ -1122,6 +1122,23 @@
     return `<svg aria-hidden="true" viewBox="0 0 24 24">${pending ? '<rect x="5" y="5" width="14" height="14" rx="2"/>' : '<path d="M12 19V5m-7 7 7-7 7 7"/>'}</svg>`;
   }
 
+  function draftReferences(key = studyReplyKey()) {
+    return studyDrafts.get(key)?.references || [];
+  }
+
+  function setDraftReferences(references, key = studyReplyKey()) {
+    studyDrafts.set(key, { ...studyDrafts.get(key), references });
+  }
+
+  function referenceChips(references, removable = false) {
+    if (!references?.length) return "";
+    return `<div class="file-reference-list" aria-label="${esc(ui.text("已引用文件"))}">${references.map(({ number, name }) => {
+      const label = ui.message`文件 ${number}`;
+      const removeLabel = ui.message`移除引用：${label} · ${name}`;
+      return `<span class="file-reference-chip"><span class="file-reference-number">${esc(label)}</span><span class="file-reference-name" title="${esc(name)}">${esc(name)}</span>${removable ? `<button type="button" data-action="remove-file-reference" data-number="${number}" aria-label="${esc(removeLabel)}" title="${esc(removeLabel)}">×</button>` : ""}</span>`;
+    }).join("")}</div>`;
+  }
+
   function bindChatFileLibrary(panel) {
     const courseId = state.activeCourseId, conversationId = state.activeConversationId;
     const search = panel.querySelector("input"), results = panel.querySelector(".file-results");
@@ -1160,10 +1177,14 @@
       const button = event.target.closest("[data-file-number]"), input = $("chatInput");
       if (!button || !input) return;
       const number = Number(button.dataset.fileNumber);
-      const label = input.value ? ui.message`文件 ${number}` : ui.message`请参考文件 ${number}，`;
-      input.setRangeText(label, input.selectionStart, input.selectionEnd, "end");
-      input.focus();
-      studyComposer.resize();
+      const file = files.find(item => item.number === number);
+      if (!file) return;
+      const selected = draftReferences();
+      if (!selected.some(item => item.number === number)) {
+        setDraftReferences([...selected, { number, name: file.name }]);
+        render();
+      }
+      $("chatInput")?.focus();
     };
     panel.refreshFiles();
   }
@@ -1178,6 +1199,7 @@
           <div class="quick-prompts" aria-label="${isGeneralChat() ? ui.text("自由问答快捷问题") : ui.text("学习快捷指令")}">${quickPromptsHtml()}</div>
         </div>
         <details class="chat-file-library" data-owner="${esc(state.user?.id)}" data-language="${ui.getLanguage()}"><summary>对话文件库 <small></small></summary><div class="file-library-body"><input type="search" aria-label="搜索对话文件" placeholder="搜索编号、文件名或内容"><div class="file-results" aria-live="polite"></div></div></details>
+        ${referenceChips(draftReferences(), true)}
         <div class="compose-row">
           <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
           <input id="chatFile" class="hidden" type="file" multiple accept="${SUPPORTED_UPLOAD_ACCEPT},*/*">
@@ -1222,7 +1244,7 @@
   }
 
   function userMessageBody(message) {
-    return formatText(message.displayText ?? message.content) + window.StudyBridgeChatAttachments.render(message.attachments);
+    return referenceChips(message.fileReferences) + formatText(message.displayText ?? message.content) + window.StudyBridgeChatAttachments.render(message.attachments);
   }
 
   function showChatImage(url, name) {
@@ -1366,7 +1388,8 @@
     const input = $("chatInput");
     const text = input?.value || "";
     const files = [...state.uploadFiles];
-    if (!text.trim() && !files.length) throw new Error(ui.text("请输入问题或上传文件。"));
+    const references = draftReferences();
+    if (!text.trim() && !files.length && !references.length) throw new Error(ui.text("请输入问题或上传文件。"));
     const preferenceEditor = captureLearningStyle();
     const previewUrls = [];
     const previews = files.map((file) => {
@@ -1378,11 +1401,12 @@
     const reply = {
       key: studyReplyKey(), userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId, mode: state.studyMode,
       controller: new AbortController(), frame: 0, started: false,
-      user: { role: "user", content: text || ui.text("请分析我上传的文件。"), clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
+      user: { role: "user", content: text || (references.length ? "" : ui.text("请分析我上传的文件。")), fileReferences: references, clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
     };
     studyReplies.set(reply.key, reply);
     state.messages.push(reply.user, reply.assistant);
+    setDraftReferences([]);
     state.uploadFiles = [];
     if (input) input.value = "";
     render();
@@ -1403,7 +1427,7 @@
       const response = await fetch(attempt.path, {
         method: "POST", credentials: "same-origin", signal: reply.controller.signal,
         headers: { "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify({ conversationId: reply.conversationId, message: text, mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
+        body: JSON.stringify({ conversationId: reply.conversationId, message: text, fileNumbers: references.map(file => file.number), mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
           background: Boolean(studyTasks), requestId: crypto.randomUUID() })
       });
       attempt.requestId = response.headers.get("x-request-id");
@@ -1458,6 +1482,10 @@
       }
       if (!completed) throw new Error(ui.text("连接已中断，请重新提问。"));
     } catch (error) {
+      if (!reply.started && references.length && state.user?.id === reply.userId) {
+        const current = draftReferences(reply.key);
+        setDraftReferences([...references.filter(file => !current.some(item => item.number === file.number)), ...current], reply.key);
+      }
       if (reply.started) {
         reply.assistant.interrupted = true;
       } else if (studyReplyKey() === reply.key) {
@@ -2826,7 +2854,7 @@
       return;
     }
     rememberStudyHistory();
-    studyDrafts.set(studyReplyKey(), { text: $("chatInput")?.value ?? studyDrafts.get(studyReplyKey())?.text ?? "", files: [...state.uploadFiles] });
+    studyDrafts.set(studyReplyKey(), { ...studyDrafts.get(studyReplyKey()), text: $("chatInput")?.value ?? studyDrafts.get(studyReplyKey())?.text ?? "", files: [...state.uploadFiles] });
     state.activeCourseId = courseId;
     state.activeConversationId = conversationId || "default";
     state.conversationCourseId = courseId;
@@ -3729,6 +3757,12 @@
       }
       if (action === "pick-chat-file") {
         $("chatFile")?.click();
+        return;
+      }
+      if (action === "remove-file-reference") {
+        setDraftReferences(draftReferences().filter(file => file.number !== Number(button.dataset.number)));
+        render();
+        $("chatInput")?.focus();
         return;
       }
       if (action === "remove-chat-file") {

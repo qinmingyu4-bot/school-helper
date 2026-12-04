@@ -1623,14 +1623,14 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
   return { model, prompt: buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, attachments: savedAttachments, currentAttachments: attachments, documentPdfs, searchQueries, materialContext }) };
 }
 
-async function saveChatQuestion({ user, course, conversationId, message, mode, attachments, messageId = createId("msg"), studyJobId, createdAt }) {
+async function saveChatQuestion({ user, course, conversationId, message, mode, attachments, fileReferences, displayText = message, messageId = createId("msg"), studyJobId, createdAt }) {
   const reference = studyJobId ? ["CHAT", createdAt, messageId].join("#") : undefined;
   const owner = studyJobId && attachments.length
     ? { ...await db.getUser(user.id, { consistent: true }), id: user.id, paidMembershipExpiresAt: await alipay.entitlement(user.id) } : user;
   return storageQuota.withUpload(owner, attachments.length ? storedBytes(attachments) : 0, async () => {
     const attachmentRef = await db.saveChatAttachments(user.id, course.id, messageId, attachments, reference);
     try {
-      const record = { id: messageId, userId: user.id, courseId: course.id, conversationId, role: "user", content: `${message}${chatAttachmentLabel(attachments)}`, displayText: message, ...(attachmentRef ? { attachments: chatAttachmentMetadata(course.id, attachmentRef, attachments), attachmentRef } : {}), mode,
+      const record = { id: messageId, userId: user.id, courseId: course.id, conversationId, role: "user", content: `${message}${chatAttachmentLabel(attachments)}`, displayText, ...(fileReferences?.length ? { fileReferences } : {}), ...(attachmentRef ? { attachments: chatAttachmentMetadata(course.id, attachmentRef, attachments), attachmentRef } : {}), mode,
         ...(studyJobId ? { studyJobId, createdAt } : {}) };
       return await (studyJobId ? db.saveStudyMessage(record) : db.createMessage(record));
     } catch (error) {
@@ -4021,12 +4021,15 @@ if (directMessageMatch && method === "POST") {
       const mode = course.chatType === "general" ? "general" : String(body.mode || "guided").slice(0, 40);
       if (!email) usage.mode(mode);
       const attachments = await normalizeChatAttachments(body.attachments);
-      const message = rawMessage || (attachments.length ? "Please analyze the attached file(s)." : "");
+      const referencedFiles = await chatFileLibrary.resolve(db, user.id, courseId, conversationId, rawMessage, body.fileNumbers);
+      const selectedNumbers = new Set(body.fileNumbers);
+      const fileReferences = referencedFiles.filter(file => selectedNumbers.has(file.number)).map(file => ({ number: file.number, name: file.originalName }));
+      const message = rawMessage || (attachments.length || fileReferences.length ? "Please analyze the attached file(s)." : "");
       if (!message) return sendError(res, 400, "Message is required.");
       const effectiveUser = body.learningStyle && typeof body.learningStyle === "object" && !Array.isArray(body.learningStyle)
         ? { ...user, preferences: learningStyle.normalize(body.learningStyle) } : user;
-      const referencedFiles = await chatFileLibrary.resolve(db, user.id, courseId, conversationId, message);
-      const context = { user: effectiveUser, course, conversationId, message, mode, attachments, email, referencedFiles };
+      const context = { user: effectiveUser, course, conversationId, message, mode, attachments, email, referencedFiles,
+        ...(fileReferences.length ? { fileReferences, displayText: rawMessage } : {}) };
       if (body.background === true && course.chatType !== "general" && process.env.OPENAI_API_KEY) {
         let sources = [...attachments.map((item, index) => ({ ...item, id: `upload:${index}` })), ...referencedFiles];
         if (!sources.length && require("./lib/problem-set").wantsWholeSet(message, mode)) {

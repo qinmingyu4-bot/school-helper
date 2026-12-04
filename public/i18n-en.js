@@ -65,7 +65,8 @@ Plus 学期卡|Plus semester pass
 搜索对话文件|Search chat files
 搜索编号、文件名或内容|Search number, name or description
 文件 {0}|File {0}
-请参考文件 {0}，|Please refer to file {0},
+已引用文件|Referenced files
+移除引用：{0} · {1}|Remove reference: {0} · {1}
 引用 {0} · {1}|Reference {0} · {1}
 引用|Reference
 暂无可读文字|No readable text

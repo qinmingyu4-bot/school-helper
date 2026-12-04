@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Selecting a chat library file adds a removable reference above the question. The sent message retains its file labels separately from the question text.
+
 - Open the themed Plus plan comparison and simulated checkout from the workspace, billing settings, AI allowance or storage. Refreshing the allowance remains available next to the plan entry.
 
 - Active Plus accounts now have 5 GiB of base upload storage. Standard accounts have 512 MiB, and previously granted storage stays additive.

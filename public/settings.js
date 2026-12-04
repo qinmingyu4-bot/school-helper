@@ -52,7 +52,7 @@
           <div class="settings-block"><h4>登录与资料</h4><div class="settings-row"><div><strong>登录邮箱</strong><small class="settings-login-email"></small></div><span class="settings-static-value">当前账号</span></div><div class="settings-row"><div><strong>头像与封面</strong><small>在个人资料页上传或替换图片。</small></div><button type="button" data-settings-route="profile">管理图片 ↗</button></div><div class="settings-row"><div><strong>网站密码</strong><small>在「账号安全」中设置或修改密码。</small></div><button type="button" data-settings-open="security">管理密码 ›</button></div></div>
         </section>
         <section id="settings-panel-usage" class="settings-panel" aria-labelledby="settings-usage-heading" hidden>${heading("usage", coAdmin ? "" : ui.text("额度每 7 天恢复，未用完的额度不结转。"))}<div data-ai-usage></div></section>
-        <section id="settings-panel-billing" class="settings-panel" aria-labelledby="settings-billing-heading" hidden>${heading("billing", ui.text("查看会员卡、订阅状态与账单。付款前会显示金额及续费方式。"))}<button type="button" data-open-plus-plans>查看 Plus 套餐</button><div class="settings-billing"></div></section>
+        <section id="settings-panel-billing" class="settings-panel" aria-labelledby="settings-billing-heading" hidden>${heading("billing", ui.text("查看会员卡、订阅状态与账单。付款前会显示金额及续费方式。"))}<button type="button" data-open-plus-plans>查看会员套餐</button><div class="settings-billing"></div></section>
         <section id="settings-panel-security" class="settings-panel" aria-labelledby="settings-security-heading" hidden>${heading("security", ui.text("管理网站密码；Google 与邮箱密码登录使用同一个账号。"))}
           <div class="settings-block"><h4>登录方式</h4><div class="settings-row"><div><strong>登录邮箱</strong><small class="settings-security-email"></small></div><span class="settings-static-value">同一个账号</span></div><div class="settings-row"><div><strong>Google 登录</strong><small class="settings-google-status">正在读取…</small></div></div><div class="settings-row"><div><strong>网站密码</strong><small class="settings-password-state">正在读取…</small></div></div></div>
           <div class="settings-block"><h4 class="settings-password-title">网站密码</h4><p class="settings-security-status settings-caption" role="status" aria-live="polite"></p><button type="button" class="settings-security-retry" hidden>重新读取</button><a class="settings-google-reauth" href="/api/auth/google/start" hidden>重新用 Google 验证</a>
@@ -120,16 +120,16 @@
       dialog.querySelector(".settings-account-email").textContent = user.email;
       dialog.querySelector(".settings-account-avatar").textContent = String(user.name || "S").slice(0, 1);
       dialog.querySelector(".settings-login-email").textContent = user.email;
-      dialog.querySelector(".settings-membership-name").textContent = user.membershipTier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户");
+      dialog.querySelector(".settings-membership-name").textContent = ui.membershipLabel(user.membershipTier);
       if (!profileDirty) for (const key of ["name", "school", "major", "sbId"]) form.elements[key].value = key === "name" ? user.name : p[key] || "";
       dialog.querySelector(".settings-course-count").textContent = ui.message`当前账号有 ${getContext().courseCount} 门课程；在「学习」中管理资料和对话。`;
     }
     const inviteForm = dialog.querySelector(".settings-invite-form");
     function renderMembership() {
       if (!active()) return;
-      const plus = (membership?.tier || getUser().membershipTier) === "plus";
-      dialog.querySelector(".settings-membership-name").textContent = plus ? ui.text("Plus 用户") : ui.text("普通用户");
-      inviteForm.hidden = plus;
+      const tier = membership?.tier || getUser().membershipTier;
+      dialog.querySelector(".settings-membership-name").textContent = ui.membershipLabel(tier);
+      inviteForm.hidden = tier !== "standard";
       inviteForm.querySelector("fieldset").disabled = invitePending || !membership;
       inviteForm.querySelector('button[type="submit"]').textContent = invitePending ? ui.text("正在兑换…") : ui.text("兑换邀请码");
     }
@@ -152,14 +152,14 @@
     dialog.querySelector(".settings-membership-retry").addEventListener("click", readMembership);
     inviteForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (!active() || invitePending || !membership || membership.tier === "plus") return;
+      if (!active() || invitePending || membership?.tier !== "standard") return;
       invitePending = true; renderMembership(); setStatus(".settings-invite-status", ui.text("正在兑换…"));
       try {
         const result = await redeemMembershipInvite(inviteForm.elements.inviteCode.value.trim(), membership.csrfToken);
         if (!active()) return;
         membership.tier = result.user.membershipTier; inviteForm.reset(); refreshUser(); renderMembership();
         setStatus(".settings-invite-status", "");
-        setStatus(".settings-membership-status", result.redeemed ? ui.text("已升级为 Plus 用户。账号和学习资料保持不变。") : ui.text("你已是 Plus 用户，无需重复兑换邀请码。"));
+        setStatus(".settings-membership-status", result.redeemed ? ui.text("已升级为 Plus 用户。账号和学习资料保持不变。") : membership.tier === "plus" ? ui.text("你已是 Plus 用户，无需重复兑换邀请码。") : "");
       } catch (error) {
         if (!active()) return;
         setStatus(".settings-invite-status", error.message || ui.text("兑换失败，请重试。"), true);
@@ -331,7 +331,7 @@
       if (!active()) return;
       if (membership) membership = { ...membership, tier };
       renderMembership();
-      if (!invitePending) setStatus(".settings-membership-status", tier === "plus" ? ui.text("你已是 Plus 用户，无需重复兑换邀请码。") : ui.text("可以补填有效邀请码，升级为 Plus 用户。"));
+      if (!invitePending) setStatus(".settings-membership-status", tier === "plus" ? ui.text("你已是 Plus 用户，无需重复兑换邀请码。") : tier === "standard" ? ui.text("可以补填有效邀请码，升级为 Plus 用户。") : "");
     };
     dialog.refreshLearning = refreshLearning;
     dialog.disposeSettings = () => { archivePanel?.dispose(); pushPanel?.dispose(); billingPanel?.dispose(); unbindLanguage(); disposed = true; ++securityGeneration; ++membershipGeneration; inviteForm.reset(); clearPasswords(); clearTimeout(learningTimer); };

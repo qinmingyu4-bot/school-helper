@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { membershipTier } = require("../lib/membership");
+const { membershipTier, membershipBenefitsTier } = require("../lib/membership");
 const { publicUser } = require("../lib/security");
 const { StudyBridgeDatabase } = require("../lib/database");
 const { memoryDynamo } = require("./helpers/community-dynamo");
@@ -24,6 +24,17 @@ test("historical invitation evidence classifies Plus without changing records or
   assert.equal(membershipTier({ inviteCode: "  ", membershipTier: "untrusted" }), "standard");
   assert.equal(membershipTier({ role: "admin" }), "standard", "Admin permission is independent of membership");
   assert.equal(publicUser({ id: "admin", role: "admin", inviteCode: "OLD" }).role, "admin");
+});
+
+test("Pro identity has standard limits while an active paid Plus pass keeps its benefits", () => {
+  const now = Date.now();
+  const user = { membershipTier: "pro", inviteCode: "OLD-PLUS" };
+  assert.equal(membershipTier(user, now), "pro");
+  assert.equal(membershipBenefitsTier(user, now), "standard");
+  const paid = { ...user, paidMembershipExpiresAt: new Date(now + 1000).toISOString() };
+  assert.equal(membershipTier(paid, now), "pro");
+  assert.equal(membershipBenefitsTier(paid, now), "plus");
+  assert.equal(membershipBenefitsTier(paid, now + 1000), "standard");
 });
 
 for (const mode of ["local", "dynamodb"]) test(`${mode}: new membership is server-owned and invitation-free creation preserves email uniqueness`, async (t) => {
@@ -134,7 +145,7 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     assert.equal((await create({}, {})).status, 403);
     assert.equal((await create({}, { ...headers, origin: "https://other.example.test" })).status, 403);
     assert.equal((await create({ actorId: admin.data.user.id })).status, 409);
-    for (const role of ["admin", "co-admin", "coadmin"]) assert.equal((await create({ role })).status, 403);
+    for (const role of ["admin", "co-admin", "coadmin", "pro"]) assert.equal((await create({ role })).status, 403);
     const created = await create({ label: "[co-admin] Partner code", maxUses: 100, createdBy: admin.data.user.id });
     assert.equal(created.status, 201);
     assert.equal(created.data.invite.role, "student");
@@ -261,6 +272,44 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     const self=await request(`/api/admin/users/${admin.data.user.id}/membership`,{...body,membershipTier:"standard",expectedTier:"plus"},admin.cookie,"PATCH",{"x-csrf-token":token});assert.equal(self.status,200);assert.equal(self.data.user.role,"admin");
     assert.equal((await request("/api/admin/overview",undefined,admin.cookie)).status,200,"Changing own membership never removes administrator access");
   });
+  await t.test("only the creator can assign or remove Pro and Plus invites cannot replace it", async () => {
+    const id = plain.data.user.id;
+    const route = `/api/admin/users/${id}/membership`;
+    const overview = await request("/api/admin/overview", undefined, admin.cookie);
+    const headers = { "x-csrf-token": overview.data.membershipCsrfToken };
+    const change = (accessLevel, expectedLevel, cookie = admin.cookie) =>
+      request(route, { actorId: admin.data.user.id, accessLevel, expectedLevel }, cookie, "PATCH", headers);
+    const coAdminCookie = "sb_session=legacy-admin-session";
+
+    assert.equal((await change("pro", "standard", coAdminCookie)).status, 403);
+    const promoted = await change("pro", "standard");
+    assert.equal(promoted.status, 200);
+    assert.equal(promoted.data.user.membershipTier, "pro");
+    assert.equal(promoted.data.user.role, "student");
+    assert.equal((await change("plus", "pro", coAdminCookie)).status, 403);
+    assert.equal((await change("plus", "standard")).status, 409);
+
+    const invite = await makeInvite();
+    const account = await request("/api/me/membership", undefined, plain.cookie);
+    assert.equal(account.data.membership.tier, "pro");
+    const redeemed = await request("/api/me/membership/redeem", { userId: id, inviteCode: invite.code },
+      plain.cookie, "POST", { "x-csrf-token": account.data.membership.csrfToken });
+    assert.equal(redeemed.data.redeemed, false);
+    assert.equal(redeemed.data.user.membershipTier, "pro");
+    const dashboard = await request("/api/admin/overview", undefined, admin.cookie);
+    assert.equal(dashboard.data.users.find(user => user.id === id).membershipTier, "pro");
+    assert.equal(dashboard.data.invites.find(code => code.id === invite.id).uses, 0);
+
+    const ai = (await request("/api/me/ai-usage", undefined, plain.cookie)).data.usage;
+    assert.equal(ai.tier, "pro");
+    assert.equal(ai.limitUsd, 0.5);
+    const storage = (await request("/api/me/storage", undefined, plain.cookie)).data.storage;
+    assert.equal(storage.tier, "pro");
+    assert.equal(storage.limitBytes, 512 * 1024 ** 2);
+    const reverted = await change("plus", "pro");
+    assert.equal(reverted.status, 200);
+    assert.equal(reverted.data.user.membershipTier, "plus");
+  });
   await t.test("concurrent Google first logins share one newly created ordinary account",async()=>{
     const flows=await Promise.all([google("simultaneous",{mode:"login"}),google("simultaneous",{mode:"login"})]);
     const users=await Promise.all(flows.map(async flow=>{assert.equal(new URL(flow.response.headers.get("location")).searchParams.get("googleAuth"),"ok");return(await request("/api/me",undefined,flow.cookie)).data.user;}));
@@ -341,6 +390,14 @@ for (const mode of ["local","dynamodb"]) test(`${mode}: admin membership adjustm
   const lowered = await db.setUserAccess(original.id, "standard", "creator", "co-admin", []);
   assert.equal(lowered.user.role, "student");
   assert.notEqual(lowered.user.betaRoleVersion, coAdmin.user.betaRoleVersion);
+  const pro = await db.setUserAccess(original.id, "pro", "creator", "standard", []);
+  assert.equal(pro.user.role, "student");
+  assert.equal(pro.user.membershipTier, "pro");
+  assert.equal((await db.getUser(original.id)).membershipTier, "pro");
+  const heldInvite = await db.createInvite({ id: "pro-redeem", code: "PRO-REDEEM", active: true, uses: 0 });
+  assert.equal((await db.redeemMembershipInvite(original.id, heldInvite)).redeemed, false);
+  assert.equal((await db.findInviteByCode(heldInvite.code)).uses, 0);
+  assert.equal((await db.setUserAccess(original.id, "standard", "creator", "pro", [])).changed, true);
   const invite=await db.createInvite({id:"new-valid",code:"NEW-VALID",active:true,uses:0});
   const redeemed=await db.redeemMembershipInvite(original.id,invite);assert.equal(redeemed.user.membershipTier,"plus");assert.equal(redeemed.user.membershipSource,"invitation");
   await db.setUserMembership(original.id,"standard","creator","plus");

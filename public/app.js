@@ -622,12 +622,12 @@
             <div class="profile-card-info">
               <h3>${esc(state.user.name)}</h3>
               <p>${esc([p.school, p.major].filter(Boolean).join(" · ") || ui.text("完善学校和专业"))}</p>
-              <span class="membership-badge" data-current-membership data-membership="${state.user.membershipTier === "plus" ? "plus" : "standard"}">${state.user.membershipTier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户")}</span>
+              <span class="membership-badge" data-current-membership data-membership="${esc(state.user.membershipTier || "standard")}">${ui.membershipLabel(state.user.membershipTier)}</span>
               <strong>SB ID: ${esc(profileSbId() || ui.text("未设置"))}</strong>
             </div>
             <span class="profile-card-arrow" aria-hidden="true">↗</span>
           </button>
-          <button type="button" class="plans-entry" data-action="plus-plans"><strong>StudyBridge Plus</strong><span>${ui.text("查看套餐")} ›</span></button>
+          <button type="button" class="plans-entry" data-action="plus-plans"><strong>${ui.text("StudyBridge 会员")}</strong><span>${ui.text("查看套餐")} ›</span></button>
           ${usageView.disclosureHtml()}
           ${storageView?.button() || ""}
           <nav class="side-nav">${userNav}</nav>
@@ -2560,10 +2560,16 @@
   const adminRoleLabel = (role) => ui.text(role === "admin" ? "管理员" : role === "co-admin" ? "Co-admin" : "用户");
 
   const managedLevel = user => user.role === "co-admin" ? "co-admin" : user.membershipTier;
+  function adminMembershipCount(users) {
+    const counts = { standard: 0, plus: 0, pro: 0 };
+    for (const user of users) counts[user.membershipTier]++;
+    return ui.message`共 ${users.length} 人 · 普通 ${counts.standard} · Plus ${counts.plus} · Pro ${counts.pro}`;
+  }
+
   function userLevelControl(user) {
     if (user.role === "admin" || state.admin?.accountManagementUrl) return "";
     const current = managedLevel(user);
-    const levels = [["standard", "普通用户"], ["plus", "Plus 用户"], ["co-admin", "Co-admin"]];
+    const levels = [["standard", "普通用户"], ["plus", "Plus 用户"], ["pro", "Pro 用户"], ["co-admin", "Co-admin"]];
     return ui.html`<select data-user-level data-current="${current}" aria-label="${ui.text("用户身份")} · ${esc(user.email)}">
       ${levels.map(([value, label]) => `<option value="${value}" ${current === value ? "selected" : ""}>${ui.text(label)}</option>`).join("")}
       </select><button type="button" data-action="set-user-membership" data-id="${esc(user.id)}" disabled>${ui.text("保存身份")}</button>`;
@@ -2645,10 +2651,10 @@
       ${adminStatusHtml()}
       <section class="admin-management">
         <article class="admin-section" aria-labelledby="adminUsersTitle">
-          <div class="section-title"><h2 id="adminUsersTitle">用户</h2><small data-membership-count>共 ${users.length} 人 · 普通 ${users.filter(user => user.membershipTier !== "plus").length} · Plus ${users.filter(user => user.membershipTier === "plus").length}</small></div>
+          <div class="section-title"><h2 id="adminUsersTitle">用户</h2><small data-membership-count>${adminMembershipCount(users)}</small></div>
           ${overview?.accountManagementUrl ? ui.html`<a href="${esc(overview.accountManagementUrl)}">${ui.text("前往主站管理用户身份")}</a>` : ""}
           <div class="admin-list">${users.length ? users.map((user) => ui.html`<div class="user-row" data-membership-user-row="${esc(user.id)}">
-            <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span data-account-role>${adminRoleLabel(user.role)}</span><span class="membership-badge" data-membership="${user.membershipTier === "plus" ? "plus" : "standard"}">${user.membershipTier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户")}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
+            <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span data-account-role>${adminRoleLabel(user.role)}</span><span class="membership-badge" data-membership="${esc(user.membershipTier)}">${ui.membershipLabel(user.membershipTier)}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
             <div class="admin-user-controls"><dl class="admin-user-stats"><div><dt>课程</dt><dd>${user.stats?.courses || 0}</dd></div><div><dt>文档</dt><dd>${user.stats?.documents || 0}</dd></div><div><dt>聊天</dt><dd>${user.stats?.messages || 0}</dd></div></dl><div class="admin-user-actions">${userLevelControl(user)}${adminUsage.buttonHtml(user.id)}</div><span class="admin-membership-status" role="status" aria-live="polite"></span></div>
             ${adminUsage.summaryHtml(user.id)}
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无用户。</p>`}</div>
@@ -4850,20 +4856,20 @@
   }, true);
 
   function applyMembership(tier) {
-    if (!state.user || !["standard", "plus"].includes(tier)) return;
+    if (!state.user || !["standard", "plus", "pro"].includes(tier)) return;
     if (state.user.membershipTier !== tier) { state.user = { ...state.user, membershipTier: tier }; membershipGeneration++; }
-    root.querySelectorAll("[data-current-membership]").forEach((badge) => { badge.dataset.membership = tier; badge.textContent = tier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户"); });
+    root.querySelectorAll("[data-current-membership]").forEach((badge) => { badge.dataset.membership = tier; badge.textContent = ui.membershipLabel(tier); });
     appearanceController.refreshMembership(tier);
   }
 
   function updateAdminMembershipLabels() {
     const users = state.admin?.users || [], byId = new Map(users.map(user => [user.id, user]));
     const count = root.querySelector("[data-membership-count]");
-    if (count) count.textContent = ui.message`共 ${users.length} 人 · 普通 ${users.filter(user => user.membershipTier !== "plus").length} · Plus ${users.filter(user => user.membershipTier === "plus").length}`;
+    if (count) count.textContent = adminMembershipCount(users);
     root.querySelectorAll("[data-membership-user-row]").forEach((row) => {
       const user = byId.get(row.dataset.membershipUserRow); if (!user) return;
-      const tier = user.membershipTier === "plus" ? "plus" : "standard", badge = row.querySelector(".membership-badge"), button = row.querySelector('[data-action="set-user-membership"]');
-      badge.dataset.membership = tier; badge.textContent = tier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户");
+      const tier = user.membershipTier, badge = row.querySelector(".membership-badge"), button = row.querySelector('[data-action="set-user-membership"]');
+      badge.dataset.membership = tier; badge.textContent = ui.membershipLabel(tier);
       row.querySelector("[data-account-role]").textContent = adminRoleLabel(user.role);
       if (!button) return;
       const select = row.querySelector("[data-user-level]"), current = managedLevel(user);

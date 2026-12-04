@@ -1,0 +1,17 @@
+.sidebar .plans-entry{width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 10px;border:1px solid color-mix(in srgb,var(--green) 43%,var(--line));background:var(--sb-tint,#eaf4ee);color:var(--green);border-radius:10px;font-size:13px}
+.plus-plans{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;margin:0;padding:0;border:0;background:var(--soft);color:var(--ink);overflow:auto;overscroll-behavior:contain}
+:root[data-sb-mode="dark"] .plus-plans{background:#1e2023}
+.plans-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px clamp(14px,4vw,64px);border-bottom:1px solid var(--line);background:var(--panel)}
+.plans-bar b{font-size:15px}.plans-bar button{background:transparent;color:var(--ink);padding:7px 12px}
+.plans-body{max-width:1216px;margin:auto;padding:clamp(30px,7vh,86px) clamp(14px,3vw,46px) 28px}
+.plans-body h1{text-align:center;color:var(--ink);font:500 clamp(28px,3.4vw,46px)/1.25 "Songti SC",Georgia,serif;margin:0 0 clamp(20px,4vh,42px)}
+.plans-body h1:focus{outline:0}.plans-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,1.5vw,22px)}
+.plans-card,.plans-review{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}.plans-card:nth-child(2){border-color:color-mix(in srgb,var(--green) 65%,var(--line))}
+.plans-top{padding:clamp(16px,2vw,30px)}.plans-logo{width:42px;height:40px;object-fit:contain;margin-bottom:18px;opacity:.85}:root[data-sb-mode="dark"] .plans-logo{filter:brightness(0) invert(.88)}
+.plans-top h2{margin:0;font-size:clamp(20px,2vw,28px)}.plans-top p,.plans-note,.plans-top small{color:var(--muted);font-size:14px;line-height:1.55}.plans-top p{min-height:2.9em;margin:6px 0 0}
+.plans-price{display:flex;gap:7px;align-items:baseline;flex-wrap:wrap;margin:18px 0 20px}.plans-price b{font-size:clamp(29px,3.2vw,44px);letter-spacing:-.05em;line-height:1}
+.plans-top button{width:100%;min-height:42px}.plans-top>small{display:block;margin-top:8px;text-align:center;font-size:12px}
+:root .plus-plans .plans-primary{background:var(--green);border-color:var(--green);color:#fff}:root[data-sb-mode="dark"] .plus-plans .plans-primary{color:#232528}
+.plans-card ul{list-style:none;border-top:1px solid var(--line);padding:16px clamp(16px,2vw,28px);margin:0}.plans-card li{margin:8px 0;font-size:14px}.plans-card li::before{content:'✓';color:var(--green);margin-right:8px}.plans-note{text-align:center;margin-top:22px}
+.plans-review{max-width:510px;margin:auto;padding:24px}.plans-review p{line-height:1.6}.plans-review label{display:block;line-height:1.6;color:var(--ink)}.plans-review input{width:auto}.plans-review button{margin:12px 8px 0 0}
+@media(max-width:700px){.plans-grid{grid-template-columns:1fr;max-width:490px;margin:auto}.plans-logo{display:none}.plans-top p{min-height:0}.plans-body{padding-top:26px}}

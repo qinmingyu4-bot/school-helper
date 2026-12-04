@@ -104,7 +104,7 @@
         return operation;
       },
       loadSecurity: async () => (await api("/api/me/security")).security,
-      billingRequest: (path, options) => api(path, options),
+      openPlusPlans, billingRequest: (path, options) => api(path, options),
       loadMailboxes: () => api("/api/mailbox"),
       changeMailbox: async (provider, action, values) => {
         const { csrfToken, ...body } = values;
@@ -119,10 +119,21 @@
       navigate: (page) => loadPage(page)
     })
   });
+  function openPlusPlans() {
+    const owner = state.user?.id;
+    window.StudyBridgePlusPlans.open({ getUser: () => state.user, appearance() {
+      appearanceController.open();
+      const settings = document.querySelector(".settings-dialog[open]");
+      settings?.querySelector('[data-settings-section="appearance"]')?.click();
+      settings?.addEventListener("close", () => {
+        if (owner && state.user?.id === owner && settings.isConnected) openPlusPlans();
+      }, { once: true });
+    } });
+  }
   const usageView = window.StudyBridgeAiUsage.create({ request: api, getUser: () => state.user,
-    openBilling: () => { appearanceController.open(); document.querySelector('[data-settings-section="billing"]')?.click(); } });
+    openBilling: openPlusPlans });
   const storageView = window.StudyBridgeStorage?.create({ api, getUser: () => state.user,
-    openBilling: () => { appearanceController.open(); document.querySelector('[data-settings-section="billing"]')?.click(); } });
+    openBilling: openPlusPlans });
   let settingsProfileSave = Promise.resolve();
   let membershipGeneration = 0;
   const adminMembershipPending = new Set();
@@ -616,6 +627,7 @@
             </div>
             <span class="profile-card-arrow" aria-hidden="true">↗</span>
           </button>
+          <button type="button" class="plans-entry" data-action="plus-plans"><strong>StudyBridge Plus</strong><span>${ui.text("查看套餐")} ›</span></button>
           ${usageView.disclosureHtml()}
           ${storageView?.button() || ""}
           <nav class="side-nav">${userNav}</nav>
@@ -3355,6 +3367,7 @@
         return;
       }
       if (action === "open-feedback") { feedbackView.open(); return; }
+      if (action === "plus-plans") { openPlusPlans(); return; }
       if (action === "open-storage") { storageView?.open(); return; }
       if (action === "refresh-admin-storage" || action === "grant-storage") {
         if (!isAdmin() || !state.admin) return;

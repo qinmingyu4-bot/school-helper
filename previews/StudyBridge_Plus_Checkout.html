@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN" data-sb-theme="celadon">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>StudyBridge Plus · 付款窗口预览</title>
+<style>
+:root{color-scheme:light dark;--panel:#fff;--ink:#252a27;--muted:#57645e;--soft:#f6f8f6;--line:#dbe2dd;--sb-accent:#41665d;--sb-tint:#eef5f1}
+@media(prefers-color-scheme:dark){:root{--panel:#202422;--ink:#f1f4f2;--muted:#b9c5bf;--soft:#191c1b;--line:#444d48;--sb-accent:#a4c7b9;--sb-tint:#293b33}}
+*{box-sizing:border-box}body{margin:0;background:var(--soft);color:var(--ink);font:1rem/1.55 Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}button,select,input{font:inherit;accent-color:var(--sb-accent)}button,select{color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:7px 12px;cursor:pointer}button:disabled{cursor:default;opacity:.58}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--sb-accent);outline-offset:3px}
+header{background:var(--panel);border-bottom:1px solid var(--line)}header>div,main{width:min(920px,94vw);margin:auto}header>div{min-height:62px;display:flex;align-items:center;justify-content:space-between;gap:16px}header b{font-size:1.2rem;letter-spacing:-.035em}header small{margin-left:14px;color:var(--muted)}main{padding:32px 0}.tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;color:var(--muted);font-size:.875rem}.tools select{margin-left:6px;max-width:100%;font-size:.875rem}
+article{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(20px,4vw,40px);max-width:680px;margin:26px auto}h1{margin:6px 0 2px;font-size:clamp(1.65rem,4vw,2rem);letter-spacing:-.035em;line-height:1.28}h2,legend{font-weight:600;font-size:1rem}h2{margin:18px 0 6px}.crumb,.note,small{font-size:.875rem;color:var(--muted)}p{margin:6px 0 14px}.benefits{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 0;border-block:1px solid var(--line);margin:20px 0}.benefits b,.benefits small,.plan b,.plan small{display:block}.benefits b{font-weight:600}.plans{display:grid;grid-template-columns:1fr 1fr;gap:10px}.plan{display:flex;align-items:start;gap:8px;padding:13px;border:1px solid var(--line);border-radius:9px;cursor:pointer}.plan:has(:checked){background:var(--sb-tint);border-color:var(--sb-accent)}.plan input{margin:5px 0 0}.plan b{font-size:1.16rem;font-variant-numeric:tabular-nums}.plan small{margin-bottom:4px}fieldset{border:0;margin:0;padding:0;min-width:0}legend{margin-bottom:8px}.row{display:flex;justify-content:space-between;align-items:baseline;gap:14px;margin:8px 0}.row span:first-child{color:var(--muted)}.row strong{text-align:end}.summary{margin:18px 0;border-bottom:1px solid var(--line);padding-bottom:12px}.agree{display:flex;gap:9px;align-items:flex-start}.agree input{margin-top:6px}.primary{background:var(--ink);color:var(--panel);border-color:var(--ink);font-weight:600}.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:18px}.notice{padding:12px 14px;background:var(--soft);border-left:3px solid var(--sb-accent);margin:14px 0}.notice p{margin:3px 0}.hint{display:block;text-align:center;color:var(--muted);font-size:.875rem}
+@media(max-width:540px){main{padding:16px 0}article{margin:16px auto;padding:18px}.tools{gap:8px}.tools label{display:flex;align-items:center}header small{margin-left:8px}.plans{gap:7px}.plan{padding:10px 7px}.plan b{font-size:1rem}}
+</style>
+<header><div><div><b>StudyBridge</b><small id="preview"></small></div><button id="language" type="button">English</button></div></header>
+<main><div class="tools"><label><span id="sceneLabel"></span><select id="scene"></select></label><label><span id="entryLabel"></span><select id="entry"></select></label></div>
+<article id="window" aria-labelledby="title"></article><p class="hint" id="hint"></p></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let english=false, scene='closed', entry='settings', view='pass', plan='month', consent=false;
+const t=(zh,en)=>english?en:zh;
+const scenes={closed:['尚未开放','Sales closed'],open:['开放购买','Sales open'],pending:['付款确认中','Payment pending'],paid:['已开通 / 续费','Active pass / renewal'],failed:['付款失败','Payment failed'],cancel:['返回未付款','Left checkout'],refund:['已全额退款','Fully refunded'],partial:['部分退款','Partially refunded'],expired:['会员卡到期','Pass expired'],error:['状态读取失败','Status unavailable']};
+const entries={settings:['设置 · 订阅与账单','Settings · Subscription & billing'],usage:['学习区 · AI 额度','Study · AI allowance'],storage:['课程资料 · 上传空间','Course files · Storage']};
+const plans={month:{days:30,amount:'19.99',label:['月卡','Monthly pass']},semester:{days:120,amount:'69.99',label:['学期卡','Semester pass']}};
+let expiry=null;
+function after(days,from=new Date()){return new Date(from.getTime()+days*86400000)}
+function formatted(date){return date.toLocaleString(english?'en-CA':'zh-CN',{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}
+const dis=(condition)=>condition?' disabled':'';
+const btn=(action,label,primary=false,disabled=false)=>'<button type="button" data-action="'+action+'"'+(primary?' class="primary"':'')+dis(disabled)+'>'+label+'</button>';
+const row=(label,value)=>'<div class="row"><span>'+label+'</span><strong>'+value+'</strong></div>';
+const notice=(title,text)=>'<div class="notice" role="status"><b>'+title+'</b><p>'+text+'</p></div>';
+function options(el,items,current){el.innerHTML=Object.entries(items).map(([key,label])=>'<option value="'+key+'"'+(key===current?' selected':'')+'>'+t(...label)+'</option>').join('')}
+function entryScreen(){
+ const labels={settings:[t('你的账号','Your account'),t('会员卡、付款记录与有效期。','Passes, payment history and expiry.'),t('订阅与账单','Subscription & billing')],usage:[t('本周 AI 额度','Weekly AI allowance'),t('本周额度已用完。你可以等待额度恢复，或查看 Plus 每周额度。','You have used this week’s allowance. Wait for the next reset or view the Plus weekly allowance.'),t('查看 Plus','View Plus')],storage:[t('上传空间','Upload storage'),t('普通账号基础空间为 512 MiB。你可以清理资料，或查看 Plus 的 1 GiB 基础空间。','Standard includes 512 MiB. Remove files or view the 1 GiB included with Plus.'),t('查看 Plus','View Plus')]};
+ const [title,text,button]=labels[entry];
+ return '<h1 id="title">'+title+'</h1><p>'+text+'</p>'+btn('enter',button,true);
+}
+function passScreen(){
+ const selected=plans[plan],closed=scene==='closed';
+ const intro='<h1 id="title">StudyBridge Plus</h1><p class="note">'+t('按次购买会员卡，到期手动续费。','Buy a pass once and renew when you choose.')+'</p>';
+ const benefits='<div class="benefits"><div><small>'+t('每周 AI 额度','Weekly AI allowance')+'</small><b>'+t('普通账号的 4 倍','4× Standard')+'</b></div><div><small>'+t('基础上传空间','Included upload storage')+'</small><b>1 GiB</b></div></div>';
+ if(scene==='error')return intro+notice(t('暂时无法读取付款状态','Payment status unavailable'),t('请稍后刷新订单。若已付款，请先核对状态再购买。','Refresh the order shortly. If you have paid, check its status before purchasing again.'))+btn('verify',t('刷新付款状态','Refresh payment status'));
+ if(scene==='pending')return intro+notice(t('正在确认付款','Confirming your payment'),t('正在等待支付结果。你可以关闭窗口，稍后在「订阅与账单」查看进度。','We are waiting for payment confirmation. You can close this window and check back in Subscription & billing.'))+btn('verify',t('刷新付款状态','Refresh payment status'));
+ let message='';
+ if(scene==='paid'||scene==='partial')message=notice(t(scene==='paid'?'Plus 会员卡有效':'已部分退款',scene==='paid'?'Your Plus pass is active':'Partially refunded'),t('会员卡有效至 ','Your pass is valid until ')+formatted(expiry)+t('。续费后，所购天数将接在这个时间之后。','. A renewal adds time after this date.'));
+ if(scene==='failed')message=notice(t('付款失败','Payment failed'),t('本次订单未开通会员。你可以重新选择会员卡。','This order did not activate a pass. You can choose a pass and try again.'));
+ if(scene==='cancel')message=notice(t('订单待付款','Order awaiting payment'),t('你已返回 StudyBridge。可以继续支付原订单，或先关闭订单再换卡。','You have returned to StudyBridge. Resume this order or close it before choosing another pass.'));
+ if(scene==='refund')message=notice(t('本笔订单已全额退款','This order was fully refunded'),t('本笔订单增加的会员天数已撤回。','The days granted by this order have been removed.'));
+ if(scene==='expired')message=notice(t('会员卡已到期','Pass expired'),t('可以重新购买会员卡，付款确认后生效。','Choose a new pass. It takes effect once payment is confirmed.'));
+ if(closed)message=notice(t('会员购买暂未开放','Pass sales are currently closed'),t('以下为拟定价格，开放购买时请以付款页金额为准。','These are proposed prices. Review the final amount at checkout when sales open.'));
+ const cards=Object.entries(plans).map(([id,p])=>'<label class="plan"><input type="radio" name="plan" value="'+id+'"'+(plan===id?' checked':'')+dis(closed||scene==='cancel')+'><span><small>'+t(...p.label)+' · '+p.days+t(' 天',' days')+'</small><b>CAD '+p.amount+'</b></span></label>').join('');
+ const summary='<div class="summary">'+row(t('支付方式','Payment method'),t('支付宝 · Stripe 收银台','Alipay · Stripe Checkout'))+row(t('会员卡金额','Pass price'),'CAD '+selected.amount)+'<p class="note">'+t('适用税费及最终应付总额将在 Stripe 收银台显示。','Stripe Checkout will show any applicable taxes and the final total.')+'</p></div>';
+ const agree='<label class="agree"><input id="consent" type="checkbox"'+(consent?' checked':'')+'><span>'+t('我确认所选价格和有效期，了解本次为一次性付款，到期不会自动扣款。','I confirm the price and duration. This is a one-time payment with no automatic renewal.')+'</span></label>';
+ return intro+benefits+message+'<fieldset><legend>'+t('选择会员卡','Choose a pass')+'</legend><div class="plans">'+cards+'</div></fieldset>'+summary+(closed?'':agree)+'<div class="actions">'+btn('pay',closed?t('暂未开放购买','Purchases unavailable'):scene==='cancel'?t('继续原订单','Resume order'):t('前往支付宝付款','Continue to Alipay'),true,closed||!consent)+(scene==='cancel'?btn('abandon',t('关闭待付款订单','Close unpaid order')):'')+'</div>';
+}
+function simulatedCheckout(){return '<h1 id="title">'+t('模拟收银台','Checkout simulation')+'</h1><p>'+t('正式购买时在 Stripe 页面确认税费和总额，再使用支付宝授权。选择一个结果预览返回后的界面。','At Stripe Checkout, customers review tax and the total, then authorize in Alipay. Choose an outcome to preview the return screen.')+'</p>'+row(t('所选会员卡','Selected pass'),t(...plans[plan].label)+' · CAD '+plans[plan].amount)+'<div class="actions">'+btn('confirm',t('模拟付款成功','Simulate success'),true)+btn('fail',t('模拟付款失败','Simulate failure'))+btn('cancel',t('返回未付款','Return without paying'))+'</div>'}
+function render(){
+ document.documentElement.lang=english?'en':'zh-CN';$('preview').textContent=t('付款窗口预览','Checkout preview');$('language').textContent=english?'中文':'English';
+ $('sceneLabel').textContent=t('预览状态','Preview state');$('entryLabel').textContent=t('体验入口','Try an entry');options($('scene'),scenes,scene);options($('entry'),entries,entry);
+ $('hint').textContent=t('交互设计稿 · 价格待确认 · 所有订单与付款结果均为模拟','Interactive prototype · Proposed prices · All orders and payment outcomes are simulated');
+ $('window').innerHTML='<div class="crumb">'+t(...entries[entry])+'</div>'+(view==='entry'?entryScreen():view==='checkout'?simulatedCheckout():passScreen())+(view==='pass'?'<div class="actions">'+btn('back',t('返回入口','Back to entry'))+'</div>':'');
+}
+function setScene(value){scene=value;view='pass';consent=false;expiry=['paid','partial'].includes(scene)?after(scene==='partial'?15:plans[plan].days):null;render()}
+$('scene').onchange=e=>setScene(e.target.value);
+$('entry').onchange=e=>{entry=e.target.value;view='entry';consent=false;render()};
+$('language').onclick=()=>{english=!english;render()};
+$('window').onchange=e=>{
+ if(e.target.name==='plan'){plan=e.target.value;consent=false;render();document.querySelector('input[name="plan"]:checked').focus()}
+ if(e.target.id==='consent'){consent=e.target.checked;document.querySelector('[data-action="pay"]').disabled=!consent}
+};
+$('window').onclick=e=>{
+ const button=e.target.closest('button[data-action]');if(!button||button.disabled)return;
+ switch(button.dataset.action){
+ case 'enter':view='pass';break;case 'back':view='entry';consent=false;break;
+ case 'pay':if(!consent||scene==='closed')return;view='checkout';break;
+ case 'confirm':scene='pending';view='pass';consent=false;break;
+ case 'fail':setScene('failed');return;case 'cancel':scene='cancel';view='pass';consent=false;break;
+ case 'abandon':setScene('open');return;
+ case 'verify':if(scene==='error'){setScene('open');return}expiry=after(plans[plan].days,expiry&&expiry>new Date()?expiry:new Date());scene='paid';consent=false;break;
+ }
+ render();const title=$('title');title.tabIndex=-1;title.focus({preventScroll:true});
+};
+render();
+</script></html>

@@ -3704,6 +3704,9 @@ if (directMessageMatch && method === "POST") {
   if (url.pathname === "/api/courses" && method === "GET") {
     const user = await requireUser(req, res);
     if (!user) return;
+    if (privateBeta && !user.betaSampleCoursesAdded) {
+      await require("./lib/beta-sample-courses").ensureBetaSampleCourses(db.local, user.id);
+    }
     const archived = url.searchParams.get("archived") === "true";
     const courses = (await db.listCourses(user.id)).filter((course) => Boolean(course.archivedAt) === archived);
     return sendJson(res, 200, { courses });

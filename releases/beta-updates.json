@@ -1,5 +1,12 @@
 [
   {
+    "id": "beta-sample-courses",
+    "betaDate": "2026-12-04",
+    "area": ["测试服", "Private beta"],
+    "title": ["内置示例课程", "Sample courses"],
+    "detail": ["打开课程列表即可使用微观经济学与应用统计的讲义、案例和练习。", "The course list includes microeconomics and statistics readings, cases and exercises."]
+  },
+  {
     "id": "pro-membership",
     "commit": "73d4dbd5f31e5c2ed48b8dd4bb99379be6c6f1ca",
     "betaDate": "2026-12-04",

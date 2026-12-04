@@ -4,6 +4,8 @@
 
 两个站点各自保存会话。主站发放一分钟内有效、绑定发起浏览器的一次性登录码，测试服在服务器之间兑换时再次检查主站身份。角色降级后，后续工作区和 API 请求都会重新检查资格。
 
+测试账号首次打开课程列表时会获得两门个人示例课：微观经济学和应用统计。每门课有三份双语资料，可以直接阅读、修改或用于 AI 对话。删除的示例不会在重新登录后出现。
+
 ## 本机验收
 
 使用 Node 22，在测试分支运行 `npm ci` 和 `npm run start:beta`，打开 <http://127.0.0.1:4361/beta>。要验收从主站跳转的流程，同时运行 `LANDING_PREVIEW_PORT=4360 npm run preview:landing`，打开 <http://localhost:4360/testing_server>。默认的本机所有者邮箱是 `owner@example.test`。未配置 SMTP 时，验证码邮件保存在本机的 `.data/private-beta/latest-email.txt`，每次发信都会更新。工作区的注册验证码也通过同一方式交付。

@@ -102,6 +102,16 @@ test("private beta protects the complete site and revokes existing access across
   const adminProfile = (await (await get("/api/me", adminSso)).json()).user;
   assert.equal(adminProfile.role, "admin");
   assert.equal(adminProfile.email, owner);
+  const listCourses = async cookie => (await (await get("/api/courses", cookie)).json()).courses;
+  const [adminCourses, again] = await Promise.all([listCourses(adminSso), listCourses(adminSso)]);
+  assert.equal(adminCourses.length, 2);
+  assert.deepEqual(again, adminCourses);
+  assert.deepEqual((await (await mainApi("/api/courses", null, creator.cookie, "GET")).json()).courses, []);
+  for (const course of adminCourses) {
+    const docs = (await (await get(`/api/courses/${course.id}/documents`, adminSso)).json()).documents;
+    assert.equal(docs.length, 3);
+    assert.ok(docs.every(doc => doc.text.length > 80));
+  }
   const logout = await fetch(origin + "/api/auth/logout", { method: "POST", headers: { cookie: adminSso } });
   assert.equal((await logout.json()).betaSignedOut, true);
   assert.equal(logout.headers.getSetCookie().filter(value => value.includes("Max-Age=0")).length, 2);
@@ -173,6 +183,14 @@ test("private beta protects the complete site and revokes existing access across
   const existingSso = await finish(await begin(mainGoogleSession));
   assert.equal((await me(existingSso)).id, registered.id);
   assert.ok((await (await get("/api/courses", existingSso)).json()).courses.some(course => course.name === "Beta course"));
+  const betaCourses = await listCourses(existingSso);
+  const samples = betaCourses.filter(course => course.term === "内测示例 · Beta sample");
+  assert.equal(samples.length, 2);
+  assert.ok(samples.every(course => !adminCourses.some(other => other.id === course.id)));
+  assert.equal((await get(`/api/courses/${adminCourses[0].id}/documents`, existingSso)).status, 404);
+  const removed = await fetch(origin + "/api/courses/" + samples[0].id, { method: "DELETE", headers: { cookie: existingSso } });
+  assert.equal(removed.status, 200);
+  assert.equal((await listCourses(existingSso)).length, betaCourses.length - 1);
   const existing = await googleLogin(cookie, "good");
   assert.equal((await me(existing)).id, registered.id);
   const newEmail = "new-google@example.test";

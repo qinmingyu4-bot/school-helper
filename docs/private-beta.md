@@ -1,8 +1,8 @@
 # StudyBridge 私人测试版
 
-首个上线版本与正式版 1.24.0 使用同一份应用代码。测试者先在 `/beta` 用主站管理员或 Co-admin 账号的邮箱接收一次性验证码，再以同一邮箱登录或注册独立的测试版账号。测试版账号、课程、会话、上传内容和备份单独保存。
+主站 Admin 和 Co-admin 打开固定入口 `https://studybridge.ink/testing_server` 即可进入工作区。已登录时直接进入，未登录时先在正式站使用原有密码或 Google 登录，再自动回到测试服。首次访问自动建立独立的测试资料，已有资料按邮箱接续。
 
-公开部署后的固定入口为 `https://studybridge.ink/testing_server`。主站将浏览器转到 `https://beta.studybridge.ink/beta`，由测试站检查邮箱权限。入口同时支持末尾带斜杠的链接。
+两个站点各自保存会话。主站发放一分钟内有效、绑定发起浏览器的一次性登录码，测试服在服务器之间兑换时再次检查主站身份。角色降级后，后续工作区和 API 请求都会重新检查资格。
 
 ## 本机验收
 
@@ -34,7 +34,7 @@
    ```
 
 3. 在主站和测试站设置同一个至少 32 字符的随机 `BETA_ROLE_KEY`（可用 `openssl rand -hex 32` 生成），并发布主站的只读身份查询接口。测试站获取当前准入凭据、角色和会员等级。以独立服务账号运行 `node scripts/start-private-beta.js`。为测试域名配置 DNS 和 HTTPS，将该虚拟主机的全部路径代理到 `127.0.0.1:4361`，转发原始 Host 和 HTTPS 协议信息，关闭代理缓存，保持流式响应可用。测试版只监听回环地址，HTTPS 配置要求提供 SMTP 和所有者邮箱。
-4. 先直接验证测试域名，再按正式版发布流程上线主站固定入口。用新浏览器打开 `https://studybridge.ink/testing_server`，验证管理员收信、普通用户升级为 Co-admin 后进入、降级后已有会话被拦截。需要测试 AI、Google 登录、邮箱同步或推送时，在测试版配置中提供专用凭据及测试域名回调。支付服务的服务器回调也受入口保护，此版本未开放外部 webhook。
+4. 先直接验证测试域名，再按正式版发布流程上线主站固定入口。用新浏览器打开 `https://studybridge.ink/testing_server`，验证管理员直接进入、普通用户升级为 Co-admin 后进入、降级后已有会话被拦截。需要测试 AI、Google 登录、邮箱同步或推送时，在测试版配置中提供专用凭据及测试域名回调。支付服务的服务器回调也受入口保护，此版本未开放外部 webhook。
 5. 保持单个测试版进程写入数据目录。持久保存整个 `BETA_DATA_DIR`（包括会话密钥），守护进程重启、更新代码后可继续使用原有名单和数据。
 
 AWS 使用 `aws/studybridge-beta.service` 运行测试版。配置文件放在 `/etc/studybridge-beta/config`，仅服务账号可读；应用目录为 `/opt/studybridge-beta/current`，测试数据放在 `/var/lib/studybridge-beta`。更新时将通过检查的提交解包到独立版本目录，安装锁定依赖，切换 current 并重启服务。域名使用 `aws/studybridge-beta.nginx` 和单独的域名证书。

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.0 — 2026-12-04 — Private beta single sign-on
+
+- MINOR from 1.26.0 (`321eeae`) for main-site single sign-on. Authorized users open their beta workspace directly, including the first visit. Existing beta profiles and courses are preserved.
+
 ## 1.26.0 — 2026-12-04 — Monthly Co-admin Plus grants
 
 - Co-admins can upgrade registered Standard accounts by email. Each Co-admin shares three grants per Beijing calendar month across direct upgrades and single-use Plus invitations. Existing current-month invitation records count toward the allowance.

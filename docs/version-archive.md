@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.27.0 — 2026-12-04 — Private beta single sign-on
+
+- MINOR from 1.26.0 (`321eeae`) for main-site single sign-on. Authorized users open their beta workspace directly, including the first visit. Existing beta profiles and courses are preserved.
+
 ## 1.26.0 — 2026-12-04
 
 - MINOR from AWS 1.25.0 (`7fb7be2`). Add direct delegated Plus upgrades and a shared monthly grant limit. Source `b1da3ce`.

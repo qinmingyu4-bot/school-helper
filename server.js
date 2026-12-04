@@ -175,9 +175,13 @@ const requireEmailVerification = verificationPolicy.required;
 const allowEmailCodeFallback = verificationPolicy.fallbackAllowed;
 const passwordResetBinding = (user) => `${user.id}:${Number(user.passwordVersion || 0)}`;
 const { issue: issueEmailCode, verify: verifyEmailCode } = createEmailVerification({ db, sendEmail, policy: verificationPolicy });
+const { createBetaSignInCodes, tokenPattern } = require("./lib/beta-sign-in");
+const betaSignInCodes = createBetaSignInCodes();
+const betaOrigin = process.env.NODE_ENV === "test" && process.env.BETA_PREVIEW_ORIGIN
+  ? new URL(process.env.BETA_PREVIEW_ORIGIN).origin : "https://beta.studybridge.ink";
 const lookupBetaAccess = privateBeta ? betaRoleLookup() : null;
 const betaGate = privateBeta ? require("./lib/private-beta").createBetaGate({
-  lookupAccess: lookupBetaAccess, syncAccount: hostedBeta ? syncBetaAccount : null, issueEmailCode, verifyEmailCode
+  openMainSession: hostedBeta ? openMainBetaSession : null, lookupAccess: lookupBetaAccess, syncAccount: hostedBeta ? syncBetaAccount : null, issueEmailCode, verifyEmailCode
 }) : null;
 const maxJsonBytes = 32 * 1024 * 1024;
 const maxPdfBytes = 8 * 1024 * 1024;
@@ -425,6 +429,32 @@ function betaRoleLookup() {
   };
 }
 
+async function openMainBetaSession(code, verifier) {
+  const response = await fetch(new URL("/api/internal/beta-sign-in", process.env.BETA_ROLE_ORIGIN), {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + process.env.BETA_ROLE_KEY },
+    body: JSON.stringify({ code, verifier }), redirect: "error", signal: AbortSignal.timeout(4000)
+  });
+  if (response.status === 403) return null;
+  if (!response.ok) throw Object.assign(new Error("主站登录服务暂不可用。"), { statusCode: 503 });
+  const { email, name, access } = await response.json();
+  if (!validEmail(email) || !access?.grant || !["admin", "co-admin"].includes(access.role)) return null;
+  let user = await db.findUserByEmail(email);
+  if (!user) {
+    try {
+      user = await db.createUser({ id: createId("user"), email, name, passwordHash: "", authProvider: "main-site", role: access.role }, null, access);
+    } catch (error) {
+      if (error.statusCode !== 409) throw error;
+      user = await db.findUserByEmail(email);
+      if (!user) throw error;
+    }
+  }
+  await syncBetaAccount(email, access);
+  const token = createSessionToken();
+  await db.createSession({ tokenHash: hashToken(token), userId: user.id, authMethod: "main-site",
+    passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
+  return { email, grant: access.grant, session: sessionCookie(token) };
+}
+
 async function betaAiUser(id) {
   const user = await db.getUser(id, { consistent: true });
   if (!user) return null;
@@ -612,7 +642,19 @@ async function readJson(req, maxBytes = maxJsonBytes) {
 
 async function serveStatic(req, res) {
   const url = new URL(req.url, "http://localhost");
-  if (!privateBeta && redirectBetaEntry(req, res, url.pathname)) return;
+  if (!privateBeta && redirectBetaEntry(req, res, url.pathname, betaOrigin + "/beta")) return;
+  if (!privateBeta && url.pathname === "/testing_server/authorize") {
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("referrer-policy", "no-referrer");
+    const challenge = url.searchParams.get("challenge") || "";
+    if (req.method !== "GET" || !tokenPattern.test(challenge)) return sendError(res, 400, "请重新打开测试服入口。");
+    const auth = await currentUser(req);
+    if (!auth) return sendRedirect(res, "/login?continue=testing_server");
+    const access = await betaAccountAccess(auth.user.email);
+    if (!access.grant) return sendError(res, 403, "仅主站 Admin 和 Co-admin 可以进入测试服。Private beta requires Admin or Co-admin access.");
+    const code = betaSignInCodes.issue(challenge, { email: auth.user.email, name: auth.user.name, grant: access.grant });
+    return sendRedirect(res, betaOrigin + "/beta/callback?code=" + code);
+  }
   let requested;
   try {
     requested = decodeURIComponent(url.pathname);
@@ -630,7 +672,8 @@ async function serveStatic(req, res) {
   if (requested === "/app" || requested === "/login") {
     const auth = await currentUser(req);
     if (requested === "/app" && !auth) return pageRedirect("/login");
-    if (requested === "/login" && auth) return pageRedirect("/app");
+    if (requested === "/login" && auth) return url.searchParams.get("continue") === "testing_server"
+      ? sendRedirect(res, "/testing_server") : pageRedirect("/app");
     requested = "/index.html";
   } else if (requested === "/") {
     requested = "/landing.html";
@@ -1998,6 +2041,7 @@ async function aiHealthStatus(probe = false) {
 }
 
 function authRedirect(req, params = {}) {
+  if (params.googleAuth === "ok" && params.continue === "testing_server") return "/testing_server";
   const target = new URL(params.googleAuth === "ok" ? "/app" : "/login", appBaseUrl(req));
   for (const [key, value] of Object.entries(params)) {
     if (value) target.searchParams.set(key, value);
@@ -3060,12 +3104,20 @@ async function routeApi(req, res) {
     });
   }
 
-  if (!privateBeta && url.pathname === "/api/internal/beta-role" && method === "POST") {
+  if (!privateBeta && ["/api/internal/beta-role", "/api/internal/beta-sign-in"].includes(url.pathname) && method === "POST") {
     const key = process.env.BETA_ROLE_KEY || "";
     const header = Buffer.from(req.headers.authorization || "");
     const expected = Buffer.from("Bearer " + key);
     if (key.length < 32 || header.length !== expected.length || !crypto.timingSafeEqual(header, expected)) return sendError(res, 403, "Forbidden");
-    const email = normalizeEmail((await readJson(req, 2048)).email);
+    const body = await readJson(req, 2048);
+    if (url.pathname === "/api/internal/beta-sign-in") {
+      const identity = betaSignInCodes.redeem(body.code, body.verifier);
+      if (!identity) return sendError(res, 403, "Expired beta sign-in.");
+      const access = await betaAccountAccess(identity.email);
+      if (access.grant !== identity.grant) return sendError(res, 403, "Beta access has changed.");
+      return sendJson(res, 200, { email: identity.email, name: identity.name, access }, { "cache-control": "no-store" });
+    }
+    const email = normalizeEmail(body.email);
     if (!validEmail(email)) return sendError(res, 400, "Invalid email");
     return sendJson(res, 200, await betaAccountAccess(email), { "cache-control": "no-store" });
   }

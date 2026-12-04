@@ -1,6 +1,7 @@
 [
   {
     "id": "admin-release-queue",
+    "commit": "3e9420770d7ec2be82176c49c5a8aea766430056",
     "betaDate": "2026-12-04",
     "area": ["开发者端", "Developer console"],
     "title": ["待发布更新清单", "Pending releases"],

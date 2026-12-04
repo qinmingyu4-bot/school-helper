@@ -18,10 +18,10 @@
   {
     "id": "beta-account-roles",
     "betaDate": "2026-12-04",
-    "commit": "3ce6f8ba932a6934f4f527f5e2099d99e6689b0b",
+    "commit": "1042bfa5a3bb0ed7357fc7bef560ef5a1089e938",
     "area": ["账号管理", "Account management"],
     "title": ["按主站身份管理内测资格", "Role-based beta admission"],
-    "detail": ["开发者可调整用户身份，测试服同步检查内测资格。", "Account role changes on the main site govern beta access."]
+    "detail": ["已有和新注册的内测账号同步主站角色、会员等级和 AI 额度，Co-admin 可管理自己的 Plus 邀请码。", "Existing and new beta accounts follow main-site roles and membership for access, AI allowances and Plus invitations."]
   },
   {
     "id": "beta-entry",

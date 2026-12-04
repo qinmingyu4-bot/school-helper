@@ -1,11 +1,8 @@
 {
-  "previousCommit": "83cc8bfaed1257ce22b40533d1f9896b87ca42e0",
-  "previousVersion": "1.23.4",
-  "version": "1.24.0",
-  "level": "minor",
-  "reason": "Introduce an isolated private beta for authorized main-site accounts.",
-  "features": [
-    "Fixed private beta entry with email verification for Admins and Co-admins",
-    "Developer console role upgrades and downgrades with beta access revocation"
-  ]
+  "previousCommit": "252aa9e9177717646bf7db3197bd4ab2ea713d59",
+  "previousVersion": "1.24.0",
+  "version": "1.24.1",
+  "level": "patch",
+  "reason": "Correct role and membership synchronization for existing and newly registered private beta accounts.",
+  "features": []
 }

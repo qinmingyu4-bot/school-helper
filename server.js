@@ -118,6 +118,7 @@ function loadEnvFile(filePath = path.join(__dirname, ".env")) {
 }
 
 const privateBeta = process.env.STUDYBRIDGE_PRIVATE_BETA === "true";
+const hostedBeta = privateBeta && Boolean(process.env.BETA_ROLE_ORIGIN);
 if (!privateBeta) {
   loadEnvFile();
 }
@@ -147,8 +148,9 @@ const academicCalendars = createCalendarService({
 });
 const feedback = createFeedback({ db, sendEmail, version: packageVersion, recipient: feedbackRecipient, origin: feedbackOrigin });
 const usage = createUsageAnalytics(db, { onFailure: feedback.observe });
-const aiUsage = createAiUsage({ db, entitlement: (userId) => alipay.entitlement(userId), onRequest: usage.recordAi,
-  isUnlimited: (user) => effectiveRole(user, adminEmails()) === "co-admin",
+const aiUsage = createAiUsage({ db, getUser: hostedBeta ? betaAiUser : undefined,
+  entitlement: (userId) => hostedBeta ? null : alipay.entitlement(userId), onRequest: usage.recordAi,
+  isUnlimited: (user) => withEffectiveRole(user).role === "co-admin",
   request: (url, options, estimate) => aiCosts.fetch(url, options, { ...estimate, operationId: aiUsage.context.getStore()?.operationId || usage.currentOperation(), userId: aiUsage.context.getStore()?.userId, payer: "user", ...usage.currentAttribution() }) });
 const office = createOfficeService(db);
 const summarizeStudyChat = createStudyChatSummary({
@@ -172,7 +174,10 @@ const requireEmailVerification = verificationPolicy.required;
 const allowEmailCodeFallback = verificationPolicy.fallbackAllowed;
 const passwordResetBinding = (user) => `${user.id}:${Number(user.passwordVersion || 0)}`;
 const { issue: issueEmailCode, verify: verifyEmailCode } = createEmailVerification({ db, sendEmail, policy: verificationPolicy });
-const betaGate = privateBeta ? require("./lib/private-beta").createBetaGate({ lookupGrant: betaRoleLookup(), issueEmailCode, verifyEmailCode }) : null;
+const lookupBetaAccess = privateBeta ? betaRoleLookup() : null;
+const betaGate = privateBeta ? require("./lib/private-beta").createBetaGate({
+  lookupAccess: lookupBetaAccess, syncAccount: hostedBeta ? syncBetaAccount : null, issueEmailCode, verifyEmailCode
+}) : null;
 const maxJsonBytes = 32 * 1024 * 1024;
 const maxPdfBytes = 8 * 1024 * 1024;
 const maxOfficeBytes = 12 * 1024 * 1024;
@@ -284,6 +289,7 @@ function openClassmateStream(req, res, auth) {
   classmateStreams.set(auth.user.id, clients);
   const heartbeat = setInterval(async () => {
     try {
+      if (hostedBeta && (await lookupBetaAccess(req.betaEmail)).grant !== req.betaAccess.grant) return res.end();
       if (!(await currentUser(req))) return res.end();
       if (!res.destroyed && !res.writableEnded) res.write(": heartbeat\n\n");
     } catch {
@@ -372,12 +378,20 @@ function feedbackOrigin() {
   return "https://studybridge.ink";
 }
 
-async function betaRoleGrant(email) {
+async function betaAccountAccess(email) {
   const user = await db.findUserByEmail(email, { consistent: true });
-  if (!user) return null;
+  if (!user) return { grant: null, role: "student", membershipTier: "standard" };
   const role = effectiveRole(user, adminEmails());
-  if (!["admin", "co-admin"].includes(role)) return null;
-  return hashToken(JSON.stringify(["beta-role", user.id, role, user.betaRoleVersion || "initial"]));
+  const grant = ["admin", "co-admin"].includes(role)
+    ? hashToken(JSON.stringify(["beta-role", user.id, role, user.betaRoleVersion || "initial"])) : null;
+  return { grant, role, membershipTier: membershipTier({ ...user, paidMembershipExpiresAt: await alipay.entitlement(user.id) }) };
+}
+
+async function syncBetaAccount(email, { role, membershipTier }) {
+  const user = await db.findUserByEmail(email);
+  if (user && (user.role !== role || user.membershipTier !== membershipTier)) {
+    await db.updateUser(user.id, { role, membershipTier });
+  }
 }
 
 function betaRoleLookup() {
@@ -387,7 +401,9 @@ function betaRoleLookup() {
       throw new Error("Hosted beta requires the main-site role authority.");
     }
     // Standalone loopback preview only. The hosted launcher requires a main-site authority.
-    return async email => email === process.env.BETA_OWNER_EMAIL ? hashToken("beta-preview-owner:" + email) : betaRoleGrant(email);
+    return async email => email === process.env.BETA_OWNER_EMAIL
+      ? { grant: hashToken("beta-preview-owner:" + email), role: "admin", membershipTier: "standard" }
+      : betaAccountAccess(email);
   }
   return async email => {
     try {
@@ -396,18 +412,36 @@ function betaRoleLookup() {
         body: JSON.stringify({ email }), redirect: "error", signal: AbortSignal.timeout(4000)
       });
       if (!response.ok) throw new Error("Role lookup failed");
-      const { grant } = await response.json();
-      if (grant !== null && !(typeof grant === "string" && /^[a-f0-9]{64}$/.test(grant))) throw new Error("Invalid role response");
-      return grant;
+      const access = await response.json();
+      const { grant, role, membershipTier } = access;
+      const validGrant = role === "student" ? grant === null :
+        ["admin", "co-admin"].includes(role) && typeof grant === "string" && /^[a-f0-9]{64}$/.test(grant);
+      if (!validGrant || !["standard", "plus"].includes(membershipTier)) throw new Error("Invalid role response");
+      return access;
     } catch {
       throw Object.assign(new Error("主站身份校验暂不可用。"), { statusCode: 503 });
     }
   };
 }
 
-function withEffectiveRole(user) {
+async function betaAiUser(id) {
+  const user = await db.getUser(id, { consistent: true });
   if (!user) return null;
-  return { ...user, role: effectiveRole(user, adminEmails()) };
+  const access = await lookupBetaAccess(user.email);
+  if (!access.grant) throw Object.assign(new Error("该账号目前没有内测权限。"), { statusCode: 403 });
+  return withEffectiveRole(user, access);
+}
+
+async function refreshBetaAccounts() {
+  for (const { email } of await db.listUsers()) {
+    await syncBetaAccount(email, await lookupBetaAccess(email));
+  }
+}
+
+function withEffectiveRole(user, access) {
+  if (!user) return null;
+  if (hostedBeta && access) return { ...user, role: access.role, membershipTier: access.membershipTier };
+  return hostedBeta ? user : { ...user, role: effectiveRole(user, adminEmails()) };
 }
 
 async function signupRole(email, invite) {
@@ -634,8 +668,8 @@ async function currentUser(req) {
   const user = await db.getUser(session.userId, { consistent: true });
   if (!user || (req.betaEmail && normalizeEmail(user.email) !== req.betaEmail) || Number(session.passwordVersion || 0) !== Number(user.passwordVersion || 0)) return null;
   if (aiUsage.context.getStore()) aiUsage.context.getStore().userId = user.id;
-  const paidMembershipExpiresAt = await alipay.entitlement(user.id);
-  return { user: withEffectiveRole({ ...user, paidMembershipExpiresAt }), tokenHash, session };
+  const paidMembershipExpiresAt = hostedBeta ? null : await alipay.entitlement(user.id);
+  return { user: withEffectiveRole({ ...user, paidMembershipExpiresAt }, req.betaAccess), tokenHash, session };
 }
 
 async function requireUser(req, res) {
@@ -2033,7 +2067,7 @@ async function signInWithGoogle(req, res, url) {
           name: String(googleProfile.name || email.split("@")[0] || "StudyBridge Student").trim().slice(0, 80),
           email,
           passwordHash: "",
-          role: await signupRole(email, inviteGrant.invite),
+          role: hostedBeta ? req.betaAccess.role : await signupRole(email, inviteGrant.invite),
           inviteCode: inviteGrant.code || inviteGrant.invite?.code || "",
           inviteId: inviteGrant.invite?.id || "",
           googleSub: googleProfile.sub || "",
@@ -2051,7 +2085,7 @@ async function signInWithGoogle(req, res, url) {
             chineseExplanations: false,
             customInstruction: ""
           }
-        }, inviteGrant.invite);
+        }, inviteGrant.invite, hostedBeta ? req.betaAccess : null);
       } catch (error) {
         const concurrent = await db.findUserByEmail(email, { consistent: true });
         if (!concurrent) throw error;
@@ -2466,7 +2500,7 @@ async function routeApi(req, res) {
       name,
       email,
       passwordHash,
-      role: await signupRole(email, inviteGrant.invite),
+      role: hostedBeta ? req.betaAccess.role : await signupRole(email, inviteGrant.invite),
       inviteCode: inviteGrant.code || inviteGrant.invite?.code || "",
       inviteId: inviteGrant.invite?.id || "",
       profile: {
@@ -2480,11 +2514,11 @@ async function routeApi(req, res) {
         chineseExplanations: false,
         customInstruction: ""
       }
-    }, inviteGrant.invite);
+    }, inviteGrant.invite, hostedBeta ? req.betaAccess : null);
 
     const token = createSessionToken();
     await db.createSession({ tokenHash: hashToken(token), userId: user.id, passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
-    return sendJson(res, 201, { user: ownUserView(url, withEffectiveRole(user)) }, { "set-cookie": sessionCookie(token) });
+    return sendJson(res, 201, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": sessionCookie(token) });
   }
 
   if (url.pathname === "/api/auth/login" && method === "POST") {
@@ -2504,7 +2538,7 @@ async function routeApi(req, res) {
       const token = createSessionToken();
       await db.createSession({ tokenHash: hashToken(token), userId: user.id, passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
       attempt.finish("success");
-      return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(user)) }, { "set-cookie": sessionCookie(token) });
+      return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": sessionCookie(token) });
     } finally {
       // Database/hash-service failures release capacity without counting as a bad password.
       attempt.finish();
@@ -3032,7 +3066,7 @@ async function routeApi(req, res) {
     if (key.length < 32 || header.length !== expected.length || !crypto.timingSafeEqual(header, expected)) return sendError(res, 403, "Forbidden");
     const email = normalizeEmail((await readJson(req, 2048)).email);
     if (!validEmail(email)) return sendError(res, 400, "Invalid email");
-    return sendJson(res, 200, { grant: await betaRoleGrant(email) }, { "cache-control": "no-store" });
+    return sendJson(res, 200, await betaAccountAccess(email), { "cache-control": "no-store" });
   }
 
   if (url.pathname === "/api/admin/overview" && method === "GET") {
@@ -3107,7 +3141,7 @@ async function routeApi(req, res) {
       || !/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) return sendError(res, 403, "请刷新开发者端后再试。");
     const body = await readJson(req);
     if (body.actorId !== auth.user.id) return sendError(res, 409, "登录账号已变更，请刷新后再试。");
-    if (privateBeta && process.env.BETA_ROLE_ORIGIN && Object.hasOwn(body, "accessLevel")) {
+    if (hostedBeta) {
       return sendError(res, 403, "请在主站开发者端管理用户身份。");
     }
     const result = Object.hasOwn(body, "accessLevel")
@@ -4056,6 +4090,7 @@ async function handleRequest(res, respond) {
 
 staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
   console.log(`StudyBridge cloud app running on http://localhost:${server.address().port}`);
+  if (hostedBeta) void refreshBetaAccounts().catch(() => console.warn("Beta role refresh deferred until access."));
   scheduleLocalDatabaseBackups();
   void usage.started().catch(() => console.warn("Usage analytics initialization deferred."));
   mailbox.start();

@@ -6,6 +6,10 @@
 
 - Study chat now has a searchable file library. Existing and new chat attachments receive stable numbers within each conversation. Select a file to insert a reference or type “文件二” / “file 2” to ask about it.
 
+## 1.24.1 — 2026-12-04 — Private beta role synchronization
+
+- PATCH from 1.24.0. Existing and new beta accounts use their main-site role and membership, including after Google login. Co-admins receive their AI allowance and can manage their own Plus invitations. Demotion blocks subsequent beta access.
+
 ## 1.24.0 — 2026-12-04 — Private beta access
 
 - MINOR from 1.23.4. Admins and Co-admins can open the isolated test workspace at `/testing_server` and verify their account email. Admins can change an account between Standard, Plus and Co-admin in the developer console. A demotion revokes access on the next request.

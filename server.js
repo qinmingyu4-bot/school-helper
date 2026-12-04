@@ -4003,7 +4003,7 @@ if (directMessageMatch && method === "POST") {
       const conversationId = url.searchParams.get("conversationId") || courseConversations.DEFAULT_ID;
       if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");
       res.setHeader("Cache-Control", "private, no-store");
-      const files = await chatFileLibrary.list(db, user.id, courseId, conversationId);
+      const files = await chatFileLibrary.list(db, user.id, course, conversationId);
       return sendJson(res, 200, { files: files.map(({ number, name, kind, excerpt }) => ({ number, name, kind, excerpt })) });
     }
     if (child === "messages" && method === "GET") {
@@ -4079,7 +4079,7 @@ if (directMessageMatch && method === "POST") {
       const mode = course.chatType === "general" ? "general" : String(body.mode || "guided").slice(0, 40);
       if (!email) usage.mode(mode);
       const attachments = await normalizeChatAttachments(body.attachments);
-      const referencedFiles = await chatFileLibrary.resolve(db, user.id, courseId, conversationId, rawMessage, body.fileNumbers);
+      const referencedFiles = await chatFileLibrary.resolve(db, user.id, course, conversationId, rawMessage, body.fileNumbers);
       const selectedNumbers = new Set(body.fileNumbers);
       const fileReferences = referencedFiles.filter(file => selectedNumbers.has(file.number)).map(file => ({ number: file.number, name: file.originalName }));
       const message = rawMessage || (attachments.length || fileReferences.length ? "Please analyze the attached file(s)." : "");

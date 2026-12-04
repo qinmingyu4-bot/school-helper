@@ -107,10 +107,18 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal(adminCourses.length, 2);
   assert.deepEqual(again, adminCourses);
   assert.deepEqual((await (await mainApi("/api/courses", null, creator.cookie, "GET")).json()).courses, []);
+  const filesIn = async (courseId, session, conversation = "default") => {
+    const response = await get(`/api/courses/${courseId}/file-library?conversationId=${conversation}`, session);
+    assert.equal(response.status, 200);
+    return (await response.json()).files;
+  };
   for (const course of adminCourses) {
     const docs = (await (await get(`/api/courses/${course.id}/documents`, adminSso)).json()).documents;
     assert.equal(docs.length, 3);
     assert.ok(docs.every(doc => doc.text.length > 80));
+    const files = await filesIn(course.id, adminSso);
+    assert.deepEqual(files.map(file => file.name), docs.map(doc => doc.title));
+    assert.deepEqual(files.map(file => file.number), [1, 2, 3]);
   }
   const logout = await fetch(origin + "/api/auth/logout", { method: "POST", headers: { cookie: adminSso } });
   assert.equal((await logout.json()).betaSignedOut, true);
@@ -155,10 +163,12 @@ test("private beta protects the complete site and revokes existing access across
   const signedIn = cookie + "; " + appSession;
   assert.equal((await get("/app", signedIn)).status, 200);
   assert.equal((await api("/api/courses", { name: "Beta course" }, signedIn)).status, 201);
+  await listCourses(signedIn);
   await stop();
   // Simulate an account and an open app session created by the previous beta.
   const dbFile = path.join(dir, "beta.json");
   const legacy = JSON.parse(await fs.readFile(dbFile, "utf8"));
+  for (const course of Object.values(legacy.courses)) delete course.sampleDocumentIds;
   Object.assign(legacy.users[registered.id], { role: "student", membershipTier: "standard" });
   await fs.writeFile(dbFile, JSON.stringify(legacy));
   await start();
@@ -188,6 +198,20 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal(samples.length, 2);
   assert.ok(samples.every(course => !adminCourses.some(other => other.id === course.id)));
   assert.equal((await get(`/api/courses/${adminCourses[0].id}/documents`, existingSso)).status, 404);
+  for (const course of samples) {
+    const current = await filesIn(course.id, existingSso);
+    assert.equal(current.length, 3);
+    const route = "/api/courses/" + course.id;
+    const { conversation } = await (await api(route + "/conversations", { title: "Practice" }, existingSso)).json();
+    assert.deepEqual(await filesIn(course.id, existingSso, conversation.id), current);
+    const cited = await api(route + "/chat", { conversationId: conversation.id, fileNumbers: [2], message: "总结这份案例。" }, existingSso);
+    assert.equal(cited.status, 201);
+    assert.deepEqual((await cited.json()).messages[0].fileReferences, [{ number: 2, name: current[1].name }]);
+    const docs = (await (await get(route + "/documents", existingSso)).json()).documents;
+    const removedDoc = await fetch(origin + route + "/documents/" + docs[0].id, { method: "DELETE", headers: { cookie: existingSso } });
+    assert.equal(removedDoc.status, 200);
+    assert.deepEqual(await filesIn(course.id, existingSso), current.slice(1));
+  }
   const removed = await fetch(origin + "/api/courses/" + samples[0].id, { method: "DELETE", headers: { cookie: existingSso } });
   assert.equal(removed.status, 200);
   assert.equal((await listCourses(existingSso)).length, betaCourses.length - 1);

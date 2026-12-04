@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Each conversation in either beta sample course now lists its three course readings in Chat files, including existing workspaces. Readers can select a reading or refer to its file number.
+
 - Beta workspaces include two editable sample courses with bilingual readings, fictional observations and practice questions. Each tester receives a personal copy on first opening the course list.
 
 - Admins and Co-admins enter the beta workspace with their existing main-site session. First visits provision a beta profile automatically and returning users keep their test data. Signing out of beta ends its session and shows a link to enter again.

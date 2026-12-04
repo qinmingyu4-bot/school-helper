@@ -4,7 +4,7 @@
     "betaDate": "2026-12-04",
     "area": ["测试服", "Private beta"],
     "title": ["内置示例课程", "Sample courses"],
-    "detail": ["打开课程列表即可使用微观经济学与应用统计的讲义、案例和练习。", "The course list includes microeconomics and statistics readings, cases and exercises."]
+    "detail": ["两门示例课的讲义、案例和练习可在对话文件库中选用。", "Each sample course conversation includes its readings, case and exercises in Chat files."]
   },
   {
     "id": "pro-membership",

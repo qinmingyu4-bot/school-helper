@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install Chinese screen fonts
+        run: sudo apt-get install -y fonts-noto-cjk
       - run: npm install --prefix "$RUNNER_TEMP/plus-check" playwright-core@1.58.2
       - name: Verify demo and capture views
         env:
@@ -24,7 +26,7 @@ jobs:
            const html=fs.readFileSync('previews/StudyBridge_Plus_Workspace.html','utf8');
            await page.setContent(html);await page.screenshot({path:'screens/entry.jpg',type:'jpeg',quality:78});await page.getByRole('button',{name:/StudyBridge Plus.*查看套餐/}).click();
            await page.getByRole('heading',{name:'选择你的学习方案'}).waitFor();await page.getByRole('button',{name:'个性化 · 更改色调'}).click();
-           await page.getByRole('button',{name:'白 · 烟紫灰'}).click();await page.getByRole('button',{name:'完成',exact:true}).click();await page.screenshot({path:'screens/purple.jpg',type:'jpeg',quality:78});await page.getByRole('button',{name:'个性化 · 更改色调'}).click();await page.screenshot({path:'screens/palettes.jpg',type:'jpeg',quality:78});await page.getByRole('switch').check();await page.getByRole('button',{name:'完成',exact:true}).click();
+           for(const name of ['现有蓝绿','白 · 烟紫灰','白 · 石墨灰','白 · 雾蓝灰','白 · 灰玫瑰','白 · 青瓷灰','白 · 冷银灰','黑白灰简约']){await page.getByRole('button',{name,exact:true}).click();assert.equal(await page.getByRole('button',{name,exact:true}).getAttribute('aria-pressed'),'true')};await page.getByRole('button',{name:'白 · 烟紫灰'}).click();await page.getByRole('button',{name:'完成',exact:true}).click();await page.screenshot({path:'screens/purple.jpg',type:'jpeg',quality:78});await page.getByRole('button',{name:'个性化 · 更改色调'}).click();await page.screenshot({path:'screens/palettes.jpg',type:'jpeg',quality:78});await page.getByRole('switch').check();await page.getByRole('button',{name:'完成',exact:true}).click();
            await page.screenshot({path:'screens/dark.jpg',type:'jpeg',quality:80});
            await page.getByRole('button',{name:'个性化 · 更改色调'}).click();await page.getByRole('switch').uncheck();await page.getByRole('button',{name:'完成',exact:true}).click();
            assert.equal(await page.locator('html').getAttribute('data-sb-theme'),'smoke-purple');

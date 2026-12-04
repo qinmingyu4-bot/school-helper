@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Study chat now has a searchable file library. Existing and new chat attachments receive stable numbers within each conversation. Select a file to insert a reference or type “文件二” / “file 2” to ask about it.
+
 - After a hands-on project plan, StudyBridge can offer to guide the student through the first task. Students can accept in the same chat to get detailed actions and a way to check their work.
 
 - Open the private beta from the fixed main-site address `/testing_server`. It redirects to the beta site for email verification.

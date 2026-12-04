@@ -5,6 +5,21 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+对话文件库|Chat files
+搜索对话文件|Search chat files
+搜索编号、文件名或内容|Search number, name or description
+文件 {0}|File {0}
+请参考文件 {0}，|Please refer to file {0},
+引用 {0} · {1}|Reference {0} · {1}
+引用|Reference
+暂无可读文字|No readable text
+图片附件|Image attachment
+没有匹配的文件。|No matching files.
+此对话还没有已发送的附件。|No attachments have been sent in this chat.
+正在读取文件库…|Loading chat files…
+文件库暂时无法读取，重新展开可重试。|Could not load chat files. Reopen to retry.
+当前对话文件库中找不到该编号。|That file number does not exist in this chat.
+引用的文件已不可用。|The referenced file is no longer available.
 上传空间|Upload storage
 额外空间已开通。|Extra storage is active.
 空间已满|Storage full

@@ -6,6 +6,7 @@
     "type": "commonjs",
     "scripts": {
         "start": "node server.js",
+        "start:beta": "node scripts/start-private-beta.js",
         "dev": "node server.js",
         "preview:landing": "node scripts/landing-preview.js",
         "preview:grades": "node scripts/grade-planner-preview.js",

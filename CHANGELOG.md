@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Private beta
+
+- Run a separate copy of StudyBridge with its own accounts, data and integrations. The owner grants or revokes access by email. Approved testers verify their mailbox before opening the beta.
+
 ## 1.23.3 — 2026-12-04 — Course design guidance from attachments
 
 - Study chat uses readable attachment text to guide projects and answer independent questions. Figure references in report guidelines no longer stop a reply, and students can get help with the available information when a diagram is missing.

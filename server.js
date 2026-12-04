@@ -115,7 +115,10 @@ function loadEnvFile(filePath = path.join(__dirname, ".env")) {
   }
 }
 
-loadEnvFile();
+const privateBeta = process.env.STUDYBRIDGE_PRIVATE_BETA === "true";
+if (!privateBeta) {
+  loadEnvFile();
+}
 
 const db = new StudyBridgeDatabase();
 const aiCosts = createAiCosts({ db });
@@ -162,6 +165,7 @@ const requireEmailVerification = verificationPolicy.required;
 const allowEmailCodeFallback = verificationPolicy.fallbackAllowed;
 const passwordResetBinding = (user) => `${user.id}:${Number(user.passwordVersion || 0)}`;
 const { issue: issueEmailCode, verify: verifyEmailCode } = createEmailVerification({ db, sendEmail, policy: verificationPolicy });
+const betaGate = privateBeta ? require("./lib/private-beta").createBetaGate({ db, issueEmailCode, verifyEmailCode }) : null;
 const maxJsonBytes = 32 * 1024 * 1024;
 const maxPdfBytes = 8 * 1024 * 1024;
 const maxOfficeBytes = 12 * 1024 * 1024;
@@ -1057,6 +1061,10 @@ function buildUserPromptContent(text, attachments = []) {
 }
 
 async function sendEmail({ to, subject, text, html }) {
+  if (privateBeta && process.env.BETA_LOCAL_MAIL) {
+    await fs.writeFile(process.env.BETA_LOCAL_MAIL, `To: ${to}\n${subject}\n\n${text}\n`, { mode: 0o600 });
+    return;
+  }
   if (!nodemailer) throw Object.assign(new Error("Email sender is unavailable."), { emailSetup: true });
   const host = process.env.SMTP_HOST;
   const portNumber = Number(process.env.SMTP_PORT || 587);
@@ -3943,6 +3951,10 @@ const server = http.createServer((req, res) => aiUsage.run(null, async () => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
+  if (betaGate) {
+    const allowed = await handleRequest(res, () => betaGate(req, res));
+    if (allowed !== true) return;
+  }
   if (req.url.startsWith("/api/")) return usage.request(req, res, () => handleRequest(res, () => routeApi(req, res)));
   return handleRequest(res, () => serveStatic(req, res));
 }));
@@ -3964,7 +3976,7 @@ async function handleRequest(res, respond) {
   }
 }
 
-staticAssets.prepare().then(() => server.listen(port, () => {
+staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
   console.log(`StudyBridge cloud app running on http://localhost:${server.address().port}`);
   scheduleLocalDatabaseBackups();
   void usage.started().catch(() => console.warn("Usage analytics initialization deferred."));

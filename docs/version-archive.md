@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.24.2 — 2026-12-04
+
+- PATCH from 1.24.1 (`1042bfa`). Clarify the existing developer account role controls and fix navigation to the main user list after sign-in. Source `dbd7fc1`.
+
 ## 1.24.1 — 2026-12-04
 
 - PATCH from AWS 1.24.0 (`252aa9e`). Correct existing private beta access so authorized accounts also receive the matching workspace role and membership.

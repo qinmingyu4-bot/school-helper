@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.2 — 2026-12-04 — Account role management
+
+- The developer console links directly to its user list and labels each editable account’s role selector. Private beta links point to the main console’s user list and preserve the destination through password and Google sign-in.
+
 ## 1.24.1 — 2026-12-04 — Private beta role synchronization
 
 - PATCH from 1.24.0. Existing and new beta accounts use their main-site role and membership, including after Google login. Co-admins receive their AI allowance and can manage their own Plus invitations. Demotion blocks subsequent beta access.

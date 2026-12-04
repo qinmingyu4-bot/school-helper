@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.24.1";
+  const VERSION = "1.24.2";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -895,10 +895,11 @@
     `;
   }
 
-  function pageHeader(kicker, title, subtitle, back = true) {
+  function pageHeader(kicker, title, subtitle, back = true, action = "") {
     return `
       <header class="page-header">
         <div><h1 title="${esc(subtitle || title)}" aria-describedby="pageDescription">${esc(title)}</h1><p id="pageDescription">${esc(subtitle)}</p></div>
+        ${action}
         ${back && state.page !== "study" ? ui.html`<button data-page="study">返回学习</button>` : ""}
       </header>
     `;
@@ -2497,12 +2498,15 @@
 
   const managedLevel = user => user.role === "co-admin" ? "co-admin" : user.membershipTier;
   function userLevelControl(user) {
-    if (user.role === "admin" || state.admin?.accountManagementUrl) return "";
+    if (user.role === "admin") return "";
+    if (state.admin?.accountManagementUrl) {
+      return ui.html`<a href="${esc(state.admin.accountManagementUrl)}">${ui.text("前往主站管理用户身份")}</a>`;
+    }
     const current = managedLevel(user);
     const levels = [["standard", "普通用户"], ["plus", "Plus 用户"], ["co-admin", "Co-admin"]];
-    return ui.html`<select data-user-level data-current="${current}" aria-label="${ui.text("用户身份")} · ${esc(user.email)}">
+    return ui.html`<label class="admin-role-field">${ui.text("用户身份")}<select data-user-level data-current="${current}" aria-label="${ui.text("用户身份")} · ${esc(user.email)}">
       ${levels.map(([value, label]) => `<option value="${value}" ${current === value ? "selected" : ""}>${ui.text(label)}</option>`).join("")}
-      </select><button type="button" data-action="set-user-membership" data-id="${esc(user.id)}" disabled>${ui.text("保存身份")}</button>`;
+      </select></label><button type="button" data-action="set-user-membership" data-id="${esc(user.id)}" disabled>${ui.text("保存身份")}</button>`;
   }
 
   function adminInvitesHtml(overview, creator) {
@@ -2532,8 +2536,9 @@
       `;
     }
     const users = overview?.users || [];
+    const manageUsersLink = ui.html`<a href="${esc(overview?.accountManagementUrl || "#adminUsersTitle")}">${ui.text(overview?.accountManagementUrl ? "前往主站管理用户身份" : "管理用户身份")}</a>`;
     return ui.html`
-      ${pageHeader("CREATOR CONSOLE", ui.text("开发者端"), ui.text("查看使用情况，管理用户和邀请码。"), false)}
+      ${pageHeader("CREATOR CONSOLE", ui.text("开发者端"), ui.text("查看使用情况，管理用户和邀请码。"), false, manageUsersLink)}
       ${window.StudyBridgeStorage?.adminHtml(overview?.storageReport) || ""}
       ${adminUsage.html()}
       ${feedbackView.html()}
@@ -2541,7 +2546,7 @@
       <section class="admin-management">
         ${adminInvitesHtml(overview, true)}
         <article class="admin-section" aria-labelledby="adminUsersTitle">
-          <div class="section-title"><h2 id="adminUsersTitle">用户</h2><small data-membership-count>共 ${users.length} 人 · 普通 ${users.filter(user => user.membershipTier !== "plus").length} · Plus ${users.filter(user => user.membershipTier === "plus").length}</small></div>
+          <div class="section-title"><h2 id="adminUsersTitle" tabindex="-1">用户</h2><small data-membership-count>共 ${users.length} 人 · 普通 ${users.filter(user => user.membershipTier !== "plus").length} · Plus ${users.filter(user => user.membershipTier === "plus").length}</small></div>
           ${overview?.accountManagementUrl ? ui.html`<a href="${esc(overview.accountManagementUrl)}">${ui.text("前往主站管理用户身份")}</a>` : ""}
           <div class="admin-list">${users.length ? users.map((user) => ui.html`<div class="user-row" data-membership-user-row="${esc(user.id)}">
             <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span data-account-role>${adminRoleLabel(user.role)}</span><span class="membership-badge" data-membership="${user.membershipTier === "plus" ? "plus" : "standard"}">${user.membershipTier === "plus" ? ui.text("Plus 用户") : ui.text("普通用户")}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
@@ -3320,8 +3325,9 @@
         state.toast = "";
         const data = await api("/api/auth/login?view=workspace", { method: "POST", body: { email: $("authEmail")?.value || "", password: $("authPassword")?.value || "" } });
         state.user = data.user;
-        state.mode = isAdmin() && feedbackView.hasLink() ? "admin" : "student";
+        state.mode = entryMode(entryUrl, "student");
         await loadPage(entryUrl.searchParams.get("page") || "study", { officeShare: officeTools.takeSharedLink() });
+        focusAdminUsersEntry(entryUrl);
         if (entryUrl.searchParams.has("scheduleItem") || entryUrl.searchParams.has("classmateChat")) await openPushLink(entryUrl);
         return;
       }
@@ -3384,7 +3390,7 @@
         const params = new URLSearchParams({ mode: button.dataset.authMode || "login" });
         if (button.dataset.authMode === "register") params.set("inviteCode", $("authInvite")?.value || "");
         const entry = new URL(location.href);
-        for (const key of ["page", "scheduleItem", "classmateChat"]) {
+        for (const key of ["page", "section", "scheduleItem", "classmateChat"]) {
           if (entry.searchParams.has(key)) params.set(key, entry.searchParams.get(key));
         }
         location.assign(`/api/auth/google/start?${params}`);
@@ -4459,6 +4465,10 @@
     ]);
   }
 
+  function focusAdminUsersEntry(url) {
+    if (state.page === "admin" && url.searchParams.get("section") === "users") $("adminUsersTitle")?.focus();
+  }
+
   function entryMode(url, preferredMode) {
     if (!canManageInvites()) return "student";
     if (isAdmin() && feedbackView.hasLink()) return "admin";
@@ -4504,6 +4514,7 @@
       const initialPage = loadPage(urlPage || savedPage || "study", { officeShare: officeTools.takeSharedLink() });
       window.performance.mark("studybridge:workspace-mounted");
       await initialPage;
+      focusAdminUsersEntry(entryUrl);
       window.performance.mark("studybridge:initial-page-settled");
       if (entryUrl.searchParams.has("scheduleItem") || entryUrl.searchParams.has("classmateChat")) await openPushLink(entryUrl);
       if (["return", "cancelled"].includes(billingResult)) {

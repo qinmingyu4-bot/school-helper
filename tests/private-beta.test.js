@@ -102,6 +102,13 @@ test("private beta protects the complete site and revokes existing access across
   const adminProfile = (await (await get("/api/me", adminSso)).json()).user;
   assert.equal(adminProfile.role, "admin");
   assert.equal(adminProfile.email, owner);
+  const logout = await fetch(origin + "/api/auth/logout", { method: "POST", headers: { cookie: adminSso } });
+  assert.equal((await logout.json()).betaSignedOut, true);
+  assert.equal(logout.headers.getSetCookie().filter(value => value.includes("Max-Age=0")).length, 2);
+  assert.equal((await get("/api/me", adminSso)).status, 401);
+  const signedOut = await get("/beta/signed-out");
+  assert.equal(signedOut.status, 200);
+  assert.match(await signedOut.text(), /href="\/beta"/);
   assert.equal((await post("code", { email: tester })).status, 200);
   await assert.rejects(readCode, { code: "ENOENT" });
   const admin = await enter(owner);

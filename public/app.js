@@ -3587,7 +3587,7 @@
         appearanceController.open(); document.querySelector('[data-settings-section="reminders"]')?.click(); return;
       }
       if (action === "logout") {
-        await apiWithTimeout("/api/auth/logout", { method: "POST" });
+        const result = await apiWithTimeout("/api/auth/logout", { method: "POST" });
         learningLoop.reset();
         classmateNotifications.stop();
         dmAttachments.reset();
@@ -3608,7 +3608,7 @@
         studyTasks?.clear();
         studyHistoryCache.clear();
         localStorage.removeItem("studybridge.page");
-        location.replace("/login");
+        location.replace(result?.betaSignedOut ? "/beta/signed-out" : "/login");
         return true;
       }
       if (action === "mode-student") {

@@ -2615,6 +2615,8 @@ async function routeApi(req, res) {
         if (client.tokenHash === auth.tokenHash) client.res.end();
       }
     }
+    if (req.clearBetaAccessCookie) return sendJson(res, 200, { ok: true, betaSignedOut: true },
+      { "set-cookie": [clearSessionCookie(), req.clearBetaAccessCookie] });
     return sendJson(res, 200, { ok: true }, { "set-cookie": clearSessionCookie() });
   }
 

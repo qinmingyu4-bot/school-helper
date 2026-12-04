@@ -2,7 +2,7 @@
 
 ## Unreleased — Private beta
 
-- Admins and Co-admins enter the beta workspace with their existing main-site session. First visits provision a beta profile automatically and returning users keep their test data.
+- Admins and Co-admins enter the beta workspace with their existing main-site session. First visits provision a beta profile automatically and returning users keep their test data. Signing out of beta ends its session and shows a link to enter again.
 
 - Selecting a chat library file adds a removable reference above the question. The sent message retains its file labels separately from the question text.
 

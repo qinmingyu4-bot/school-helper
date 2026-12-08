@@ -63,8 +63,8 @@
       "Plus pass checkout"
     ],
     "detail": [
-      "从套餐页选择月卡或学期卡，查看订单及付款状态。",
-      "Choose a monthly or semester Plus pass and view payment status and orders."
+      "从套餐页选择月卡或学期卡，通过 Stripe 收银台付款并查看订单。",
+      "Choose a monthly or semester Plus pass, pay through Stripe Checkout and review orders."
     ]
   },
   {

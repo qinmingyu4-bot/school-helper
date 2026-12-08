@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Stripe Checkout API compatibility
+
+- Use the current Checkout Session payment method parameter for membership payments and verify the eligible methods returned by Stripe.
+
+
 ## Unreleased — Direct merchant Alipay
 
 - Recognize direct-merchant Alipay using a verified, immediately expired CAD Checkout Session when the account capability does not reflect the Dashboard setting.

@@ -106,7 +106,7 @@ test("an unpaid and expired live CAD Checkout verifies direct-merchant Alipay", 
   const session = { id: "cs_fixture", livemode: true, currency: "cad", payment_status: "unpaid", status: "open", payment_method_types: ["alipay"] };
   let expired = false;
   provider.checkout = { sessions: {
-    create: async args => { assert.equal(args.customer, undefined); assert.deepEqual(args.payment_method_types, ["alipay"]); assert.equal(args.line_items[0].price, payload.monthPriceId); return session; },
+    create: async args => { assert.equal(args.customer, undefined); assert.equal(args.payment_method_types, undefined); assert.deepEqual(args.allowed_payment_method_types, ["alipay"]); assert.equal(args.line_items[0].price, payload.monthPriceId); return session; },
     expire: async id => { assert.equal(id, session.id); expired = true; return { id, status: "expired" }; }
   } };
   const run = () => prepare({ ...payload, checkoutAccess: "public" }, provider, db, { activateChannels: true });

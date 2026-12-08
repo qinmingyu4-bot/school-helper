@@ -22,8 +22,10 @@ function billingStripeFixture({ livemode = false, automaticTax = false } = {}) {
     prices: { retrieve: (id) => request("price", id, null, () => passPrices.get(id) || ({ ...price, id })) },
     customers: { create: (values, options) => request("customer", values, options, () => { const value = { id: `cus_test_${++index}`, livemode, ...values }; customers.set(value.id, value); return value; }) },
     checkout: { sessions: {
-      create: (values, options) => request("checkout", values, options, () => { const id = `cs_test_${++index}`, value = { id, livemode, status: "open", expires_at: values.expires_at,
-        url: `https://checkout.stripe.com/c/pay/${id}`, payment_status: "unpaid", amount_total: passPrices.get(values.line_items[0].price)?.unit_amount, currency: "cad", ...values,
+      create: (values, options) => request("checkout", values, options, () => {
+        if (values.payment_method_types || !values.allowed_payment_method_types?.length) throw Error("Unsupported Checkout payment method parameters");
+        const id = `cs_test_${++index}`, value = { id, livemode, status: "open", expires_at: values.expires_at,
+        url: `https://checkout.stripe.com/c/pay/${id}`, payment_status: "unpaid", amount_total: passPrices.get(values.line_items[0].price)?.unit_amount, currency: "cad", ...values, payment_method_types: [...values.allowed_payment_method_types],
         ...(automaticTax ? { amount_subtotal: passPrices.get(values.line_items[0].price).unit_amount, total_details: { amount_tax: 0, amount_shipping: 0, amount_discount: 0 }, automatic_tax: { enabled: true, status: "complete" } } : {}) }; sessions.set(id, value); return value; }),
       retrieve: (id) => request("checkout.read", id, null, () => { if (!sessions.has(id)) throw Error("Missing session"); return sessions.get(id); }),
       list: (values) => request("checkout.list", values, null, () => ({ data: [...sessions.values()].filter((session) => session.payment_intent === values.payment_intent), has_more: false })),

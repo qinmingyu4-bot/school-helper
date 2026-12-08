@@ -40,7 +40,7 @@ async function checkoutSupportsAlipay(stripe, priceId) {
   let session;
   try {
     session = await stripe.checkout.sessions.create({
-      mode: "payment", payment_method_types: ["alipay"], line_items: [{ price: priceId, quantity: 1 }],
+      mode: "payment", allowed_payment_method_types: ["alipay"], line_items: [{ price: priceId, quantity: 1 }],
       automatic_tax: { enabled: true }, billing_address_collection: "required",
       adaptive_pricing: { enabled: false }, success_url: ORIGIN + "/app", cancel_url: ORIGIN + "/app",
       expires_at: Math.floor(Date.now() / 1000) + 3600

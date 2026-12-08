@@ -1,5 +1,10 @@
 # StudyBridge Version Archive
 
+## 1.33.1 — 2026-12-08 — Stripe Checkout API compatibility
+
+- Use the current Checkout Session payment method parameter for membership payments and verify the eligible methods returned by Stripe.
+
+
 ## 1.33.0 — 2026-12-08 — Pending update acceptance
 
 - MINOR from 1.32.1. Co-admins and developers can mark or clear acceptance for individual pending updates in their shared site console. A changed release entry requires fresh acceptance.

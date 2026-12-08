@@ -1,10 +1,8 @@
 {
-  "previousCommit": "0d00900a203883700a4bc1b2c138c31431029abc",
-  "previousVersion": "1.32.1",
-  "version": "1.33.0",
-  "level": "minor",
-  "reason": "Add shared, reversible acceptance marks for individual pending updates in the developer and Co-admin consoles.",
-  "features": [
-    "release-acceptance-marks"
-  ]
+  "previousCommit": "bf7f8e7c61f47530721f8cf8210c53a5a2e25b5a",
+  "previousVersion": "1.33.0",
+  "version": "1.33.1",
+  "level": "patch",
+  "reason": "Use the current Stripe Checkout payment method allowlist when creating membership payment sessions.",
+  "features": []
 }

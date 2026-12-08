@@ -10,6 +10,7 @@ const {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   clearSessionCookie,
+  returningBrowserCookie,
   createId,
   createSessionToken,
   hashPassword,
@@ -670,7 +671,7 @@ async function serveStatic(req, res) {
     return sendError(res, 400, "Invalid URL encoding.");
   }
   if (requested.includes("\0")) return sendError(res, 400, "Invalid path.");
-  // Keep old application bookmarks working while the bare domain introduces the product.
+  // Keep deep links ahead of the personalized home entry.
   const pageRedirect = (destination) => sendRedirect(res, `${destination}${url.search}`, { "cache-control": "no-store" });
   if (requested === "/" && (url.searchParams.has("authError") || url.searchParams.has("googleAuth"))) {
     return pageRedirect(url.searchParams.has("authError") ? "/login" : "/app");
@@ -682,8 +683,14 @@ async function serveStatic(req, res) {
     if (requested === "/app" && !auth) return pageRedirect("/login");
     if (requested === "/login" && auth) return url.searchParams.get("continue") === "testing_server"
       ? sendRedirect(res, "/testing_server") : pageRedirect("/app");
+    if (auth) res.setHeader("set-cookie", returningBrowserCookie());
     requested = "/index.html";
   } else if (requested === "/") {
+    if (await currentUser(req)) {
+      res.setHeader("set-cookie", returningBrowserCookie());
+      return pageRedirect("/app");
+    }
+    if (parseCookies(req.headers.cookie || "").sb_returning === "1") return pageRedirect("/login");
     requested = "/landing.html";
   } else if (requested === "/sample-course" || requested === "/sample-course/") {
     requested = "/sample-course.html";
@@ -2067,7 +2074,7 @@ async function linkGoogleIdentity(user, googleProfile) {
 async function signInWithGoogle(req, res, url) {
   let statePayload;
   const redirect = (params, session) => sendRedirect(res, authRedirect(req, { ...statePayload?.target, ...params }), {
-    "set-cookie": session ? [clearGoogleOAuthCookie(), sessionCookie(session)] : clearGoogleOAuthCookie()
+    "set-cookie": session ? [clearGoogleOAuthCookie(), sessionCookie(session), returningBrowserCookie()] : clearGoogleOAuthCookie()
   });
   if (!googleAuthEnabled()) {
     return redirect({ authError: "Google login is not configured yet." });
@@ -2579,27 +2586,34 @@ async function routeApi(req, res) {
 
     const token = createSessionToken();
     await db.createSession({ tokenHash: hashToken(token), userId: user.id, passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
-    return sendJson(res, 201, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": sessionCookie(token) });
+    return sendJson(res, 201, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": [sessionCookie(token), returningBrowserCookie()] });
   }
 
   if (url.pathname === "/api/auth/login" && method === "POST") {
     const body = await readJson(req, 16 * 1024);
-    const email = normalizeEmail(typeof body.email === "string" ? body.email : "");
-    if (req.betaEmail && email !== req.betaEmail) return sendError(res, 403, "请使用通过内测验证的邮箱。");
-    const attempt = loginAttempts.begin(email, clientAddress(req));
+    const supplied = body.identifier ?? body.email;
+    const identifier = typeof supplied === "string" ? supplied.trim() : "";
+    const byEmail = identifier.includes("@");
+    const email = byEmail ? normalizeEmail(identifier) : "";
+    if (byEmail && req.betaEmail && email !== req.betaEmail) return sendError(res, 403, "请使用通过内测验证的邮箱。");
+    const sbUser = !byEmail && identifier && identifier.length <= 64
+      ? await db.findUserBySbId(identifier, { forLogin: true }) : null;
+    // Both identifiers consume the same password-attempt budget for an account.
+    const limitKey = byEmail ? email : sbUser?.email || sbUser?.id || `sb:${identifier.slice(0, 64)}`;
+    const attempt = loginAttempts.begin(limitKey, clientAddress(req));
     if (!attempt.allowed) return sendJson(res, attempt.status, {
       error: attempt.status === 429 ? "登录尝试过于频繁，请稍后再试。" : "登录服务繁忙，请稍后重试。"
     }, { "retry-after": String(attempt.retryAfter) });
     try {
-      const user = await db.findUserByEmail(email, { consistent: true });
-      if (!user || !await verifyPassword(body.password, user.passwordHash)) {
+      const user = byEmail ? await db.findUserByEmail(email, { consistent: true }) : sbUser;
+      if (!user || (req.betaEmail && normalizeEmail(user.email) !== req.betaEmail) || !await verifyPassword(body.password, user.passwordHash)) {
         attempt.finish("failure");
-        return sendError(res, 401, "Email or password is incorrect.");
+        return sendError(res, 401, "邮箱、SB ID 或密码不正确。");
       }
       const token = createSessionToken();
       await db.createSession({ tokenHash: hashToken(token), userId: user.id, passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
       attempt.finish("success");
-      return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": sessionCookie(token) });
+      return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": [sessionCookie(token), returningBrowserCookie()] });
     } finally {
       // Database/hash-service failures release capacity without counting as a bad password.
       attempt.finish();
@@ -2832,7 +2846,7 @@ async function routeApi(req, res) {
     await db.deleteSession(auth.tokenHash);
     accountPasswordAttempts.delete(updated.id);
     const nextAuth = { user: updated, tokenHash: hashToken(token), session: {} };
-    return sendJson(res, 200, { security: accountSecurity(nextAuth) }, { "set-cookie": sessionCookie(token), "cache-control": "private, no-store" });
+    return sendJson(res, 200, { security: accountSecurity(nextAuth) }, { "set-cookie": [sessionCookie(token), returningBrowserCookie()], "cache-control": "private, no-store" });
   }
 
   if (url.pathname === "/api/me/profile" && method === "PUT") {

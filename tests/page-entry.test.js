@@ -117,7 +117,7 @@ test("homepage, authenticated entry, legacy bookmarks and OAuth use distinct pag
 
   let cookie;
   const credentials = { email: "entry@example.test", name: "Page entry", password: "Page-Entry-Test-2026!", passwordConfirm: "Page-Entry-Test-2026!" };
-  await t.test("registration and login sessions enter the app while homepage remains public", async () => {
+  await t.test("returning browsers reach the workspace or sign-in and can still open the introduction", async () => {
     const registration = await request("/api/auth/register", "", { method: "POST", body: JSON.stringify(credentials) });
     assert.equal(registration.status, 201);
     cookie = registration.headers.get("set-cookie").split(";")[0];
@@ -128,11 +128,17 @@ test("homepage, authenticated entry, legacy bookmarks and OAuth use distinct pag
     assert.match(await app.text(), /id="root"/);
     await redirect("/login", "/app", cookie);
     await redirect("/login?page=schedule", "/app?page=schedule", cookie);
-    const homepage = await request("/", cookie);
+    const marker = registration.headers.getSetCookie().find(value => value.startsWith("sb_returning=")).split(";")[0];
+    await redirect("/", "/app", cookie);
+    await redirect("/?source=bookmark", "/app?source=bookmark", cookie);
+    const homepage = await request("/landing.html", cookie);
     assert.equal(homepage.status, 200);
     assert.match(await homepage.text(), /连接学习的每一步/);
     assert.equal((await request("/api/auth/logout", cookie, { method: "POST" })).status, 200);
     await redirect("/app", "/login", cookie);
+    await redirect("/", "/login", cookie + "; " + marker);
+    await redirect("/", "/login", marker);
+    assert.equal((await request("/api/me", marker)).status, 401);
     assert.equal((await request("/login", cookie)).status, 200);
     const login = await request("/api/auth/login", "", { method: "POST", body: JSON.stringify(credentials) });
     assert.equal(login.status, 200);

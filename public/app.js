@@ -507,12 +507,12 @@
     return ui.html`
       <main class="auth-shell auth-entry">
         <header class="auth-header">
-          <a class="auth-brand" href="/" aria-label="StudyBridge 首页">
+          <a class="auth-brand" href="/landing.html" aria-label="StudyBridge 首页">
             ${brandMarkHtml()}
             <span>StudyBridge.</span>
           </a>
           ${ui.selector()}
-          <a class="auth-home-link" href="/">返回首页 <span aria-hidden="true">↗</span></a>
+          <a class="auth-home-link" href="/landing.html">返回首页 <span aria-hidden="true">↗</span></a>
         </header>
         <div class="auth-content">
         <section class="auth-card" aria-labelledby="authTitle">
@@ -526,7 +526,8 @@
             <button data-action="auth-tab" data-tab="register" aria-pressed="${register}" class="${register ? "active" : ""}">注册</button>
           </div>`}
           ${register ? ui.html`<label>姓名<input id="authName" placeholder="你的名字"></label>` : ""}
-          <label>Email<input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com"></label>
+          ${register || reset ? '<label>Email<input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com"></label>'
+            : ui.html`<label>邮箱或 SB ID<input id="authEmail" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入邮箱或 SB ID"></label>`}
           ${reset ? authCodeHtml(true) : ""}
           <label>${ui.text(reset ? "新密码" : "密码")}<input id="authPassword" type="password" autocomplete="${register || reset ? "new-password" : "current-password"}" placeholder="${ui.text(reset ? "8–128 个字符" : "至少 8 位")}"></label>
           ${register || reset ? ui.html`<label>${ui.text(reset ? "确认新密码" : "确认密码")}<input id="authPasswordConfirm" type="password" autocomplete="new-password" placeholder="再输入一次密码"></label>` : ""}
@@ -3485,7 +3486,7 @@
       if (action === "login") {
         const entryUrl = new URL(location.href);
         state.toast = "";
-        const data = await api("/api/auth/login?view=workspace", { method: "POST", body: { email: $("authEmail")?.value || "", password: $("authPassword")?.value || "" } });
+        const data = await api("/api/auth/login?view=workspace", { method: "POST", body: { identifier: $("authEmail")?.value || "", password: $("authPassword")?.value || "" } });
         if (entryUrl.searchParams.get("continue") === "testing_server") return location.replace("/testing_server");
         state.user = data.user;
         state.mode = isAdmin() && feedbackView.hasLink() ? "admin" : "student";
@@ -3561,7 +3562,8 @@
         return;
       }
       if (action === "forgot-password" || action === "back-to-login") {
-        switchAuthMode(action === "forgot-password" ? "reset" : "login", { email: $("authEmail")?.value.trim(), focus: "authEmail" });
+        const value = $("authEmail")?.value.trim() || "";
+        switchAuthMode(action === "forgot-password" ? "reset" : "login", { email: value.includes("@") ? value : "", focus: "authEmail" });
         return;
       }
       if (action === "confirm-password-reset") {

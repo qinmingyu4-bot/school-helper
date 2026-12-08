@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Returning users and SB ID sign-in
+
+- Open the workspace from the home address with a valid session. Recognized signed-out browsers open sign-in, and first-time visitors see the introduction.
+- Sign in with an email or a case-sensitive SB ID and the existing account password.
+
 ## Unreleased — Classmate chat photos
 
 - Show shared pictures directly in the conversation. Open a photo to view or download the original. Documents, including PDF and PowerPoint, retain their downloadable file cards.

@@ -8,7 +8,7 @@ StudyBridge Cloud is the server-backed version of StudyBridge. It adds login, op
 
 - Six student destinations: Community, Classmates, Schedule, Study, Tools and **邮箱助手**. Bind Gmail or Outlook under **设置 → 邮箱授权**; the assistant's compact header shows connection state and linked addresses. **邮件解读与回复** opens directly with visible input/draft panels; **学习通知** separately reviews extracted items before calendar confirmation. View switching retains inputs, replies and review edits. Private OAuth setup and first-release limits: [Mailbox assistant](docs/mailbox-assistant.md).
 
-- Public product introduction at `/`, a dedicated `/login` entry and authenticated learning space at `/app`. Homepage entry buttons open `/app`; guests are redirected to `/login`, while signed-in visitors enter directly. The homepage stays public in either state.
+- The home address opens `/app` for signed-in users and `/login` for recognized signed-out browsers. New visitors see the product introduction, which anyone can also open at `/landing.html`. Password sign-in accepts an email or the account’s case-sensitive SB ID.
 - Login and registration with salted `scrypt` password hashes
 - Invitation-only registration
 - Creator/admin account controlled by `ADMIN_EMAILS`
@@ -78,7 +78,7 @@ section gives concrete Study/course upload, mode/question and Tools → SB Docs
 steps, with a separate phone navigation note. Keep these instructions aligned
 with the current app labels.
 
-The bare domain serves `public/landing.html` with its own responsive styles and
+For new visitors the bare domain serves `public/landing.html` with its own responsive styles and
 no application scripts or account requests. Its neutral white/light-gray surfaces,
 charcoal text and thin frames are independent of saved learning-space themes.
 The homepage describes course-based understanding, checking sources, working through

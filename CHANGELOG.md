@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Renamed the general chat to “主聊天” in Chinese and “Main chat” in English.
+
 ## Unreleased — Study reply illustrations
 
 - Study replies can show up to three relevant public reference images with captions and source links. Images load separately from the answer, with an article link when a thumbnail is unavailable.

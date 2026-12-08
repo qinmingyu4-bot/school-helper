@@ -146,7 +146,7 @@
   function summary(data) {
     const { user } = data;
     const modeList = Object.entries(data.modes).sort((a, b) => b[1] - a[1]).map(([key, count]) =>
-      `${ui.text(key === "general" ? "自由问答" : globalThis.StudyBridgeStudyModes.getMode(key)?.label || key)} ${number(count)}`);
+      `${ui.text(key === "general" ? "主聊天" : globalThis.StudyBridgeStudyModes.getMode(key)?.label || key)} ${number(count)}`);
     return coverage(data) + metricRows([
       ["注册时间", date(user.createdAt)],
       ["账号类型", ui.membershipLabel(user.membershipTier)],

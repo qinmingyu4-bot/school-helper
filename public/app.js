@@ -2974,6 +2974,19 @@
     await selectConversation(courseId, conversationId);
   }
 
+  function switchStudyChat(courseId, conversationId) {
+    if (state.activeCourseId) {
+      rememberStudyHistory();
+      studyDrafts.set(studyReplyKey(), { ...studyDrafts.get(studyReplyKey()), text: $("chatInput")?.value ?? studyDrafts.get(studyReplyKey())?.text ?? "", files: [...state.uploadFiles] });
+    }
+    state.activeCourseId = courseId;
+    state.activeConversationId = conversationId;
+    state.conversationCourseId = courseId;
+    restoreStudyHistory();
+    state.uploadFiles = studyDrafts.get(studyReplyKey())?.files || [];
+    state.renamingConversation = null;
+  }
+
   async function selectConversation(courseId, conversationId) {
     conversationId ||= "default";
     // Selecting the visible chat is navigation within the same workspace, not a reload.
@@ -2987,17 +3000,9 @@
       mobileNavigation.closeStudyPanel();
       return;
     }
-    rememberStudyHistory();
-    studyDrafts.set(studyReplyKey(), { ...studyDrafts.get(studyReplyKey()), text: $("chatInput")?.value ?? studyDrafts.get(studyReplyKey())?.text ?? "", files: [...state.uploadFiles] });
-    state.activeCourseId = courseId;
-    state.activeConversationId = conversationId || "default";
-    state.conversationCourseId = courseId;
-    restoreStudyHistory();
-    state.uploadFiles = studyDrafts.get(studyReplyKey())?.files || [];
-    state.renamingConversation = null;
+    switchStudyChat(courseId, conversationId);
     if (courseId !== chatSpaces.general.id) state.expandedCourses[courseId] = true;
     try {
-      localStorage.setItem(`studybridge.chatSpace.${state.user.id}`, courseId);
       localStorage.setItem(`studybridge.conversation.${state.user.id}.${courseId}`, state.activeConversationId);
     } catch { /* Storage may be disabled. */ }
     mobileNavigation.closeStudyPanel();
@@ -3043,12 +3048,8 @@
       if (!isCurrent()) return;
       state.courses = coursesData.courses || [];
     }
-    if (!state.activeCourseId) {
-      try { state.activeCourseId = localStorage.getItem(`studybridge.chatSpace.${state.user.id}`) || ""; } catch { /* Storage may be disabled. */ }
-    }
-    const chatCourses = courseChats.visibleCourses(state.courses);
-    if (!isGeneralChat() && !chatCourses.some((c) => c.id === state.activeCourseId)) {
-      state.activeCourseId = chatCourses[0]?.id || chatSpaces.general.id;
+    if (!isGeneralChat() && !courseChats.visibleCourses(state.courses).some(course => course.id === state.activeCourseId)) {
+      switchStudyChat(chatSpaces.general.id, "default");
     }
     if (state.conversationCourseId !== state.activeCourseId) {
       state.activeConversationId = "default";
@@ -3074,7 +3075,6 @@
     }
     // Persist the resolved chat, including fallback from a deleted/stale saved ID.
     try {
-      localStorage.setItem(`studybridge.chatSpace.${state.user.id}`, state.activeCourseId);
       localStorage.setItem(`studybridge.conversation.${state.user.id}.${state.activeCourseId}`, state.activeConversationId);
     } catch { /* Storage may be disabled. */ }
     if (state.studyHistoryKey !== studyReplyKey()) restoreStudyHistory();
@@ -3151,8 +3151,13 @@
     const pageGeneration = ++pageLoadGeneration;
     const generation = ++classmatesGeneration;
     if (page === "schedule") state.dailyView = scheduleView;
+    const previousPage = state.page;
     setPage(page);
     page = state.page;
+    if (page === "study" && (previousPage !== "study" || !state.activeCourseId)) {
+      state.studyMainMenu = false;
+      if (!reuseStudyCourses && !isGeneralChat()) switchStudyChat(chatSpaces.general.id, "default");
+    }
     const userId = state.user?.id;
     // Every page shares the same request lifetime. Old successes, failures and
     // finally blocks must leave the newer page's data, drafts and busy state alone.
@@ -4892,13 +4897,15 @@
       if (state.page === "study" && sidebar) {
         sidebar.dataset.studyDirectory = "true";
         sidebar.scrollTop = state.directoryScroll || 0;
-        sidebar.querySelector(".study-directory-back")?.focus({ preventScroll: true });
+        if (!isGeneralChat()) await selectConversation(chatSpaces.general.id, "default");
+        root.querySelector(".study-directory-back")?.focus({ preventScroll: true });
         return;
       }
     }
-    const entered = mobileNavigation.enter(page, { directory: page === "study" });
+    const entered = mobileNavigation.enter(page);
     if (entered === null) return;
     if (entered) {
+      if (page === "study" && !isGeneralChat()) await selectConversation(chatSpaces.general.id, "default");
       if (page === "schedule" && state.dailyView === "today") {
         state.dailyView = "calendar";
         render();

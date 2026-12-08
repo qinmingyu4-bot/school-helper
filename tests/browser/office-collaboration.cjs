@@ -223,6 +223,10 @@ async function checkHeavyCourse(page, context, base) {
     await page.locator('[data-action="show-main-menu"]').click();
     assert.equal(await input.inputValue(), "Draft while materials load");
     await page.locator('.side-nav [data-page="study"]').click();
+    await page.locator('#workspace[data-course-id="general"]').waitFor();
+    assert.equal(await input.inputValue(), "");
+    await page.locator(`.course-chat-title[data-id="${id}"]`).first().click();
+    await expectValue(page, "#chatInput", "Draft while materials load");
     await page.locator('.desktop-course-materials').click();
     await page.locator('#courseMaterials[open]').waitFor();
     const requested = page.waitForRequest(request => new URL(request.url()).pathname.startsWith(route + "/"));
@@ -260,6 +264,8 @@ async function checkHeavyCourse(page, context, base) {
     await (await chooser).setFiles({ name: "sidebar-check.txt", mimeType: "text/plain", buffer: Buffer.from("Materials belong to this course.") });
     await materials.locator('[data-action="upload-doc"]').click();
     await materials.locator(".study-material-open").filter({ hasText: "sidebar-check.txt" }).waitFor();
+    await page.reload();
+    await page.locator('#workspace[data-course-id="general"]').waitFor();
   } finally {
     delayed.release();
     await page.unroute(materialListRoute, materialRoute);
@@ -331,7 +337,8 @@ async function checkMobileNavigation(browser, base) {
     const back = page.locator('.mobile-study-bar [data-mobile-action="menu"]');
     const openChat = async () => {
       await study.tap();
-      await page.locator('.study-course-directory .course-item').tap();
+      await page.locator('#workspace[data-course-id="general"]').waitFor();
+      assert.equal(await shell.getAttribute("data-mobile-panel"), "closed");
     };
     const menuUrl = url => url.pathname === "/app" && !url.searchParams.has("page");
     await openChat();
@@ -378,6 +385,24 @@ async function checkMobileNavigation(browser, base) {
     await page.waitForURL(menuUrl);
     assert.deepEqual(await page.evaluate(() => window.studyViewChanges),
       ["menu", "page", "menu", "page", "menu", "page", "menu"]);
+
+    const created = await context.request.post(base + "/api/courses", { data: { name: "Mobile course" } });
+    assert.equal(created.status(), 201);
+    const courseId = (await created.json()).course.id;
+    await page.reload();
+    await openChat();
+    await directory.tap();
+    await page.locator(`.course-folder-name[data-id="${courseId}"]`).tap();
+    await page.locator(`#workspace[data-course-id="${courseId}"] #chatInput`).fill("Course draft");
+    await directory.tap();
+    await back.tap();
+    await page.waitForURL(menuUrl);
+    await openChat();
+    assert.equal(await draft.inputValue(), "");
+    await draft.fill("Draft survives mobile back");
+    await directory.tap();
+    await back.tap();
+    await page.waitForURL(menuUrl);
 
     await page.locator('.sidebar [data-action="settings"]').tap();
     const logout = page.locator(".settings-logout");

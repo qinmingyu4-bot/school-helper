@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Main chat on Study entry (private beta)
+
+- Open Main chat immediately when entering Study on desktop or mobile. Choosing a course still restores its conversation.
+
 ## Unreleased — Study course directory design (private beta)
 
 - Separate Main chat from My courses, group each course with its conversation history in a rounded outline, and move secondary management actions into labeled disclosures.

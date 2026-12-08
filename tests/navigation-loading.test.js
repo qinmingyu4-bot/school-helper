@@ -276,8 +276,25 @@ test("normalized saved routes load the page that is actually shown", async () =>
   assert.equal(legacy.state.tool, "docs");
 });
 
+test("entering Study opens main chat and keeps the remembered course conversation", async () => {
+  const h = harness();
+  Object.assign(h.state, { activeCourseId: "kept", activeConversationId: "saved", uploadFiles: [], docs: [], messages: [] });
+  h.storage.set("studybridge.chatSpace.alice", "kept");
+  h.storage.set("studybridge.conversation.alice.kept", "saved");
+  const api = h.context.api;
+  h.context.api = path => path === "/api/courses" ? Promise.resolve({ courses: [{ id: "kept" }] })
+    : path.endsWith("/conversations") ? Promise.resolve({ conversations: [{ id: "saved" }] }) : api(path);
+  await h.context.loadPage("study");
+  assert.equal(h.state.activeCourseId, "general");
+  assert.ok(h.requests.some(r => r.path === "/api/courses/general/messages?conversationId=default"));
+  assert.ok(!h.requests.some(r => r.path.includes("/kept/")));
+  await h.context.selectCourse("kept");
+  assert.equal(h.state.activeConversationId, "saved");
+});
+
 test("late conversation and document loads cannot repopulate abandoned study state", async () => {
   const h = harness(["/api/courses/kept/conversations"]);
+  h.state.page = "study";
   h.state.activeCourseId = h.state.conversationCourseId = "kept";
   h.context.api = (path) => {
     if (path === "/api/courses") return Promise.resolve({ courses: [{ id: "kept" }] });
@@ -295,6 +312,7 @@ test("late conversation and document loads cannot repopulate abandoned study sta
   assert.equal(h.state.courseConversations.kept, undefined);
 
   const docs = harness(["/api/courses/kept/documents?summary=1", "/api/courses/kept/messages?conversationId=default"]);
+  docs.state.page = "study";
   docs.state.activeCourseId = docs.state.conversationCourseId = "kept";
   const api = docs.context.api;
   docs.context.api = (path) => path === "/api/courses" ? Promise.resolve({ courses: [{ id: "kept" }] }) : api(path);
@@ -607,7 +625,7 @@ test("a delayed directory read cannot hide a conversation after creation", async
   assert.deepEqual(h.state.courseConversations.kept, chats);
 });
 
-test("the course header offers older chats with the sidebar closed and restores the selected history on reload", async () => {
+test("the course header offers older chats with the sidebar closed and restores the selected history when the course reopens after reload", async () => {
   const h = harness();
   const chats = [{ id: "default", title: "Default chat" }, { id: "earlier", title: "Earlier discussion" }, { id: "new", title: "New chat" }];
   function api(path) {
@@ -637,6 +655,8 @@ test("the course header offers older chats with the sidebar closed and restores 
   fresh.context.localStorage = h.context.localStorage;
   Object.assign(fresh.state, { activeCourseId: "", messages: [], docs: [], uploadFiles: [] });
   await fresh.context.loadPage("study");
+  assert.equal(fresh.state.activeCourseId, "general");
+  await fresh.context.selectCourse("kept");
   assert.equal(fresh.state.activeCourseId, "kept");
   assert.equal(fresh.state.activeConversationId, "earlier");
   assert.deepEqual(fresh.state.messages, [{ id: "old-message" }]);

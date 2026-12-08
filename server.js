@@ -2332,7 +2332,7 @@ async function routeApi(req, res) {
     if (match && method === "DELETE") {
       const body = await readJson(req);
       if (body.ownerId !== user.id) return sendError(res, 403, "登录账号已更改，请重新打开作品。");
-      await office.removeDocument(user.id, match[1]);
+      await office.removeProject(user.id, match[1]);
       return sendJson(res, 200, { ok: true });
     }
     if (match && method === "PUT") {

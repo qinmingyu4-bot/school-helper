@@ -77,27 +77,27 @@ async function openProject(page, base, kind) {
   await page.locator('[data-office="share"]').waitFor();
 }
 
-async function checkDocumentDeletion(page, owner, base, ownerId) {
-  const keepId = "office_browser_keep";
+async function checkFileDeletion(page, owner, base, ownerId, kind) {
+  const keepId = "office_browser_keep_" + kind;
   const kept = await owner.request.put(base + "/api/office/" + keepId, {
-    data: { ownerId, kind: "docs", name: "Keep this document", version: 0, model: Model.fresh("docs") },
+    data: { ownerId, kind, name: "Keep this file", version: 0, model: Model.fresh(kind) },
   });
   assert.equal(kept.status(), 200);
   await page.goto(base + "/app?page=tools");
-  await page.locator('[data-tool="docs"]').click();
-  const remove = page.locator('[data-library-delete="editor:office_browser_docs"]');
+  await page.locator(`[data-tool="${kind}"]`).click();
+  const remove = page.locator(`[data-library-delete="editor:office_browser_${kind}"]`);
   const dialog = page.locator("dialog.study-course-dialog");
   await remove.click();
-  assert.match(await dialog.locator("h2").innerText(), /Collaboration docs/);
+  assert.ok((await dialog.locator("h2").innerText()).includes("Collaboration " + kind));
   await dialog.locator("[data-study-dialog-cancel]").click();
   await dialog.waitFor({ state: "hidden" });
-  assert.equal((await owner.request.get(base + routeFor("docs"))).status(), 200);
+  assert.equal((await owner.request.get(base + routeFor(kind))).status(), 200);
 
   await page.setViewportSize({ width: 390, height: 844 });
   try {
     await remove.click();
     const deleted = page.waitForResponse(response =>
-      new URL(response.url()).pathname === routeFor("docs") && response.request().method() === "DELETE");
+      new URL(response.url()).pathname === routeFor(kind) && response.request().method() === "DELETE");
     await dialog.locator('button[type="submit"]').click();
     assert.equal((await deleted).status(), 200);
     await remove.waitFor({ state: "detached" });
@@ -107,7 +107,7 @@ async function checkDocumentDeletion(page, owner, base, ownerId) {
   } finally {
     await page.setViewportSize({ width: 1360, height: 1000 });
   }
-  console.log("Docs: deletion can be canceled and mobile confirmation persists after reload");
+  console.log(kind + ": deletion can be canceled and mobile confirmation persists after reload");
 }
 
 async function expectValue(page, selector, value) {
@@ -461,7 +461,7 @@ async function main() {
     await checkHeavyCourse(first, owner, base);
     await checkProfileStartup(first, owner, base);
     await checkMobileNavigation(browser, base);
-    await checkDocumentDeletion(first, owner, base, ownerUser.id);
+    for (const kind of ["docs", "sheets", "slides"]) await checkFileDeletion(first, owner, base, ownerUser.id, kind);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

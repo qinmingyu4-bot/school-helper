@@ -1930,12 +1930,11 @@ PowerPoint 演示|PowerPoint presentation
 继续修改|Continue editing
 打开 PDF 查看器预览和打印|Open PDF viewer to preview and print
 预览和打印 PDF|Preview and print PDF
-删除文档|Delete document
-删除文档 {0}|Delete document {0}
+删除文件|Delete file
+删除文件 {0}|Delete file {0}
 删除“{0}”？|Delete “{0}”?
 删除后无法恢复，已有分享链接也会失效。|Deletion is permanent. Any existing share links will stop working.
-文档不存在。|Document not found.
-文档已删除，请另存副本以保留修改。|This document was deleted. Save a copy to keep your changes.
+文件已删除，请另存副本以保留修改。|This file was deleted. Save a copy to keep your changes.
 删除作品|Delete project
 下载 {0}|Download {0}
 放大预览|Enlarge preview

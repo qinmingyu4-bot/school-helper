@@ -2532,10 +2532,10 @@
       : [preferredCourse, state.activeCourseId, state.courses[0]?.id].find((id) => state.courses.some((course) => course.id === id)) || "";
     return { userId, tool, officeEntry: state.officeEntry, courseId, courses: state.courses, api, readFiles, esc, render,
       isCurrent: () => state.user?.id === userId,
-      confirmDocumentDelete: (name, submit) => studyCourseDialog({
+      confirmOfficeDelete: (name, submit) => studyCourseDialog({
         title: ui.message`删除“${name}”？`,
         description: ui.text("删除后无法恢复，已有分享链接也会失效。"),
-        submitLabel: ui.text("删除文档"),
+        submitLabel: ui.text("删除文件"),
         submit,
       }),
       confirmDelete: (_job, submit) => studyCourseDialog({ title: ui.text("删除这份作品？"),

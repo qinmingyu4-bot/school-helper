@@ -126,8 +126,8 @@
       const key = previewKey(row), cached = s.previews.get(key);
       const thumbnail = row.preview ? `${placeholder(row)}<img src="${fileURL({ id: row.id, file: row.preview })}?inline=1" alt="" loading="lazy" decoding="async">` : row.source === "editor" && cached ? cached : placeholder(row, cached === "");
       const download = row.source === "ai" && row.status === "ready" && row.file;
-      const deletable = ctx.tool === "docs" && (row.source !== "ai" || ["ready", "failed", "canceled"].includes(row.status));
-      const remove = deletable ? `<button type="button" class="office-card-delete" data-library-delete="${esc(row.source + ':' + row.id)}" aria-label="${esc(ui.message`删除文档 ${row.name}`)}">${ui.text("删除")}</button>` : "";
+      const deletable = row.source !== "ai" || ["ready", "failed", "canceled"].includes(row.status);
+      const remove = deletable ? `<button type="button" class="office-card-delete" data-library-delete="${esc(row.source + ':' + row.id)}" aria-label="${esc(ui.message`删除文件 ${row.name}`)}">${ui.text("删除")}</button>` : "";
       return `<li class="office-library-card office-library-file${download ? " office-card-downloadable" : ""}" data-library-key="${esc(row.source + ':' + row.id)}"><button class="office-card-open" data-action="${action}" data-id="${esc(row.id)}" aria-label="${esc(row.name)}" title="${esc(row.name)}"><span class="office-card-preview office-preview-${ctx.tool}" ${row.source === "editor" ? `data-preview-key="${esc(key)}"` : ""} aria-hidden="true">${thumbnail}</span><span class="office-card-details"><strong>${esc(row.name)}</strong><span class="office-card-meta"><span class="office-file-icon" aria-hidden="true">${esc(row.format.toUpperCase())}</span><time datetime="${esc(row.updatedAt || "")}" title="${ui.text("更新时间")}">${esc(date(row.updatedAt))}</time></span><span class="office-card-source">${ui.text(source)}${status ? ` · ${status}` : ""}</span></span></button>${download ? `<a class="office-card-download" href="${fileURL(row)}" aria-label="${esc(ui.message`下载 ${row.name}`)}" title="${ui.text("下载")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></a>` : ""}${remove}</li>`;
     }).join("");
     const message = !s.loaded ? "正在加载文件…" : rows.length ? "" : s.queries[ctx.tool] || (s.sources[ctx.tool] && s.sources[ctx.tool] !== "all") ? "没有匹配的文件" : s.errors.length ? "暂时无法显示全部文件，请重试。" : "还没有文件，从新建空白文件开始。";
@@ -246,28 +246,28 @@
     drawRows();
     return s.pending;
   }
-  async function removeDocument(ctx, s, key) {
-    const row = items("docs", s.projects, s.jobs, s.drafts.docs).find(item => item.source + ":" + item.id === key);
+  async function removeProject(ctx, s, key) {
+    const row = items(ctx.tool, s.projects, s.jobs, s.drafts[ctx.tool]).find(item => item.source + ":" + item.id === key);
     if (!row || !ctx.isCurrent()) return;
-    const removed = await ctx.confirmDocumentDelete(row.name, async () => {
+    const removed = await ctx.confirmOfficeDelete(row.name, async () => {
       if (!ctx.isCurrent()) throw Error(ui.text("登录账号已更改，请重新打开作品。"));
       if (row.source === "ai") {
         await ctx.api(`/api/creative/${encodeURIComponent(row.id)}`, { method: "DELETE" });
       } else {
-        await window.StudyBridgeOffice.removeDocument(ctx, row.id, { draft: row.source === "draft" });
+        await window.StudyBridgeOffice.removeProject(ctx, row.id, { draft: row.source === "draft" });
         window.StudyBridgeOffice.invalidate(ctx.userId);
       }
       s.deletedFiles.add(row.id);
       if (row.source === "ai") s.jobs = s.jobs.filter(job => job.id !== row.id);
       else {
         s.projects = s.projects.filter(project => project.id !== row.id);
-        if (s.drafts.docs?.id === row.id) s.drafts.docs = null;
+        if (s.drafts[ctx.tool]?.id === row.id) s.drafts[ctx.tool] = null;
         for (const key of s.previews.keys()) if (key.startsWith(row.id + ":")) s.previews.delete(key);
       }
       if (s === state) drawRows();
       return true;
     });
-    if (removed && s === state && host?.isConnected && context?.tool === "docs") {
+    if (removed && s === state && host?.isConnected && context?.tool === ctx.tool) {
       host.querySelector("[data-library-search]")?.focus({ preventScroll: true });
     }
   }
@@ -282,7 +282,7 @@
     host.querySelector("[data-library-refresh]").onclick = () => void load(ctx, true);
     host.onclick = event => {
       const button = event.target.closest("[data-library-delete]");
-      if (button && ctx.tool === "docs") void removeDocument(ctx, s, button.dataset.libraryDelete);
+      if (button) void removeProject(ctx, s, button.dataset.libraryDelete);
     };
     drawRows();
     void draft(ctx).then(value => { if (s === state) { s.drafts[ctx.tool] = s.deletedFiles.has(value?.id) ? null : value; drawRows(); } });

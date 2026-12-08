@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased — SB Docs document deletion
+## Unreleased — Office file deletion
 
-- Add a Delete action to the SB Docs file library for editable documents, local drafts and finished AI-generated files. Confirm the named file before deleting it and revoke access through any existing share link.
+- Add a Delete action to the SB Docs, SB Sheets and SB Slides file libraries for editable files, local drafts and finished AI-generated files. Confirm the named file before deleting it and revoke access through any existing share link.
 
 ## 1.28.0 — 2026-12-04
 

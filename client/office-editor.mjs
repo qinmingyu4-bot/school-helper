@@ -1903,8 +1903,8 @@ export function pendingDraft(ctx) {
   const workspace = sessions.get(ctx.userId + ":" + ctx.tool), p = workspace?.current;
   return p?.dirty ? { id: p.id, name: p.name, kind: ctx.tool, updatedAt: p.updatedAt } : null;
 }
-export async function removeDocument(ctx, id, { draft }) {
-  const key = `${ctx.userId}:docs`;
+export async function removeProject(ctx, id, { draft }) {
+  const key = `${ctx.userId}:${ctx.tool}`;
   const workspace = sessions.get(key);
   const current = workspace?.current?.id === id ? workspace.current : null;
   if (current) {
@@ -1935,7 +1935,7 @@ export async function removeDocument(ctx, id, { draft }) {
     await backup("deleteMatching", key, id).catch(() => {});
     await backup("deleteMatching", `${key}:${ctx.userId}:${id}`, id).catch(() => {});
     try {
-      const last = `office.last.${ctx.userId}.docs`;
+      const last = `office.last.${ctx.userId}.${ctx.tool}`;
       if (localStorage.getItem(last) === id) localStorage.removeItem(last);
     } catch { /* Storage can be disabled. */ }
   } finally {

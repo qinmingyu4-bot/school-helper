@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.32.0 — 2026-12-08 — Office file deletion and AI thinking effort
+
+- MINOR from 1.31.3 (`398f7dd`). Owners can delete files in SB Docs, Sheets and Slides. The confirmation names the file, and deletion revokes its shared link.
+- Study chat offers Auto, Quick, Standard and Deep beside Send. The current browser remembers each account’s choice, and queued problem sets retain the effort selected when sent.
+
 ## 1.31.3 — 2026-12-08 — Course chat history
 
 - PATCH from 1.31.2 (d5e2c0f). Course chat history is available next to New chat, including on mobile. Delayed directory responses preserve the newest list.

@@ -1,8 +1,11 @@
 {
-  "previousCommit": "d5e2c0f36e1ecd4cc0615278331667afa41a90f1",
-  "previousVersion": "1.31.2",
-  "version": "1.31.3",
-  "level": "patch",
-  "reason": "Restore access to previous course conversations and prevent stale directory reads from hiding newer conversations.",
-  "features": []
+  "previousCommit": "398f7dd1fce1d1413eaf5c5767e8a372713e5ed5",
+  "previousVersion": "1.31.3",
+  "version": "1.32.0",
+  "level": "minor",
+  "reason": "Release the accepted Office deletion and Study thinking effort controls.",
+  "features": [
+    "study-thinking-effort",
+    "office-file-deletion"
+  ]
 }

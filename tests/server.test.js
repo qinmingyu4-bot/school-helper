@@ -1213,6 +1213,7 @@ test("account, course, upload, and persistence health check", { timeout: 90000 }
     assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", body })).status, 401);
     assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", cookie: bob.cookie, body })).status, 404);
     assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", cookie: streamingCookie, body: { stream: true } })).status, 400);
+    assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", cookie: streamingCookie, body: { ...body, thinkingEffort: "max" } })).status, 400);
     assert.deepEqual((await request(`/api/courses/${id}/messages`, { cookie: streamingCookie })).data.messages, []);
   });
 

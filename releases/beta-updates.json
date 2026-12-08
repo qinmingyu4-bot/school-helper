@@ -12,8 +12,8 @@
       "Open Main chat on Study entry"
     ],
     "detail": [
-      "桌面和手机从主菜单进入学习区都会直接打开主聊天。点击课程仍可回到上次查看的课程对话。",
-      "Study opens Main chat on desktop and mobile. Selecting a course restores its previously viewed conversation."
+      "桌面和手机从主菜单进入学习区都会直接打开主聊天。手机可从聊天顶部打开课程目录，选课后回到上次查看的对话。",
+      "Study opens Main chat on desktop and mobile. On mobile, open the course directory from the chat header. Selecting a course restores its previously viewed conversation."
     ]
   },
   {

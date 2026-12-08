@@ -40,3 +40,50 @@ test("unchanged payment configuration skips deploy restarts while file/runtime c
   assert.equal(configurationMatches(source.replace("closed", "public"), values, values), false);
   assert.equal(configurationMatches(source + "ALIPAY_MODE=live\n", values, values), false);
 });
+
+test("pass installer opens only the selected audience after provider readiness checks", async () => {
+  const db = { findUserByEmail: async () => ({ id: "owner" }) };
+  for (const access of ["owner", "public"]) {
+    const provider = fixture();
+    const options = { ...payload, checkoutAccess: access };
+    await assert.rejects(prepare(options, provider, db));
+    provider.accounts.retrieve = async () => ({ id: ACCOUNT, country: "CA", charges_enabled: true,
+      payouts_enabled: true, capabilities: { alipay_payments: "active" } });
+    const config = await prepare(options, provider, db);
+    assert.equal(config.ALIPAY_CHECKOUT_ACCESS, access);
+    assert.equal(config.ALIPAY_PRICES_APPROVED, "true");
+    assert.equal(config.ALIPAY_TERMS_VERSION, "plus-cad-pass-v1");
+  }
+});
+
+test("opening card sales requires a webhook subscribed to closed card disputes", async () => {
+  const provider = fixture(), options = { ...payload, checkoutAccess: "public" };
+  const db = { findUserByEmail: async () => ({ id: "owner" }) };
+  provider.accounts.retrieve = async () => ({ id: ACCOUNT, country: "CA", charges_enabled: true, payouts_enabled: true,
+    capabilities: { alipay_payments: "active", card_payments: "active" } });
+  await assert.rejects(prepare(options, provider, db));
+  const previous = provider.webhookEndpoints.retrieve;
+  provider.webhookEndpoints.retrieve = async () => ({ ...await previous(), enabled_events: [...EVENTS, "charge.dispute.closed"] });
+  assert.equal((await prepare(options, provider, db)).STRIPE_PLUS_CARD_ENABLED, "true");
+});
+
+test("public rollout retains existing webhook subscriptions and isolates unavailable card permissions", async () => {
+  const provider = fixture(), db = { findUserByEmail: async () => ({ id: "owner" }) };
+  provider.accounts.retrieve = async () => ({ id: ACCOUNT, country: "CA", charges_enabled: true, payouts_enabled: true,
+    capabilities: { alipay_payments: "active", card_payments: "active" } });
+  provider.disputes = { list: async () => ({ data: [] }) };
+  const existing = [...EVENTS, "customer.created"];
+  const read = provider.webhookEndpoints.retrieve;
+  provider.webhookEndpoints.retrieve = async () => ({ ...await read(), enabled_events: existing });
+  provider.webhookEndpoints.update = async (id, { enabled_events }) => {
+    assert.equal(id, payload.webhookId);
+    assert.deepEqual(enabled_events, [...existing, "charge.dispute.closed"]);
+    return { enabled_events };
+  };
+  const verify = () => prepare({ ...payload, checkoutAccess: "public" }, provider, db, { activateChannels: true });
+  assert.equal((await verify()).STRIPE_PLUS_CARD_ENABLED, "true");
+  provider.disputes.list = async () => { throw Object.assign(Error("permission"), { type: "StripePermissionError" }); };
+  const limited = await verify();
+  assert.equal(limited.STRIPE_PLUS_CARD_ENABLED, "false");
+  assert.equal(limited.ALIPAY_CHECKOUT_ACCESS, "public");
+});

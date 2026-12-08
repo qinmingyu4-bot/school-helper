@@ -34,7 +34,7 @@ test("Alipay defaults closed; draft prices, owner isolation and explicit live/te
   assert.equal(alipayConfig().configured, false);
   assert.equal(alipayConfig({ ...env, STRIPE_ALIPAY_SECRET_KEY: "rk_live_fixture" }).configured, true);
   assert.equal(alipayConfig({ ...env, STRIPE_ALIPAY_SECRET_KEY: "rk_test_wrong" }).configured, false);
-  for (const change of [{ ALIPAY_MODE: "disabled" }, { STRIPE_ALIPAY_SECRET_KEY: "sk_test_wrong" }, { STRIPE_ALIPAY_WEBHOOK_SECRET: "" }, { ALIPAY_CHECKOUT_ACCESS: "closed" },
+  for (const change of [{ STUDYBRIDGE_PRIVATE_BETA: "true" }, { ALIPAY_MONTH_AMOUNT_CENTS: "1998" }, { ALIPAY_MODE: "disabled" }, { STRIPE_ALIPAY_SECRET_KEY: "sk_test_wrong" }, { STRIPE_ALIPAY_WEBHOOK_SECRET: "" }, { ALIPAY_CHECKOUT_ACCESS: "closed" },
     { ALIPAY_PRICES_APPROVED: "false" }, { ALIPAY_TERMS_VERSION: "" }, { STRIPE_ALIPAY_SEMESTER_PRICE_ID: env.STRIPE_ALIPAY_MONTH_PRICE_ID }, { ALIPAY_OWNER_USER_ID: "bob" }]) {
     const f = await fixture(t, "local", change);
     await assert.rejects(f.checkout(), { statusCode: 503 }); assert.equal(f.provider.calls.length, 0);
@@ -118,4 +118,25 @@ test("Alipay lost Checkout response recovers one order; expired leases cannot co
   const read = f.provider.stripe.paymentIntents.retrieve;
   f.provider.stripe.paymentIntents.retrieve = async (...args) => { const result = await read(...args); f.advance(1); return result; };
   await assert.rejects(f.service.refresh("alice"), { statusCode: 409 }); assert.equal(await f.service.entitlement("alice"), null);
+});
+
+test("new card and Alipay passes share prices, entitlements and verified dispute reconciliation", async t => {
+  const f = await fixture(t, "local", { STRIPE_PLUS_CARD_ENABLED: "true" });
+  f.provider.account.capabilities.card_payments = "active";
+  await f.checkout("semester");
+  const [session] = f.provider.sessions.values();
+  assert.deepEqual(session.payment_method_types, ["card", "alipay"]);
+  const intent = f.provider.pay(session.id, "card", f.time() / 1000);
+  await f.notify("checkout.session.completed", session);
+  assert.equal(await f.service.entitlement("alice"), new Date(f.time() + 120 * DAY).toISOString());
+  intent.latest_charge.disputed = true;
+  const dispute = { charge: intent.latest_charge.id, payment_intent: intent.id, amount: 6999, status: "lost", currency: "cad", livemode: true };
+  f.provider.stripe.disputes = { list: async () => ({ data: [dispute], has_more: false }) };
+  await f.notify("charge.dispute.closed", dispute);
+  assert.equal(await f.service.entitlement("alice"), null);
+  await f.notify("checkout.session.completed", session);
+  assert.equal(await f.service.entitlement("alice"), null);
+  f.provider.account.capabilities.alipay_payments = "inactive";
+  await f.checkout("month");
+  assert.deepEqual([...f.provider.sessions.values()].at(-1).payment_method_types, ["card"]);
 });

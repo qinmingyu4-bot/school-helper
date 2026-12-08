@@ -1,6 +1,12 @@
 # Subscription and payment preparation
 
-## Alipay-only preparation (1.2.9, 2026-11-01)
+## Plus membership checkout
+
+The plan chooser uses the existing Stripe Checkout integration for cards (including Visa) and Alipay. Checkout offers the payment methods active for the merchant and eligible for the transaction. The historical Alipay endpoint and ledger continue to serve existing orders. A one-time CAD 19.99 payment buys 30 days and CAD 69.99 buys 120 days, plus applicable tax shown in Checkout. The paid Plus tier uses the existing USD 2 weekly AI allowance and 5 GiB base storage. The Standard defaults are USD 0.50 per week and 512 MiB. Refund reconciliation adjusts purchased time while preserving invitation and administrator grants.
+
+The private installer accepts an optional `checkoutAccess` field in its existing JSON payload. The production deployment defaults to public sales at the approved prices. An explicit value of `closed` pauses new checkout. The values `owner` and `public` enable those respective audiences after the merchant, Prices, Tax settings and webhook checks pass. For cards, the installer checks Disputes Read and adds `charge.dispute.closed` to the existing endpoint if its key permits. An active Alipay channel can operate independently while a missing Stripe permission is resolved. A lost card dispute reduces purchased time by the disputed amount. The installer records terms version `plus-cad-pass-v1`. Private beta rejects live credentials for checkout and supports preview or Stripe test mode. Keep live account acceptance separate from development tests.
+
+## Historical Alipay-only preparation (1.2.9, 2026-11-01)
 
 The owner requested starting Alipay first and explicitly retained CAD 19.99 / 69.99
 as **draft** prices, with real charging closed. This new service is separate from
@@ -64,8 +70,7 @@ It verifies the intended StudyBridge merchant,
 webhook destination/version/events, draft Prices and Tax settings; finds the existing
 owner account; preserves unrelated private configuration; makes a private backup;
 restarts and verifies the app; and rolls back configuration on failed verification.
-It always writes `ALIPAY_CHECKOUT_ACCESS=closed`, `ALIPAY_PRICES_APPROVED=false` and
-an empty terms version. It cannot open sales. Pass secrets through an encrypted
+The original installer always closed sales. The current optional access setting is documented above. Pass secrets through an encrypted
 server session, never command arguments, chat, source files, public logs or GitHub
 repository files. An explicitly approved encrypted deployment secret is separate.
 The installer does not create API keys, webhooks, Prices, orders or payments.

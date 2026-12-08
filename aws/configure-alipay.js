@@ -22,13 +22,19 @@ function configurationMatches(source, runtime, values) {
   return Object.entries(values).every(([key, value]) => keys.filter((name) => name === key).length === 1 && fileValues[key] === value &&
     String(runtime[key] ?? runtime.env?.[key] ?? fileValues[key] ?? "") === value);
 }
-async function prepare(payload, stripe, db) {
+async function prepare(payload, stripe, db, { activateChannels = false } = {}) {
   if (!/^(?:sk|rk)_live_[A-Za-z0-9_]+$/.test(payload.secretKey || "") || !/^whsec_[A-Za-z0-9_]+$/.test(payload.webhookSecret || "") || !/^we_[A-Za-z0-9_]+$/.test(payload.webhookId || "") ||
       !/^acct_[A-Za-z0-9]+$/.test(payload.accountId || "") || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.ownerEmail || "") ||
       ![payload.monthPriceId, payload.semesterPriceId].every((id) => /^price_[A-Za-z0-9_]+$/.test(id || "")) || payload.monthPriceId === payload.semesterPriceId) throw fail("Invalid private Alipay configuration.");
+  const access = payload.checkoutAccess ?? "closed";
+  if (!["closed", "owner", "public"].includes(access)) throw fail("Unrecognized checkout access.");
   const account = await stripe.accounts.retrieve();
   if (account.id !== payload.accountId || account.country !== "CA") throw fail("The key belongs to a different Stripe account. Configuration was not changed.");
+  if (access !== "closed" && (!account.charges_enabled || !account.payouts_enabled || !["card_payments", "alipay_payments"].some(key => account.capabilities?.[key] === "active"))) {
+    throw fail("The merchant is not ready for live checkout.");
+  }
   const hook = await stripe.webhookEndpoints.retrieve(payload.webhookId);
+  let cards = access !== "closed" && account.capabilities?.card_payments === "active";
   if (!hook.livemode || hook.status !== "enabled" || hook.url !== `${ORIGIN}/api/billing/alipay/webhook` || hook.api_version !== API_VERSION ||
       !EVENTS.every((event) => hook.enabled_events?.includes(event) || hook.enabled_events?.includes("*"))) throw fail("The live webhook destination/version/events do not match.");
   for (const [priceId, amount] of [[payload.monthPriceId, 1999], [payload.semesterPriceId, 6999]]) {
@@ -40,7 +46,25 @@ async function prepare(payload, stripe, db) {
   if (tax.status !== "active") throw fail("Stripe Tax origin/settings are incomplete.");
   const owner = await db.findUserByEmail(payload.ownerEmail.trim().toLowerCase(), { consistent: true });
   if (!owner?.id || !/^[\w-]{1,100}$/.test(owner.id)) throw fail("The existing StudyBridge owner account was not found.");
-  return { ALIPAY_MODE: "live", ALIPAY_CHECKOUT_ACCESS: "closed", ALIPAY_PRICES_APPROVED: "false", ALIPAY_TERMS_VERSION: "", ALIPAY_OWNER_USER_ID: owner.id,
+  if (cards) {
+    const disputeEvent = "charge.dispute.closed";
+    const subscribed = endpoint => endpoint.enabled_events?.includes("*") || endpoint.enabled_events?.includes(disputeEvent);
+    if (!activateChannels && !subscribed(hook)) throw fail("The live webhook is missing the closed card dispute event.");
+    if (activateChannels) {
+      try {
+        await stripe.disputes.list({ limit: 1 });
+        if (!subscribed(hook)) {
+          const updated = await stripe.webhookEndpoints.update(payload.webhookId, { enabled_events: [...hook.enabled_events, disputeEvent] });
+          if (!subscribed(updated)) throw fail("Card dispute event subscription could not be confirmed.");
+        }
+      } catch (error) {
+        if (error.type !== "StripePermissionError" || account.capabilities?.alipay_payments !== "active") throw error;
+        cards = false;
+        console.log("Alipay available. Card checkout awaits Stripe Disputes Read or the charge.dispute.closed webhook subscription.");
+      }
+    }
+  }
+  return { ALIPAY_MODE: "live", STRIPE_PLUS_CARD_ENABLED: String(cards), ALIPAY_CHECKOUT_ACCESS: access, ALIPAY_PRICES_APPROVED: String(access !== "closed"), ALIPAY_TERMS_VERSION: access === "closed" ? "" : "plus-cad-pass-v1", ALIPAY_OWNER_USER_ID: owner.id,
     ALIPAY_MONTH_AMOUNT_CENTS: "1999", ALIPAY_SEMESTER_AMOUNT_CENTS: "6999", BILLING_PUBLIC_BASE_URL: ORIGIN, STRIPE_ALIPAY_ACCOUNT_ID: payload.accountId,
     STRIPE_ALIPAY_SECRET_KEY: payload.secretKey, STRIPE_ALIPAY_WEBHOOK_SECRET: payload.webhookSecret,
     STRIPE_ALIPAY_MONTH_PRICE_ID: payload.monthPriceId, STRIPE_ALIPAY_SEMESTER_PRICE_ID: payload.semesterPriceId };
@@ -63,13 +87,18 @@ async function main() {
     let input = ""; for await (const chunk of process.stdin) { input += chunk; if (input.length > 16384) throw fail("Private configuration payload is too large."); }
     const payload = JSON.parse(input), stripe = new Stripe(payload.secretKey, { apiVersion: API_VERSION, timeout: 15000, maxNetworkRetries: 1 });
     const { StudyBridgeDatabase } = require("../lib/database");
-    const values = await prepare(payload, stripe, new StudyBridgeDatabase());
+    // The production rollout opens the approved CAD passes to all accounts.
+    // A deployment payload may explicitly narrow or close the audience.
+    payload.checkoutAccess ??= "public";
+    const values = await prepare(payload, stripe, new StudyBridgeDatabase(), { activateChannels: true });
+    const channelStatus = "Checkout access=" + values.ALIPAY_CHECKOUT_ACCESS + ", cards=" + values.STRIPE_PLUS_CARD_ENABLED;
+
     if (fileValues.BILLING_PUBLIC_BASE_URL && fileValues.BILLING_PUBLIC_BASE_URL !== ORIGIN) throw fail("Existing billing origin differs; owner review is required.");
     const runtime = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).find((row) => row.name === "studybridge")?.pm2_env;
     if (!runtime) throw fail("The production application process was not found.");
     const previous = Object.fromEntries(Object.keys(values).map((key) => [key, runtime[key] ?? runtime.env?.[key] ?? fileValues[key] ?? ""]));
     if (configurationMatches(original.toString(), runtime, values)) {
-      console.log("Alipay configuration already matches; provider checks passed. No restart required.");
+      console.log("Provider and runtime verified. " + channelStatus);
       return;
     }
     const backupRoot = path.join(os.homedir(), ".studybridge-private-backups"); await fs.mkdir(backupRoot, { recursive: true, mode: 0o700 });
@@ -94,7 +123,7 @@ async function main() {
       await replacePrivate(envFile, original); restart(previous);
       throw fail("Alipay setup validation failed. Previous private configuration was restored.");
     }
-    console.log("Alipay account, draft Prices and webhook configuration installed. Sales CLOSED; prices NOT approved. No payment was created. Signed event delivery and real payment still require separate verification.");
+    console.log("Plus pass configuration verified. " + channelStatus);
   } finally { await lock.close(); await fs.rm(`${envFile}.alipay-lock`, { force: true }); }
 }
 if (require.main === module) main().catch((error) => { console.error(error.safe ? error.message : "Private Alipay setup failed; credential and provider output was suppressed."); process.exitCode = 1; });

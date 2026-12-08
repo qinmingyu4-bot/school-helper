@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study chat layout
+
+- Give the question its own row, with a plus button for attachments at the lower left and the thinking effort selector beside the round send or stop button at the lower right. The sample course uses the same input layout.
+
 ## Unreleased — Classmate chat photos
 
 - Show shared pictures directly in the conversation. Open a photo to view or download the original. Documents, including PDF and PowerPoint, retain their downloadable file cards.

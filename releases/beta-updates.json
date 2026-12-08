@@ -1,5 +1,13 @@
 [
   {
+    "id": "study-composer-layout",
+    "commit": "eea5cd31e37d91d4eddc0b6b2353c2da27722085",
+    "betaDate": "2026-12-08",
+    "area": ["学习对话", "Study chat"],
+    "title": ["双层聊天输入框", "Two-row chat input"],
+    "detail": ["上方输入问题，左下角添加附件，右下角选择思考强度并发送或停止回复。", "Type above the controls, add attachments at the lower left, and choose thinking effort or send and stop replies at the lower right."]
+  },
+  {
     "id": "classmate-inline-images",
     "commit": "e14055243feb0303e40939dfb6bcae88b8b936b9",
     "betaDate": "2026-12-08",
@@ -21,7 +29,7 @@
     "betaDate": "2026-12-08",
     "area": ["学习对话", "Study chat"],
     "title": ["AI 思考强度", "AI thinking effort"],
-    "detail": ["输入框上方可切换自动、快速、标准和深入。普通回复和后台整套题解答采用发送时选择的档位。", "Choose Auto, Quick, Standard, or Deep above the chat input. Regular replies and queued problem-set answers use the selected effort at send time."]
+    "detail": ["输入框右下角可切换自动、快速、标准和深入。普通回复和后台整套题解答采用发送时选择的档位。", "Choose Auto, Quick, Standard, or Deep beside Send. Regular replies and queued problem-set answers use the selected effort at send time."]
   },
   {
     "id": "sheets-zip-dependency-security",

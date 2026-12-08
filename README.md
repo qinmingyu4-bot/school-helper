@@ -539,7 +539,7 @@ the owner's session and disable caching. Existing retained attachment groups are
 matched to their original message IDs when displaying older history; filename-only
 uploads whose bytes were never saved still require re-upload.
 
-Choose **Thinking effort** above the Study chat input. Auto uses the existing
+Choose **Thinking effort** at the bottom right of the Study chat input, beside Send. Auto uses the existing
 model defaults. Quick, Standard, and Deep request low, medium, and high
 reasoning effort respectively from the configured Study models (Luna and Sol by
 default). The choice applies to new messages and is remembered per account in

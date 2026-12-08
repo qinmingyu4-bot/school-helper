@@ -1,5 +1,13 @@
 [
   {
+    "id": "classmate-inline-images",
+    "commit": "e14055243feb0303e40939dfb6bcae88b8b936b9",
+    "betaDate": "2026-12-08",
+    "area": ["同学聊天", "Classmate chat"],
+    "title": ["聊天中直接查看图片", "Inline photos in chat"],
+    "detail": ["聊天记录直接显示图片，点开可放大查看或下载原图。PPT、PDF 等文档显示为可下载的文件卡片。", "Photos appear directly in chat. Open a photo to view it at full size or download the original. Presentations, PDFs and other documents appear as downloadable file cards."]
+  },
+  {
     "id": "classroom-note-material-imports",
     "commit": "a39997c25779814f8e9cf72e8b9c43a6d14d7938",
     "betaDate": "2026-12-08",

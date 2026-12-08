@@ -1,5 +1,22 @@
 [
   {
+    "id": "main-chat-label",
+    "commit": "170aeaf6d8e836a7350e7808e5b42301f39db921",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "主聊天",
+      "Main chat"
+    ],
+    "detail": [
+      "学习区侧栏和聊天页统一显示「主聊天」。",
+      "The study sidebar and chat header now show “Main chat”."
+    ]
+  },
+  {
     "id": "returning-user-sbid",
     "commit": "28ad6b058224d31a3a98d935a14f392534bb958d",
     "betaDate": "2026-12-08",

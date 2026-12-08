@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.30.2 — 2026-12-08 — Main chat label
+
+- PATCH from 1.30.1 (`4e65aa1`). The study sidebar and chat header now show “主聊天” in Chinese and “Main chat” in English. Existing conversations retain the same identifier.
+
 ## 1.30.1 — 2026-12-08 — Synchronize the release inventory
 
 - PATCH from 1.30.0 (`28ad6b0`). Record the two production-first updates when they reach private beta so the developer console reports their actual release status.

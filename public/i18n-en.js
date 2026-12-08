@@ -1084,7 +1084,7 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 输入问题…|Ask a question…
 问题|Question
 学习模式|Study mode
-自由问答快捷问题|Quick questions
+主聊天快捷问题|Main chat quick questions
 学习快捷指令|Study shortcuts
 正在生成，点击停止|Generating; click to stop
 停止生成|Stop generating
@@ -1848,7 +1848,7 @@ Quiz / 小测|Quiz
 作业辅导|Assignment help
 模拟考试|Practice exam
 考前冲刺|Exam preparation
-自由问答|General chat
+主聊天|Main chat
 新建|New
 保存|Save
 打开作品|Open project

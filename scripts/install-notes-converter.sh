@@ -36,7 +36,7 @@ StandardError=journal
 DynamicUser=yes
 RootDirectory=/var/lib/$name/root
 MountAPIVFS=yes
-BindReadOnlyPaths=/usr /lib -/lib64 /etc/fonts -/etc/ld.so.cache -/var/cache/fontconfig
+BindReadOnlyPaths=/usr /lib -/lib64 /etc/fonts -/etc/alternatives -/etc/papersize -/etc/libreoffice -/var/lib/libreoffice -/etc/ld.so.cache -/var/cache/fontconfig
 BindReadOnlyPaths=-/bin
 TemporaryFileSystem=/tmp:rw,nosuid,nodev,size=384M,mode=1777
 PrivateNetwork=yes

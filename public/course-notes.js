@@ -91,7 +91,7 @@
   let thumbnailObserver, thumbnailSource;
   function updatePageList() {
     const rail=$('[data-page-list]'), toggle=$('[data-note=pages]');
-    if (thumbnailSource !== pdf) {
+    if (thumbnailSource !== pdf || !rail.childElementCount) {
       thumbnailObserver?.disconnect(); thumbnailSource=pdf;
       rail.hidden=pdf.numPages===1 || window.innerWidth<1000;
       rail.replaceChildren();
@@ -205,6 +205,7 @@
     const token = epoch;
     await save(); if (token !== epoch) return;
     selectedSticky=-1; course = id; doc = ''; items = []; dirty = false;
+    thumbnailObserver?.disconnect(); thumbnailSource=null;
     const previous = pdf;
     pdf = null;
     if (previous) await previous.destroy();
@@ -629,16 +630,23 @@
       if(gesture==='sticky-move'||gesture==='sticky-resize') {
         const p=point(e);erasePreview[selectedSticky]=model.transformSticky(stickyStart,p[0]-stickyOrigin[0],p[1]-stickyOrigin[1],gesture==='sticky-resize' && resizeDirection);paint();return;
       }
+      const liveLine = stroke && svg.lastElementChild?.tagName.toLowerCase()==='polyline' ? svg.lastElementChild : null;
       for(const sample of e.getCoalescedEvents?.().length?e.getCoalescedEvents():[e]) {
         const p=point(sample);
         if(gesture==='sticky-erase')eraseSticky(last,p);
         else if(gesture==='sticky-ink') {
           if(stickyStroke.points.length<12000)stickyStroke.points.push([Math.max(0,Math.min(1,(p[0]-stickyStart.x)/stickyStart.w)),Math.max(0,Math.min(1,(p[1]-stickyStart.y)/stickyStart.h))]);
         } else if(gesture==='eraser')erase(last,p);
-        else if(stroke && stroke.points.length<12000)stroke.points.push(p);
+        else if(stroke && stroke.points.length<12000) {
+          stroke.points.push(p);
+          if (liveLine) {
+            const next=svg.createSVGPoint();next.x=p[0]*1000;next.y=p[1]*1000*Number(svg.dataset.ratio);
+            liveLine.points.appendItem(next);
+          }
+        }
         last=p;
       }
-      if(gesture!=='eraser')paint();
+      if(gesture!=='eraser' && !liveLine)paint();
     });
     svg.addEventListener('pointerup',e=>{if(e.pointerId===pointer)finishGesture(false);});
     svg.addEventListener('pointercancel',e=>{if(e.pointerId===pointer)finishGesture(true);});
@@ -842,6 +850,7 @@
     ctx=context;
     if (owner!==ctx.userId) {
       if(exportJob)exportJob.canceled=true;
+      thumbnailObserver?.disconnect(); thumbnailSource=null;
       epoch++; saving=null; busy=false; stroke=null;selectedSticky=-1;
       clearTimeout(timer); if(pdf) void pdf.destroy(); host=null; pdf=null; course='';doc=''; dirty=false;owner=ctx.userId;items=[]; undo=[];redo=[];
     }

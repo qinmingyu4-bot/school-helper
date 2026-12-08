@@ -24,7 +24,7 @@ def convert(stream, output):
              "--headless", "--norestore", "--convert-to", "pdf", "--outdir", temp, str(source)],
             cwd=temp, env={"HOME": temp, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
                            "SAL_USE_VCLPLUGIN": "svp"}, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=75)
+            stdout=subprocess.DEVNULL, check=True, timeout=75)
         pdf = work / "source.pdf"
         if pdf.is_file() and 0 < pdf.stat().st_size <= LIMIT:
             output.write(pdf.read_bytes())

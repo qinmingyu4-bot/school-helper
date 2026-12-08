@@ -24,6 +24,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: bash scripts/install-notes-converter.sh beta "$(id -un)"
-      - run: node tests/browser/notes-office-files.cjs
+      - name: Verify modern and legacy Office files
+        run: |
+          node tests/browser/notes-office-files.cjs || {
+            sudo journalctl --no-pager --since "5 minutes ago" -u 'studybridge-notes-beta@*' | tail -80
+            exit 1
+          }
       - run: npm install --prefix "$RUNNER_TEMP/notes-test" --no-save --ignore-scripts playwright@1.62.1
       - run: NOTES_PLAYWRIGHT_MODULE="$RUNNER_TEMP/notes-test/node_modules/playwright" node tests/browser/course-notes-shortcuts.cjs

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Course chat history
+
+- Open earlier conversations from Chat history next to New chat in the course workspace, including on phones. A slower directory refresh can no longer replace a newer list of conversations.
+
 ## Unreleased — Study reply illustrations
 
 - Study replies can show up to three relevant public reference images with captions and source links. Images load separately from the answer, with an article link when a thumbnail is unavailable.

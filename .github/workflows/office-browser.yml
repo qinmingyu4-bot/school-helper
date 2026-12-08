@@ -8,6 +8,10 @@ on:
       - 'client/office-*.mjs'
       - 'lib/office-*.js'
       - 'public/app.js'
+      - 'public/markdown.js'
+      - 'public/reply-illustrations.js'
+      - 'public/reply-typography.css'
+      - 'tests/browser/study-reply-illustrations.cjs'
       - 'public/office-*.js'
       - 'public/office-*.css'
       - 'public/vendor/office-editor.min.js'
@@ -19,6 +23,10 @@ on:
       - 'client/office-*.mjs'
       - 'lib/office-*.js'
       - 'public/app.js'
+      - 'public/markdown.js'
+      - 'public/reply-illustrations.js'
+      - 'public/reply-typography.css'
+      - 'tests/browser/study-reply-illustrations.cjs'
       - 'public/office-*.js'
       - 'public/office-*.css'
       - 'public/vendor/office-editor.min.js'
@@ -42,3 +50,5 @@ jobs:
       - run: npm install --prefix "$RUNNER_TEMP/office-test" --no-save --ignore-scripts playwright@1.62.1
       - run: node "$RUNNER_TEMP/office-test/node_modules/playwright/cli.js" install --with-deps chromium
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/office-collaboration.cjs
+      - name: Verify Study reply illustrations on a phone viewport
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/study-reply-illustrations.cjs

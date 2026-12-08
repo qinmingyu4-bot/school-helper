@@ -1,5 +1,11 @@
 # StudyBridge Version Archive
 
+## 1.34.0 — 2026-12-08 — Study replies, chat photos and classroom notes
+
+- MINOR from 1.33.1 (`847d6bd`). Study replies adapt their detail to the question and selected effort, render Chinese bold labels, and can include up to three optional reference images with source links.
+- Classmate conversations show shared photos inline. Open a photo to view or download it.
+- Import Word, PowerPoint, PDF or image handouts for annotation and keep writing while imports are prepared. Blank notebooks open for writing immediately. Classroom notes also support images, editable mind maps and numbered page navigation.
+
 ## 1.33.1 — 2026-12-08 — Stripe Checkout API compatibility
 
 - Use the current Checkout Session payment method parameter for membership payments and verify the eligible methods returned by Stripe.

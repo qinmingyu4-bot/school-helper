@@ -57,13 +57,23 @@ test('empty and populated course pickers always offer localized Add course witho
   for (const populated of [false, true]) for (const english of [false, true]) {
     const nodes = {};
     for (const key of ['course', 'document']) {
-      nodes[`[data-${key}]`] = { options: [{ value: '', textContent: 'Choose' }, ...(populated ? [{ value: 'c', textContent: 'CSC108' }] : [])], selectedOptions: [] };
-      nodes[`[data-picker-toggle="${key}"]`] = { querySelector: () => ({}), setAttribute() {} };
+      const options = [{ value: '', textContent: 'Choose' }];
+      if (populated) options.push({ value:'c', textContent:'CSC108', hasAttribute:()=>false });
+      if (populated && key==='document') options.push({ value:'n', textContent:'Lecture notes', hasAttribute:attr=>attr==='data-blank' });
+      nodes[`[data-${key}]`] = { options, value:populated?'c':'', selectedOptions:populated?[options[1]]:[] };
+      nodes[`[data-picker-toggle="${key}"]`] = { previousElementSibling:{}, querySelector: () => ({}), setAttribute() {} };
       nodes[`#note-${key}-menu`] = { hidden: true };
     }
     const c = vm.createContext({ host: {}, busy: false, $: key => nodes[key], t: (zh, en) => english ? en : zh, esc: x => x });
-    vm.runInContext(notes.slice(notes.indexOf('  function syncPickers()'), notes.indexOf('  function openPicker(')), c);
-    c.syncPickers();
+    vm.runInContext(notes.slice(notes.indexOf('  function syncPickers('), notes.indexOf('  function openPicker(')), c);
+    c.syncPickers('course'); c.syncPickers('document');
+    const materialMenu=nodes['#note-document-menu'].innerHTML;
+    if (populated) {
+      const headings=[...materialMenu.matchAll(/role="group" aria-label="([^"]+)"/g)].map(match=>match[1]);
+      assert.deepEqual(headings,english?['Notes','Course materials']:['笔记','课件']);
+      assert.ok(materialMenu.indexOf('Lecture notes')<materialMenu.indexOf('CSC108'));
+      assert.equal(nodes['[data-picker-toggle="document"]'].previousElementSibling.textContent,english?'Course materials':'课件');
+    }
     assert.equal(nodes['[data-picker-toggle="course"]'].disabled, false);
     assert.match(nodes['#note-course-menu'].innerHTML, /data-note="add-course"/);
     assert.ok(nodes['#note-course-menu'].innerHTML.includes(english ? 'Add course' : '添加课程'));

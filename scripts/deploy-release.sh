@@ -60,6 +60,7 @@ trap recover EXIT
 mkdir "$staging/candidate"
 git archive "$target" | tar -x -C "$staging/candidate"
 (cd "$staging/candidate" && npm ci --omit=dev)
+bash "$staging/candidate/scripts/install-notes-converter.sh" main "$(id -un)"
 test -d "$staging/candidate/node_modules"
 test "$(git rev-parse HEAD)" = "$previous"
 test -z "$(git status --porcelain --untracked-files=no)"

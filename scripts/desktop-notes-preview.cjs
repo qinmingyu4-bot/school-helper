@@ -26,7 +26,7 @@ function buildDesktopPreview(root, comparison) {
     constant('const brandMarkHtml =', '</span>`;'), ...functions, 'shellHtml(toolsPage())'
   ].join('\n'), {
     ui, state, esc:value=>String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s])),
-    initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true,
+    initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true, canAccessAdminConsole:()=>true,
     nextDue:()=>null, canManageInvites:()=>true, classmateNotifications:{hasUnread:()=>false},
     officeTools:{supports:()=>false}, creativeTools:{videoEnabled:()=>false},
     usageView,
@@ -50,6 +50,8 @@ function buildDesktopPreview(root, comparison) {
   // Fix the demonstration document dimensions at open, just like its saved PDF.
   editor = editor.replace('window.previewBlankPaper=', "const tabletPaper=matchMedia('(pointer: coarse) and (min-width: 701px) and (min-height: 600px)').matches;window.previewBlankPaper=")
     .replace('width:700*scale,height:1200*scale', 'width:(tabletPaper?841.89:700)*scale,height:(tabletPaper?595.28:1200)*scale');
+  editor = editor.replace(/<script>\(function\(root,factory\)\{[\s\S]*?<\/script>/,
+    () => '<script>' + read('course-notes-model.js') + '</script>');
   const fixtureEditor = read('course-notes.js')
     .replace("  'use strict';", "  'use strict';\n  const localStorage = {getItem:()=>null, setItem(){}, removeItem(){}};")
     .replace("await import('/vendor/pdfjs/pdf.min.mjs')", "window.previewBlankPaper")

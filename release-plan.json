@@ -1,8 +1,13 @@
 {
-  "previousCommit": "bf7f8e7c61f47530721f8cf8210c53a5a2e25b5a",
-  "previousVersion": "1.33.0",
-  "version": "1.33.1",
-  "level": "patch",
-  "reason": "Use the current Stripe Checkout payment method allowlist when creating membership payment sessions.",
-  "features": []
+  "previousCommit": "847d6bd93909458daaf71a1b817560dd71c7a8cc",
+  "previousVersion": "1.33.1",
+  "version": "1.34.0",
+  "level": "minor",
+  "reason": "Promote four accepted beta features for Study replies, classmate photos and classroom notes.",
+  "features": [
+    "study-reply-illustrations",
+    "study-answer-depth-and-bold-labels",
+    "classmate-inline-images",
+    "classroom-note-material-imports"
+  ]
 }

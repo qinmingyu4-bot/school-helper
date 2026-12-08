@@ -30,8 +30,14 @@ test("invalid data, forged sizes, excess counts and decoded size limits are enfo
 test("only private direct attachment URLs render previews and downloadable cards; filenames are escaped", () => {
   const url = "/api/classmates/mate_chat/attachments/dm_msg?index=0";
   const html = view.render([{ url, name: '<img onerror="bad()">.png', size: 12, kind: "image", width: 1, height: 1 }]);
-  assert.ok(html.includes("data-action=\"view-chat-image\"")); assert.ok(html.includes("&amp;download=1"));
+  assert.ok(html.includes("data-action=\"view-chat-image\"")); assert.ok(!html.includes("download=1"));
+  assert.ok(html.includes("dm-photos")); assert.ok(!html.includes('class="dm-file"'));
   assert.ok(html.includes("&lt;img")); assert.ok(!html.includes('<img onerror="bad()">'));
+  const mixed = view.render([{ url, name: "photo.png", kind: "image" }, { url: url.replace("index=0", "index=1"), name: "lecture.pptx", kind: "file", size: 12345 }]);
+  assert.ok(!mixed.includes("dm-photos")); assert.match(mixed, /index=1&amp;download=1/);
+  assert.equal(mixed.match(/class="dm-file"/g).length, 1); assert.match(mixed, /lecture.pptx/);
+  const pending = view.renderPending([{ name: "photo.png" }], () => "blob:https://studybridge.ink/test");
+  assert.match(pending, /dm-photos/); assert.doesNotMatch(pending, /data-action|download=1/);
   for (const unsafe of ["javascript:alert(1)", "//evil.test/a", "https://evil.test/a", "data:image/png;base64,AA==", url + '" onclick="bad()', url + "&download=1"]) {
     assert.equal(view.isUrl(unsafe), false); assert.ok(!view.render([{ url: unsafe, kind: "image" }]).includes("<img"));
   }

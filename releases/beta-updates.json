@@ -1,5 +1,73 @@
 [
   {
+    "id": "study-reply-illustrations",
+    "commit": "cd060efda5be3864632f4e9827d139957c5f0b40",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "回复按需配图",
+      "Illustrations in study replies"
+    ],
+    "detail": [
+      "回复可按需展示最多三张参考图，点图可查看来源。图片单独加载，无法显示时保留正文与条目链接。",
+      "Replies can include up to three reference images with source links. Images load separately, and the text and article link remain available if an image cannot load."
+    ]
+  },
+  {
+    "id": "study-answer-depth-and-bold-labels",
+    "commit": "61af474825a8f363adaf3ff90ee2ddccc6f35330",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "按需展开回答与中文加粗修复",
+      "Adaptive answer detail and Chinese bold labels"
+    ],
+    "detail": [
+      "深入档会展开有分析空间的问题，简单确认保持简短。聊天中的中文加粗提示可在生成时和历史记录中正常显示。",
+      "Deep expands substantive questions while keeping simple confirmations brief. Bold Chinese labels render in streaming replies and chat history."
+    ]
+  },
+  {
+    "id": "classmate-inline-images",
+    "commit": "e14055243feb0303e40939dfb6bcae88b8b936b9",
+    "betaDate": "2026-12-08",
+    "area": [
+      "同学聊天",
+      "Classmate chat"
+    ],
+    "title": [
+      "聊天中直接查看图片",
+      "Inline photos in chat"
+    ],
+    "detail": [
+      "聊天记录直接显示图片，点开可放大查看或下载原图。PPT、PDF 等文档显示为可下载的文件卡片。",
+      "Photos appear directly in chat. Open a photo to view it at full size or download the original. Presentations, PDFs and other documents appear as downloadable file cards."
+    ]
+  },
+  {
+    "id": "classroom-note-material-imports",
+    "commit": "a39997c25779814f8e9cf72e8b9c43a6d14d7938",
+    "betaDate": "2026-12-08",
+    "area": [
+      "工具 · 课堂笔记",
+      "Tools · Classroom notes"
+    ],
+    "title": [
+      "课件批注与空白笔记",
+      "Course handouts and blank notebooks"
+    ],
+    "detail": [
+      "导入 Word、PPT、PDF 或图片后，可在固定页面上批注并下载原文件。课件在后台准备时可以继续写当前笔记。新建空白笔记可立即落笔，后台同步，支持插图、思维导图和按页浏览。切换课程时可继续选择，返回看过的课程会先显示已有列表。",
+      "Import Word, PowerPoint, PDF or images, annotate fixed pages and download the original. Keep writing while a handout is prepared. New blank notebooks are writable while cloud creation is pending and support images, mind maps and numbered pages. Course switching stays available while lists refresh, with previously viewed lists shown immediately."
+    ]
+  },
+  {
     "id": "release-acceptance-marks",
     "betaDate": "2026-12-08",
     "area": [

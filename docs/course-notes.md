@@ -1,10 +1,10 @@
 # Course notes
 
 Open **Tools → Class notes**, or use **Class notes** in a Study course header.
-Select a course and choose **New blank note** to open a dated, single-page A4
+Select a course and choose **New blank note** to open a dated A4
 sheet. Write on it with the pen or text tools. The sheet appears in the notes
 picker and the course materials list and supports the same autosave and export
-controls as annotated PDFs. Use **Upload PDF** or select an existing PDF to write
+controls as annotated PDFs. Use **Import file** or select an existing PDF to write
 on course materials. Uploads automatically match a course code
 in the filename, then the opening 4,000 extracted text characters when the filename
 has no code. Matching handles spaces, hyphens and underscores and reuses the course
@@ -16,8 +16,21 @@ only: no course is created automatically. **View in Study** opens the destinatio
 course; its materials list shows the same stored PDF without a second upload.
 
 Uploads use the existing private course
-material system and its 50 MB file limit. PowerPoint, Word and image files must
-be exported to PDF before annotation; this release does not convert those files.
+material system and its 50 MB file limit. Import accepts PDF, PPT/PPTX, DOC/DOCX, and JPG/PNG. Each import opens a separate
+course material. Office files become static PDF pages through a local isolated
+LibreOffice worker. Animations become static and unavailable fonts may substitute.
+The stored PDF and its annotations share the existing course storage and access rules.
+
+**Insert image** places a JPG/PNG on the current page as a movable, resizable annotation.
+**Mind map** builds an editable tree from an outline (two spaces per level). Use Browse
+to move or resize either object. Switch back to Pen to write over it. Open **Pages**
+to navigate by thumbnail or **Add blank page** to extend a blank notebook.
+Both annotation types are included in the PDF and page-image exports.
+
+Linux deployments provision the converter with `scripts/install-notes-converter.sh`.
+It requires an apt-based systemd host. Container deployments can mount an authorized
+host converter socket at `/run/studybridge-notes-main.sock`. Each conversion uses a
+temporary filesystem, a separate user, no network, and a bounded runtime.
 
 Course and material values open compact selection menus. Use Arrow keys, Home/End,
 Enter and Escape to navigate them; native selects remain hidden synchronization

@@ -187,6 +187,7 @@ async function run() {
         async api(url, opts) {
           if (opts?.method === 'PUT') { window.saved.push(opts.body.items); return {version:window.saved.length}; }
           if (opts?.method === 'POST') return {document:{id:'blank',title:'Blank'}};
+          if (url.includes('/notes/')) return {version:window.saved.length,items:window.saved.at(-1) || []};
           return {documents:[]};
         }});
     });
@@ -234,6 +235,28 @@ async function run() {
     await press('Home');
     await press('Escape');
     assert.ok(await picker.evaluate(el => el === document.activeElement));
+    await page.locator('[data-note=map-new]').click();
+    await page.locator('[data-map-dialog] textarea').fill('Lecture\n  Argument\n    Evidence');
+    await page.locator('[data-map-dialog] [value=save]').click();
+    await page.locator('[data-media=mindmap]').waitFor();
+    const sample = await page.evaluate(() => {
+      const c=document.createElement('canvas');c.width=48;c.height=32;
+      const g=c.getContext('2d');g.fillStyle='#bb2030';g.fillRect(0,0,48,32);
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.locator('[data-insert-image]').setInputFiles({name:'lecture.png',mimeType:'image/png',buffer:Buffer.from(sample,'base64')});
+    await page.locator('[data-media=image]').waitFor();
+    await page.locator('[data-note=save]').click();
+    page.once('dialog',d=>d.accept());
+    await page.locator('.note-navigation summary').click();
+    await page.locator('[data-note=reload]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-media=mindmap]')?.textContent.includes('Evidence') &&
+      document.querySelector('[data-media=image] image')?.getAttribute('href').startsWith('data:image/jpeg;base64,'));
+    const downloaded=page.waitForEvent('download');
+    await page.locator('[data-note=image]').click();
+    const imageFile=await downloaded;
+    assert.equal(imageFile.suggestedFilename(),'notes-page-1.png');
+    assert.ok(!(await imageFile.failure()));
     console.log(process.platform + ' Chrome passed clipboard, duplication, text editing, deletion, undo, redo, save and Escape.');
   } finally { await browser.close(); }
 }

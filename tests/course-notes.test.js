@@ -47,3 +47,24 @@ test('sticky notes validate nested ink and reject malformed, recursive or oversi
  assert.deepEqual(validate({version:0,items:[note]}),[note]);
  for(const bad of [{...note,w:1},{...note,h:-1},{...note,background:'url(x)'},{...note,ink:[note]},{...note,text:'x'.repeat(4001)},{...note,ink:Array(501).fill(item)}])assert.throws(()=>validate({version:0,items:[bad]}));
 });
+
+test('images and outline maps survive validation and render safe, page-relative SVG',()=>{
+ const model=require('../public/course-notes-model');
+ const box={x:.1,y:.1,w:.6,h:.4}, map={...box,type:'mindmap',outline:'A & B\n  <details>\n    One',color:'#184389'};
+ const photo={...box,type:'image',src:'data:image/jpeg;base64,/9j/AA=='};
+ assert.deepEqual(validate({version:0,items:[photo,map]}),[photo,map]);
+ const svg=model.markup([photo,map],.75);
+ assert.match(svg,/image\/jpeg/);assert.match(svg,/&lt;details&gt;/);assert.match(svg,/A &amp; B/);
+ for(const bad of [{...map,outline:'a\n    b'},{...map,outline:'a\nb'},{...photo,src:'https://example.org/file'},{...map,color:'url(test)'}]) assert.throws(()=>validate({version:0,items:[bad]}));
+});
+
+test('append blank page checks expected length and preserves orientation',async()=>{
+ const state={documents:{d:{id:'d',courseId:'c',userId:'u',blankNote:true}}};
+ const notes=create({local:{write:fn=>fn(state)}});
+ assert.equal(await notes.appendPage('u','c','d',1),2);
+ await assert.rejects(notes.appendPage('u','c','d',1),e=>e.statusCode===409);
+ await assert.rejects(notes.appendPage('x','c','d',2),e=>e.statusCode===404);
+ const {PDFDocument}=require('pdf-lib');
+ const pdf=await PDFDocument.load(await require('../lib/course-notes').blankPdf('landscape',2));
+ assert.equal(pdf.getPageCount(),2);assert.ok(pdf.getPages()[1].getWidth()>pdf.getPages()[1].getHeight());
+});

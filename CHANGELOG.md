@@ -10,6 +10,8 @@
 
 ## Unreleased — Private beta
 
+- Classroom notes can import PowerPoint, Word, PDF and image pages, insert and annotate pictures and editable mind maps, browse numbered previews, and append pages to blank notebooks.
+
 - Add Delete to the SB Docs, SB Sheets and SB Slides file libraries. The confirmation names the file, and deleting a shared file also revokes its link.
 
 - Each conversation in either beta sample course now lists its three course readings in Chat files, including existing workspaces. Readers can select a reading or refer to its file number.

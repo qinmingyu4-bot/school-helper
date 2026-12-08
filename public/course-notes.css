@@ -201,3 +201,17 @@ body:has(.note-focus){overflow:hidden}
   #courseNotesSlot :is(.note-toolbar,.note-navigation) { padding-block: 0; }
   #courseNotesSlot .note-navigation { border-bottom: 1px solid var(--line); }
 }
+
+.note-toolbar .note-media-upload{position:relative;overflow:hidden;margin-left:0;padding:6px 2px;cursor:pointer;font:inherit;font-size:12px;color:var(--muted)}
+.note-media-upload input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.note-media-upload:focus-within{outline:2px solid var(--green);outline-offset:2px}
+.note-ink [data-media]{touch-action:none}
+.course-notes [data-map-dialog] textarea{white-space:pre;tab-size:2}
+.note-pages-work{display:flex;flex:1 1 0;align-items:stretch;min-height:0;min-width:0}
+.note-pages-work>.note-scroll{flex:1;min-width:0}
+.note-pages-work nav{flex:0 0 92px;position:relative;overflow-y:auto;max-height:80dvh;min-height:0;padding:6px;border-right:1px solid var(--line)}
+.note-pages-work nav[hidden]{display:none}
+.note-pages-work nav button{display:block;width:100%;padding:5px;margin:0 0 4px;border:1px solid transparent;line-height:1.3}
+.note-pages-work nav button[aria-current]{border-color:var(--green);color:var(--ink)}
+.note-pages-work nav canvas{display:block;width:100%;height:42px;object-fit:contain;margin-bottom:3px}
+@media(max-width:700px){.note-pages-work nav{flex-basis:56px;padding:3px}.note-pages-work nav canvas{height:28px}}

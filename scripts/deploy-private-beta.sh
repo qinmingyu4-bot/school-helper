@@ -57,6 +57,7 @@ trap cleanup EXIT
 
 tar -xzf "$archive" -C "$staging"
 (cd "$staging" && npm ci --omit=dev)
+bash "$staging/scripts/install-notes-converter.sh" beta studybridge-beta
 printf '%s\n' "$target" > "$staging/.release-commit"
 sudo -n mkdir -p "$root/releases"
 release="$(sudo -n mktemp -d "$root/releases/${target:0:12}.XXXXXXXX")"

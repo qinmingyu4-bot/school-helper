@@ -3737,6 +3737,16 @@ if (directMessageMatch && method === "POST") {
     return sendJson(res, 201, { course });
   }
 
+  if (url.pathname === "/api/note-import" && method === "POST") {
+    if (!await requireUser(req,res)) return;
+    const input = normalizeUploadBody(await readJson(req,uploadLimits.courseRequestBytes));
+    const name = cleanAttachmentName(input.fileName);
+    const socket = privateBeta ? "/run/studybridge-notes-beta.sock" : "/run/studybridge-notes-main.sock";
+    const pdf = await require("./lib/note-import").convertOffice(name,decodeBase64Data(input.fileData),socket);
+    res.setHeader("Cache-Control","private, no-store");
+    return sendJson(res,200,{fileName:name.replace(/\.[^.]+$/, ".pdf"),fileType:"application/pdf",fileSize:pdf.length,fileData:"data:application/pdf;base64,"+pdf.toString("base64")});
+  }
+
   let courseMatch = url.pathname.match(/^\/api\/courses\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/);
   let routedMaterial = null;
   if (url.pathname === "/api/course-materials" && method === "POST") {
@@ -3787,7 +3797,7 @@ if (directMessageMatch && method === "POST") {
       if (!courseNotes.isNoteSource(document)) return sendError(res, 404, "Note source not found.");
       if (child === "note-source" && method === "GET") {
         let bytes;
-        if (document.blankNote) bytes = await courseNotes.blankPdf(document.blankOrientation);
+        if (document.blankNote) bytes = await courseNotes.blankPdf(document.blankOrientation,document.sourcePageCount || 1);
         else {
           const source = await db.readMaterial(user.id, courseId, `DOCFILE#${childId}#PDF`);
           if (!source?.dataUrl) return sendError(res, 404, "PDF not found.");
@@ -3797,6 +3807,10 @@ if (directMessageMatch && method === "POST") {
         return res.end(bytes);
       }
       const notes = courseNotes.create(db);
+      if (child === "notes" && method === "POST") {
+        const body = await readJson(req,4096);
+        return sendJson(res,201,{page:await notes.appendPage(user.id,courseId,childId,body.expectedPages)});
+      }
       if (child === "notes" && method === "GET" && url.searchParams.get("all") === "true") return sendJson(res, 200, await notes.readAll(user.id, courseId, childId));
       const page = Number(url.searchParams.get("page"));
       if (!Number.isInteger(page) || page < 1 || page > (document.sourcePageCount || 10000)) return sendError(res, 400, "Invalid page.");

@@ -42,12 +42,67 @@
     if (direction.includes('s')) next.h = Math.min(1-item.y, Math.max(.05, item.h + dy));
     return next;
   }
+  const isMedia = item => item?.type === 'image' || item?.type === 'mindmap';
+  function mapNodes(outline) {
+    const lines = typeof outline === 'string' ? outline.split('\n') : [];
+    if (!lines.length || lines.length > 24) throw fail(400, 'A mind map needs 1–24 topics.');
+    let previous = -1;
+    return lines.map((line, index) => {
+      const spaces = line.length - line.trimStart().length;
+      const depth = spaces / 2, label = line.trim();
+      if (!label || label.length > 64 || !Number.isInteger(depth) || depth > 3 ||
+          depth > previous + 1 || (index > 0 && depth === 0)) throw fail(400, 'Invalid topic indentation or length.');
+      previous = depth;
+      return {depth, label};
+    });
+  }
+  function mapMarkup(item, ratio) {
+    const nodes = mapNodes(item.outline), parents = [];
+    const levels = 1 + Math.max(...nodes.map(n => n.depth));
+    let leaves = 0;
+    nodes.forEach((node, i) => {
+      node.children = [];
+      if (node.depth) parents[node.depth - 1].children.push(node);
+      parents[node.depth] = node;
+      if (!(nodes[i + 1]?.depth > node.depth)) node.row = leaves++;
+    });
+    for (const node of [...nodes].reverse()) {
+      if (node.children.length) node.row = (node.children[0].row + node.children.at(-1).row) / 2;
+    }
+    const w = item.w * 1000, h = item.h * 1000 * ratio;
+    const column = w / levels, height = Math.min(42, h / leaves * .86), width = column * .82;
+    for (const node of nodes) {
+      node.x = (node.depth + .5) * column;
+      node.y = (node.row + .5) * h / leaves;
+    }
+    const edges = nodes.flatMap(n => n.children.map(c => {
+      const x = n.x + width / 2, end = c.x - width / 2, mid = (x + end) / 2;
+      return `<path d="M${x} ${n.y} C${mid} ${n.y},${mid} ${c.y},${end} ${c.y}" fill="none" stroke="${item.color}" stroke-width="1.8"/>`;
+    })).join('');
+    return edges + nodes.map(n => {
+      let font = Math.min(17,height * .55), lines = wrap(n.label,width * .9,font);
+      while (lines.length * font * 1.12 > height * .88 && font > 1) {font *= .9; lines = wrap(n.label,width * .9,font);}
+      const text = lines.map((line,j) => `<tspan x="${n.x}" y="${n.y+(j-(lines.length-1)/2)*font*1.12+font*.33}">${escape(line)}</tspan>`).join('');
+      return `<rect x="${n.x-width/2}" y="${n.y-height/2}" width="${width}" height="${height}" rx="${height*.18}" fill="${n.depth?'#ffffff':item.color}" stroke="${item.color}"/><text text-anchor="middle" font-family="sans-serif" font-size="${font}" fill="${n.depth?'#24344a':contrast(item.color)}">${text}</text>`;
+    }).join('');
+  }
   // Use the same annotation and page limits for pasted content and cloud saves.
   const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
   function validate(body) {
     if (!body || !Number.isSafeInteger(body.version) || body.version < 0 || !Array.isArray(body.items) || body.items.length > 2000) throw fail(400, 'Invalid notes.');
     const unit = n => Number.isFinite(n) && n >= 0 && n <= 1;
     const items = body.items.map(item => {
+      if (isMedia(item)) {
+        if (!unit(item.x) || !unit(item.y) || !unit(item.w) || !unit(item.h) || item.w < .08 || item.h < .05 || item.x+item.w > 1.000001 || item.y+item.h > 1.000001) throw fail(400,'Invalid object bounds.');
+        const box = {type:item.type,x:item.x,y:item.y,w:item.w,h:item.h};
+        if (item.type === 'image') {
+          if (typeof item.src !== 'string' || item.src.length > 120000 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(item.src)) throw fail(400,'Invalid image.');
+          return {...box,src:item.src};
+        }
+        mapNodes(item.outline);
+        if (!/^#[0-9a-f]{6}$/i.test(item.color)) throw fail(400,'Invalid mind map color.');
+        return {...box,color:item.color,outline:item.outline};
+      }
       if (item?.type === 'sticky') {
         if (!unit(item.x) || !unit(item.y) || !Number.isFinite(item.w) || !Number.isFinite(item.h) || item.w < .08 || item.h < .05 || item.x+item.w > 1.000001 || item.y+item.h > 1.000001 || !/^#[0-9a-f]{6}$/i.test(item.background) || typeof item.text !== 'string' || item.text.length > 4000 || !Array.isArray(item.ink) || item.ink.length > 500 || item.ink.some(stroke=>!['pen','highlight'].includes(stroke?.type))) throw fail(400,'Invalid sticky note.');
         return {type:'sticky',x:item.x,y:item.y,w:item.w,h:item.h,background:item.background,text:item.text,ink:validate({version:0,items:item.ink})};
@@ -65,6 +120,11 @@
   }
   function markup(items,ratio) {
     return items.map((item,i)=>{
+      if (isMedia(item)) {
+        const w=item.w*1000,h=item.h*1000*ratio;
+        const body=item.type==='image' ? `<image width="${w}" height="${h}" href="${escape(item.src)}"/>` : mapMarkup(item,ratio);
+        return `<g data-index="${i}" data-media="${item.type}" transform="translate(${item.x*1000} ${item.y*1000*ratio})"><rect width="${w}" height="${h}" fill="transparent"/>${body}</g>`;
+      }
       if(item.type==='sticky') {
         const w=item.w*1000,h=item.h*1000*ratio;
         let font=18,lines=wrap(item.text,w-24,font);
@@ -105,8 +165,8 @@
   // Work in screen pixels, so erasing stays usable at every page aspect/zoom.
   function hit(item,from,to,size,textBox) {
     const px=p=>[p[0]*size.width,p[1]*size.height],a=px(from),b=px(to),radius=8;
-    if(item.type==='sticky')textBox={x:item.x*size.width,y:item.y*size.height,width:item.w*size.width,height:item.h*size.height};
-    if(item.type==='text'||item.type==='sticky') {
+    if(item.type==='sticky'||isMedia(item))textBox={x:item.x*size.width,y:item.y*size.height,width:item.w*size.width,height:item.h*size.height};
+    if(item.type==='text'||item.type==='sticky'||isMedia(item)) {
       if(!textBox)return false;
       const {x,y,width,height}=textBox;
       const inside=p=>p[0]>=x-radius&&p[0]<=x+width+radius&&p[1]>=y-radius&&p[1]<=y+height+radius;
@@ -123,5 +183,5 @@
     const p=inverse(0,viewport.height),x=inverse(viewport.width,viewport.height),y=inverse(0,0);
     return {x:p[0],y:p[1],width:Math.hypot(x[0]-p[0],x[1]-p[1]),height:Math.hypot(y[0]-p[0],y[1]-p[1]),angle:Math.atan2(x[1]-p[1],x[0]-p[0])*180/Math.PI};
   }
-  return {validate,markup,cursor,hit,placement,sticky,transformSticky,contrast};
+  return {isMedia,mapNodes,validate,markup,cursor,hit,placement,sticky,transformSticky,contrast};
 });

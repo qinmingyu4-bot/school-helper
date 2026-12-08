@@ -1,0 +1,29 @@
+name: Check classroom note imports
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - '.github/workflows/class-notes-import.yml'
+      - 'public/course-notes*'
+      - 'lib/note-import.js'
+      - 'scripts/install-notes-converter.sh'
+      - 'scripts/notes-office-worker.py'
+      - 'tests/browser/notes-office-files.cjs'
+      - 'tests/browser/course-notes-shortcuts.cjs'
+permissions:
+  contents: read
+jobs:
+  classroom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: bash scripts/install-notes-converter.sh beta "$(id -un)"
+      - run: node tests/browser/notes-office-files.cjs
+      - run: npm install --prefix "$RUNNER_TEMP/notes-test" --no-save --ignore-scripts playwright@1.62.1
+      - run: NOTES_PLAYWRIGHT_MODULE="$RUNNER_TEMP/notes-test/node_modules/playwright" node tests/browser/course-notes-shortcuts.cjs

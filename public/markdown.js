@@ -6,6 +6,59 @@
 
   const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
   math.install(markdown);
+  // A colon next to Chinese body text can stop CommonMark from closing **.
+  // Recognize plain Chinese labels inline so escapes, code and math retain their own syntax.
+  const boldLabel = /\*\*(\p{Script=Han}[\p{L}\p{N} ·、（）()\-]*[:：])([ \t\u3000]*)\*\*(?!\*)/uy;
+  markdown.inline.ruler.before("emphasis", "chinese_bold_label", (state, silent) => {
+    const start = state.pos;
+    if (!state.src.startsWith("**", start) || state.src[start - 1] === "*") return false;
+    boldLabel.lastIndex = start;
+    const match = boldLabel.exec(state.src);
+    if (!match || boldLabel.lastIndex > state.posMax) return false;
+    if (!silent) {
+      state.push("strong_open", "strong", 1);
+      state.push("text", "", 0).content = match[1];
+      state.push("strong_close", "strong", -1);
+      state.pending += match[2];
+    }
+    state.pos = start + match[0].length;
+    return true;
+  });
+  // CommonMark may read the second ** as another opener when punctuation
+  // touches Chinese body text. Let the native parser pair the delimiters so
+  // inline code, math, links and escaped stars inside a label stay intact.
+  const chineseLead = /^\*\*(?!\*)[^\n*]*\p{Script=Han}/u;
+  markdown.inline.ruler2.before("balance_pairs", "chinese_leading_strong", state => {
+    if (!chineseLead.test(state.src)) return;
+    const delimiters = state.delimiters;
+    const first = delimiters[0];
+    if (first?.token !== 0 || first.marker !== 42 || first.length !== 2) return;
+    for (let i = 2; i + 1 < delimiters.length; i++) {
+      const left = delimiters[i], right = delimiters[i + 1];
+      if (left.marker !== 42 || left.length !== 2 || right.marker !== 42 || right.token !== left.token + 1) continue;
+      const before = state.tokens[left.token - 1]?.content || "";
+      // Stop at the first independent bold span, e.g. "说明里有 **另一项**".
+      const paddedClose = i + 2 === delimiters.length && /[^\s][ \t　]+$/u.test(before);
+      if (!left.close && !paddedClose && !/[\p{P}][ \t　]*$/u.test(before)) return;
+      first.open = delimiters[1].open = true;
+      left.close = right.close = true;
+      left.open = right.open = false;
+      return;
+    }
+  });
+
+  markdown.core.ruler.after("inline", "unfinished_list_labels", state => {
+    let listDepth = 0;
+    for (const block of state.tokens) {
+      if (block.type === "list_item_open") listDepth++;
+      if (block.type === "list_item_close") listDepth--;
+      if (!listDepth || block.type !== "inline" || !chineseLead.test(block.content)) continue;
+      // The source can end before a closing marker arrives. Only suppress a
+      // leftover opening pair in prose; escaped stars and code use other tokens.
+      const first = block.children[0];
+      if (first?.type === "text" && first.content.startsWith("**")) first.content = first.content.slice(2);
+    }
+  });
   markdown.validateLink = (href) => /^(https?:\/\/|mailto:)/i.test(href) || sourceLinks?.accepts(href) === true;
   markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
     const token = tokens[index];

@@ -14,6 +14,44 @@ test("AI replies render headings, paragraphs, lists, quotes and code as semantic
   assert.ok(html.includes("&lt;tag&gt;"));
 });
 
+test("Chinese bold labels render beside adjacent text in saved and streaming answers", () => {
+  for (const colon of ["：", ":"]) {
+    for (const gap of ["", " ", "　"]) {
+      const source = `**整体提示${colon}${gap}**感情里可以保持期待。`;
+      const expected = `<p><strong>整体提示${colon}</strong>${gap}感情里可以保持期待。</p>\n`;
+      assert.equal(markdown.render(source), expected);
+      assert.equal(markdown.renderBlocks(source).join(""), expected);
+    }
+  }
+  assert.equal(markdown.render("**整体提示："), "<p>**整体提示：</p>\n");
+  assert.equal(markdown.render("`**整体提示：**`"), "<p><code>**整体提示：**</code></p>\n");
+  assert.equal(markdown.render("\\*\\*整体提示：\\*\\*"), "<p>**整体提示：**</p>\n");
+});
+
+test("Chinese list labels handle punctuation, inline formatting and missing closing markers", () => {
+  const source = "- **日常办公/浏览：**尺寸适中。\n- **经常玩 FPS（低灵敏度）**建议观察握姿。\n- **打游戏，尤其是 FPS： **58 g 更轻。\n- **长时间握持：留意舒适度。";
+  const html = markdown.render(source);
+  assert.doesNotMatch(html, /\*\*/);
+  assert.match(html, /<strong>日常办公\/浏览：<\/strong>尺寸/);
+  assert.match(html, /<strong>经常玩 FPS（低灵敏度）<\/strong>建议/);
+  assert.match(html, /<li>长时间握持：留意舒适度。<\/li>/);
+  assert.equal(markdown.renderBlocks(source).join(""), html);
+  assert.doesNotMatch(markdown.render("- ** 日常办公 **尺寸适中。"), /\*\*/);
+  const example = "- **日常办公/浏览：**尺寸适中。";
+  for (let i = 5; i <= example.length; i++) {
+    const prefix = example.slice(0, i);
+    const partial = markdown.renderBlocks(prefix).join("");
+    assert.equal(partial, markdown.render(prefix));
+    assert.doesNotMatch(partial, /\*\*/);
+  }
+  const rich = markdown.render("- **日常用 `x ** y`，参考[说明](https://example.org)：**正文还有**重点**。");
+  assert.match(rich, /<strong>日常用 <code>x \*\* y<\/code>/);
+  assert.match(rich, /<\/a>：<\/strong>正文还有<strong>重点<\/strong>/);
+  assert.match(markdown.render("- \\*\\*日常用法"), /\*\*日常用法/);
+  assert.match(markdown.render("- `**日常用法`"), /<code>\*\*日常用法<\/code>/);
+  assert.match(markdown.render("- **日常办公/浏览："), /<li>日常办公\/浏览：<\/li>/);
+});
+
 test("Markdown source links and raw URLs render once without corrupting anchor attributes", () => {
   const url = "https://www.bankofchina.com/ca/en/pbservice/PerRMBSrv/202504/t20250429_25338780.html";
   const html = markdown.render(`[bankofchina.com](${url})\n\n${url}`);

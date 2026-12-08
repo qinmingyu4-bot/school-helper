@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.31.2 — 2026-12-08 — Chinese chat list formatting
+
+- PATCH from 1.31.1 (d65e9ed). Fix exposed bold markers in Chinese chat lists, including punctuated labels and unfinished streaming text.
+
 ## 1.31.1 — 2026-12-08 — Stripe payment setup
 
 - A card verification failure allows an independently verified Alipay channel to open. Deployment now identifies the failed check without disclosing customer or credential data.

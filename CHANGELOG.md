@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study reply illustrations
+
+- Study replies can show up to three relevant public reference images with captions and source links. Images load separately from the answer, with an article link when a thumbnail is unavailable.
+
 ## Unreleased — Study chat answer detail
 
 - Render Chinese bold labels such as “整体提示：” cleanly in streaming replies and chat history.

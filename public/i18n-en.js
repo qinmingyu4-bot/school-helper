@@ -1028,6 +1028,12 @@ Google 可直接进入，首次使用将自动创建普通账号。|Continue wit
 Plus 用户|Plus member
 Pro 用户|Pro member
 StudyBridge 会员|StudyBridge Membership
+Plus 会员卡|Plus membership pass
+一次性付款|One-time payment
+正在打开收银台…|Opening checkout…
+请先确认价格、有效期和手动续费说明。|Confirm the price, duration and manual renewal terms first.
+银行卡拒付已结案|Card chargeback finalized
+付款状态暂时无法确认，请稍后重试。|Payment status could not be verified. Please try again later.
 Stripe 收银台将显示可用付款方式、适用税费及最终总额。|Stripe Checkout shows the available payment methods, applicable tax and final total.
 确认所选价格及有效期，一次性付款，到期手动续费。|I confirm the price and duration. This is a one-time payment with manual renewal.
 前往 Stripe 付款|Continue to Stripe Checkout

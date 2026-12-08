@@ -2,9 +2,9 @@
 
 ## Plus membership checkout
 
-The plan chooser uses the existing Stripe Checkout integration. A one-time CAD 19.99 payment buys 30 days and CAD 69.99 buys 120 days, plus applicable tax shown in Checkout. The paid Plus tier uses the existing USD 2 weekly AI allowance and 5 GiB base storage. The Standard defaults are USD 0.50 per week and 512 MiB. Refund reconciliation adjusts purchased time while preserving invitation and administrator grants.
+The plan chooser uses the existing Stripe Checkout integration for cards (including Visa) and Alipay. Checkout offers the payment methods active for the merchant and eligible for the transaction. The historical Alipay endpoint and ledger continue to serve existing orders. A one-time CAD 19.99 payment buys 30 days and CAD 69.99 buys 120 days, plus applicable tax shown in Checkout. The paid Plus tier uses the existing USD 2 weekly AI allowance and 5 GiB base storage. The Standard defaults are USD 0.50 per week and 512 MiB. Refund reconciliation adjusts purchased time while preserving invitation and administrator grants.
 
-The private installer accepts an optional `checkoutAccess` field in its existing JSON payload. An omitted value keeps sales closed. The values `owner` and `public` enable those respective audiences after the merchant, Prices, Tax settings and webhook checks pass. The installer records terms version `plus-cad-pass-v1`. Private beta rejects live credentials for checkout and supports preview or Stripe test mode. Keep live account acceptance separate from development tests.
+The private installer accepts an optional `checkoutAccess` field in its existing JSON payload. An omitted value keeps sales closed. The values `owner` and `public` enable those respective audiences after the merchant, Prices, Tax settings and webhook checks pass. When enabling cards, subscribe the existing endpoint to `charge.dispute.closed` and allow the restricted key to read disputes. A lost card dispute reduces purchased time by the disputed amount. The installer records terms version `plus-cad-pass-v1`. Private beta rejects live credentials for checkout and supports preview or Stripe test mode. Keep live account acceptance separate from development tests.
 
 ## Historical Alipay-only preparation (1.2.9, 2026-11-01)
 

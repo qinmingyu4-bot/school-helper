@@ -32,8 +32,8 @@
       if (alipay && (!["checkout", "refresh", "cancel"].includes(action) || action === "checkout" && (!data.canCheckout || !["month", "semester"].includes(plan)))) return;
       if (action === "pass-checkout" && (!data.passes?.configured || !["month", "semester"].includes(plan))) return;
       if (action === "pass-checkout" && !consent) { error = ui.text("请先确认会员卡测试价格和手动续费说明。"); notify(); return; }
-      if (action === "checkout" && !consent) { error = ui.text(alipay ? "请先确认支付宝价格、天数和手动续费说明。" : "请先确认测试订阅的价格和按月续订说明。"); notify(); return; }
-      const token = ++generation; busy = true; error = ""; status = ui.text(alipay ? "正在处理支付宝付款…" : "正在处理测试订阅…"); notify();
+      if (action === "checkout" && !consent) { error = ui.text(alipay ? "请先确认价格、有效期和手动续费说明。" : "请先确认测试订阅的价格和按月续订说明。"); notify(); return; }
+      const token = ++generation; busy = true; error = ""; status = ui.text(alipay ? "正在打开收银台…" : "正在处理测试订阅…"); notify();
       try {
         const result = await request(`${endpoint}/${action}`, { method: "POST", headers: { "x-csrf-token": data.csrfToken },
           body: { userId, ...(["checkout", "pass-checkout"].includes(action) ? { consent: true, requestId: makeId(), ...(action === "pass-checkout" || alipay ? { plan } : {}), ...(alipay ? { termsVersion: data.termsVersion } : {}) } : {}) } });
@@ -61,11 +61,11 @@
     if (!data?.visible) return "";
     const pending = data.passes?.pending;
     const states = { none: "尚未购买会员卡", active: "会员卡有效", expired: "会员卡已到期" };
-    const orderStates = { creating: "正在建立订单", open: "订单待付款", processing: "付款确认中", failed: "付款失败，可重新购买", expired: "订单已关闭或过期", paid: "已付款", refunded: "已退款", partially_refunded: "已部分退款" };
-    return `<div class="settings-block billing-alipay"><h4>${ui.text("支付宝会员卡")}</h4><p class="billing-test-label">${ui.text(data.realCharges ? "正式收款配置" : "支付宝测试配置")}</p><p class="settings-caption">${esc(ui.text(data.message))}</p><p class="settings-caption">${ui.text("一次性购买，到期手动续费，不会自动扣款。续费从剩余有效期结束后接续。")}</p><p>${ui.text(states[data.passes?.status] || states.none)}</p>
+    const orderStates = { dispute_lost: "银行卡拒付已结案", creating: "正在建立订单", open: "订单待付款", processing: "付款确认中", failed: "付款失败，可重新购买", expired: "订单已关闭或过期", paid: "已付款", refunded: "已退款", partially_refunded: "已部分退款" };
+    return `<div class="settings-block billing-alipay"><h4>${ui.text("Plus 会员卡")}</h4><p class="billing-test-label">${ui.text(data.realCharges ? "一次性付款" : "测试付款 · 不会真实扣款")}</p><p class="settings-caption">${esc(ui.text(data.message))}</p><p class="settings-caption">${ui.text("一次性购买，到期手动续费，不会自动扣款。续费从剩余有效期结束后接续。")}</p><p>${ui.text(states[data.passes?.status] || states.none)}</p>
       ${data.passes?.expiresAt ? `<p class="settings-caption">${ui.text("会员卡到期时间")}：${esc(new Date(data.passes.expiresAt).toLocaleString(ui.locale()))}</p>` : ""}
       ${data.passes?.latest ? `<p class="settings-caption">${ui.text("最近订单")}：${ui.text(orderStates[data.passes.latest.status] || "付款确认中")}</p>` : ""}
-      <div class="billing-pass-plans">${(data.passes?.plans || []).map((p) => `<div class="billing-pass-plan"><strong>${ui.text(p.id === "month" ? "月卡 · 30 天" : "学期卡 · 120 天")}</strong><p class="billing-pass-price">${esc(new Intl.NumberFormat(ui.locale(), { style: "currency", currency: "CAD" }).format(p.amount / 100))} CAD</p><p class="settings-caption">${ui.text(data.pricesApproved ? "适用税费将在付款页显示。" : "草案价格 · 尚未开放购买")}</p><button type="button" class="settings-primary" data-alipay-action="checkout" data-pass-plan="${esc(p.id)}" ${!data.canCheckout || busy || pending && (pending.plan !== p.id || pending.status === "processing") ? "disabled" : ""}>${ui.text(data.realCharges ? "前往支付宝付款" : "前往支付宝测试付款")}</button></div>`).join("")}</div>
+      <div class="billing-pass-plans">${(data.passes?.plans || []).map((p) => `<div class="billing-pass-plan"><strong>${ui.text(p.id === "month" ? "月卡 · 30 天" : "学期卡 · 120 天")}</strong><p class="billing-pass-price">${esc(new Intl.NumberFormat(ui.locale(), { style: "currency", currency: "CAD" }).format(p.amount / 100))} CAD</p><p class="settings-caption">${ui.text(data.pricesApproved ? "适用税费将在付款页显示。" : "草案价格 · 尚未开放购买")}</p><button type="button" class="settings-primary" data-alipay-action="checkout" data-pass-plan="${esc(p.id)}" ${!data.canCheckout || busy || pending && (pending.plan !== p.id || pending.status === "processing") ? "disabled" : ""}>${ui.text(data.realCharges ? "前往 Stripe 付款" : "前往 Stripe 测试付款")}</button></div>`).join("")}</div>
       <label class="billing-consent"><input type="checkbox" data-alipay-consent ${consent ? "checked" : ""} ${!data.canCheckout || busy ? "disabled" : ""}><span>${ui.text(data.realCharges ? "我确认所选价格、天数及付款页显示的税费；本次会真实付款，到期手动续费。" : "我确认所选测试价格与天数；本次不会真实扣款，到期手动续费。")}</span></label>
       <div class="billing-actions"><button type="button" data-alipay-action="refresh" ${busy ? "disabled" : ""}>${ui.text("刷新付款状态")}</button>${pending ? `<button type="button" data-alipay-action="cancel" ${!pending.canCancel || busy ? "disabled" : ""}>${ui.text("关闭待付款会员卡订单")}</button>` : ""}</div><p role="status" aria-live="polite" class="settings-caption${error ? " is-error" : ""}">${esc(error || status)}</p></div>`;
   }

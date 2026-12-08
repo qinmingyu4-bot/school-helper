@@ -55,3 +55,14 @@ test("pass installer opens only the selected audience after provider readiness c
     assert.equal(config.ALIPAY_TERMS_VERSION, "plus-cad-pass-v1");
   }
 });
+
+test("opening card sales requires a webhook subscribed to closed card disputes", async () => {
+  const provider = fixture(), options = { ...payload, checkoutAccess: "public" };
+  const db = { findUserByEmail: async () => ({ id: "owner" }) };
+  provider.accounts.retrieve = async () => ({ id: ACCOUNT, country: "CA", charges_enabled: true, payouts_enabled: true,
+    capabilities: { alipay_payments: "active", card_payments: "active" } });
+  await assert.rejects(prepare(options, provider, db));
+  const previous = provider.webhookEndpoints.retrieve;
+  provider.webhookEndpoints.retrieve = async () => ({ ...await previous(), enabled_events: [...EVENTS, "charge.dispute.closed"] });
+  assert.equal((await prepare(options, provider, db)).STRIPE_PLUS_CARD_ENABLED, "true");
+});

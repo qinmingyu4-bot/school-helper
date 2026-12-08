@@ -30,12 +30,13 @@ async function prepare(payload, stripe, db) {
   if (!["closed", "owner", "public"].includes(access)) throw fail("Unrecognized checkout access.");
   const account = await stripe.accounts.retrieve();
   if (account.id !== payload.accountId || account.country !== "CA") throw fail("The key belongs to a different Stripe account. Configuration was not changed.");
-  if (access !== "closed" && (!account.charges_enabled || !account.payouts_enabled || account.capabilities?.alipay_payments !== "active")) {
+  if (access !== "closed" && (!account.charges_enabled || !account.payouts_enabled || !["card_payments", "alipay_payments"].some(key => account.capabilities?.[key] === "active"))) {
     throw fail("The merchant is not ready for live checkout.");
   }
   const hook = await stripe.webhookEndpoints.retrieve(payload.webhookId);
+  const requiredEvents = access !== "closed" && account.capabilities?.card_payments === "active" ? [...EVENTS, "charge.dispute.closed"] : EVENTS;
   if (!hook.livemode || hook.status !== "enabled" || hook.url !== `${ORIGIN}/api/billing/alipay/webhook` || hook.api_version !== API_VERSION ||
-      !EVENTS.every((event) => hook.enabled_events?.includes(event) || hook.enabled_events?.includes("*"))) throw fail("The live webhook destination/version/events do not match.");
+      !requiredEvents.every((event) => hook.enabled_events?.includes(event) || hook.enabled_events?.includes("*"))) throw fail("The live webhook destination/version/events do not match.");
   for (const [priceId, amount] of [[payload.monthPriceId, 1999], [payload.semesterPriceId, 6999]]) {
     const price = await stripe.prices.retrieve(priceId, { expand: ["product"] });
     if (!price.livemode || !price.active || price.type !== "one_time" || price.currency !== "cad" || price.unit_amount !== amount || price.tax_behavior !== "exclusive" ||
@@ -45,7 +46,7 @@ async function prepare(payload, stripe, db) {
   if (tax.status !== "active") throw fail("Stripe Tax origin/settings are incomplete.");
   const owner = await db.findUserByEmail(payload.ownerEmail.trim().toLowerCase(), { consistent: true });
   if (!owner?.id || !/^[\w-]{1,100}$/.test(owner.id)) throw fail("The existing StudyBridge owner account was not found.");
-  return { ALIPAY_MODE: "live", ALIPAY_CHECKOUT_ACCESS: access, ALIPAY_PRICES_APPROVED: String(access !== "closed"), ALIPAY_TERMS_VERSION: access === "closed" ? "" : "plus-cad-pass-v1", ALIPAY_OWNER_USER_ID: owner.id,
+  return { ALIPAY_MODE: "live", STRIPE_PLUS_CARD_ENABLED: String(access !== "closed" && account.capabilities?.card_payments === "active"), ALIPAY_CHECKOUT_ACCESS: access, ALIPAY_PRICES_APPROVED: String(access !== "closed"), ALIPAY_TERMS_VERSION: access === "closed" ? "" : "plus-cad-pass-v1", ALIPAY_OWNER_USER_ID: owner.id,
     ALIPAY_MONTH_AMOUNT_CENTS: "1999", ALIPAY_SEMESTER_AMOUNT_CENTS: "6999", BILLING_PUBLIC_BASE_URL: ORIGIN, STRIPE_ALIPAY_ACCOUNT_ID: payload.accountId,
     STRIPE_ALIPAY_SECRET_KEY: payload.secretKey, STRIPE_ALIPAY_WEBHOOK_SECRET: payload.webhookSecret,
     STRIPE_ALIPAY_MONTH_PRICE_ID: payload.monthPriceId, STRIPE_ALIPAY_SEMESTER_PRICE_ID: payload.semesterPriceId };

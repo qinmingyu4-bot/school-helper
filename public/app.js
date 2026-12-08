@@ -3608,7 +3608,7 @@
     const authSubmission = action === "register" || action === "login" || action === "logout";
     if (authSubmission) button.disabled = true;
     try {
-      const preview = button.closest("#studyToolPreview");
+      const preview = button.closest?.("#studyToolPreview");
       if (preview) {
         if (!preview.open || !isStudyToolPreviewCurrent(preview)) return;
         preview.close();

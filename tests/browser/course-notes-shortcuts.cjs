@@ -180,24 +180,24 @@ async function run() {
     await page.locator('[data-note=new-blank]').click();
     const paper=page.locator('svg.note-ink');
     await paper.evaluate(el=>el.closest('.note-scroll').scrollIntoView({block:'center'}));
-    const path=async points=>{
+    const drawPath=async points=>{
       const bounds=await paper.boundingBox();
       await page.mouse.move(bounds.x+points[0][0],bounds.y+points[0][1]);
       await page.mouse.down();
       for(const [x,y] of points.slice(1))await page.mouse.move(bounds.x+x,bounds.y+y,{steps:3});
       await page.mouse.up();
     };
-    await path([[30,40],[45,48]]);
-    await path([[45,60],[63,65]]);
-    await path([[210,70],[230,72]]);
+    await drawPath([[30,40],[45,48]]);
+    await drawPath([[45,60],[63,65]]);
+    await drawPath([[210,70],[230,72]]);
     await page.locator('[data-mode=lasso]').click();
-    await path([[15,30],[83,30],[85,80],[15,80],[15,30]]);
+    await drawPath([[15,30],[83,30],[85,80],[15,80],[15,30]]);
     await page.locator('[data-ink-selection]').waitFor();
     const lines=paper.locator(':scope > polyline');
     const ink=()=>lines.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('points')));
     const before=await ink();
     assert.equal(before.length,3);
-    await path([[45,50],[105,65]]);
+    await drawPath([[45,50],[105,65]]);
     const moved=await ink();
     assert.notEqual(moved[0],before[0]);
     assert.notEqual(moved[1],before[1]);

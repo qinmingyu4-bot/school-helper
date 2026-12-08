@@ -33,6 +33,12 @@ test("Alipay HTTP enforces closed/owner gates, CSRF and verified payment; paid m
       ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
     return { status: response.status, cache: response.headers.get("cache-control"), data: await response.json() };
   };
+  async function assertBenefits(tier, weeklyUsd, storageBytes) {
+    const usage = (await request("/api/me/ai-usage")).data.usage;
+    assert.equal(usage.tier, tier);
+    assert.equal(usage.limitUsd, weeklyUsd);
+    assert.equal((await request("/api/me/storage")).data.storage.limitBytes, storageBytes);
+  }
   let config;
   const act = (action, values = {}, user = "alice", headers = {}) => request(`/api/billing/alipay/${action}`, "POST", { userId: user, ...values }, user, { "x-csrf-token": config.data.alipay.csrfToken, ...headers });
   const buy = { plan: "month", consent: true, termsVersion: "fixture-v1", requestId: "alipay-http-request" };
@@ -58,10 +64,12 @@ test("Alipay HTTP enforces closed/owner gates, CSRF and verified payment; paid m
   let state = JSON.parse(await fs.readFile(file, "utf8")).alipayLive.alice;
   const session = { id: state.passOrders[0].sessionId, object: "checkout.session", customer: state.customerId, payment_status: "paid" };
   assert.equal((await notify(session, "evt_http_paid")).status, 200);
+  await assertBenefits("plus", 2, 5 * 1024 ** 3);
   let me = (await request("/api/me")).data.user; assert.equal(me.membershipTier, "plus"); assert.ok(me.paidMembershipExpiresAt); assert.equal(me.role, "student");
   state = JSON.parse(await fs.readFile(file, "utf8")).alipayLive.alice;
   const refund = { id: "re_http", object: "refund", payment_intent: state.passOrders[0].intentId, currency: "cad", amount: 1999, status: "succeeded" };
   assert.equal((await notify(refund, "evt_http_refund", "refund.updated")).status, 200);
+  await assertBenefits("standard", 0.5, 512 * 1024 ** 2);
   assert.equal((await request("/api/me")).data.user.membershipTier, "standard");
   assert.equal((await act("checkout", { ...buy, requestId: "alipay-http-second" })).status, 200);
   state = JSON.parse(await fs.readFile(file, "utf8")).alipayLive.alice;

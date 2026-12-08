@@ -1,8 +1,11 @@
 {
-  "previousCommit": "4e65aa16ff1fe348bc676e36c8dac12bd909efe7",
-  "previousVersion": "1.30.1",
-  "version": "1.30.2",
-  "level": "patch",
-  "reason": "Update the existing general chat label across the study workspace in both supported languages.",
-  "features": []
+  "previousCommit": "de239979094d8140b7b9f9dfff23b8445795a732",
+  "previousVersion": "1.30.2",
+  "version": "1.31.0",
+  "level": "minor",
+  "reason": "Launch verified one-time Plus membership checkout and a compact billing overview.",
+  "features": [
+    "Stripe checkout for 30- and 120-day Plus passes",
+    "On-demand billing and order details"
+  ]
 }

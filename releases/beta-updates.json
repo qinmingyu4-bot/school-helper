@@ -1,5 +1,22 @@
 [
   {
+    "id": "stripe-plus-pass-checkout",
+    "commit": "34cdcf88efcf0b737d3c0b1d87c697de1168803c",
+    "betaDate": "2026-12-08",
+    "area": [
+      "会员与账单",
+      "Membership and billing"
+    ],
+    "title": [
+      "Plus 会员卡付款",
+      "Plus pass checkout"
+    ],
+    "detail": [
+      "从套餐页选择月卡或学期卡，查看订单及付款状态。",
+      "Choose a monthly or semester Plus pass and view payment status and orders."
+    ]
+  },
+  {
     "id": "main-chat-label",
     "commit": "170aeaf6d8e836a7350e7808e5b42301f39db921",
     "betaDate": "2026-12-08",

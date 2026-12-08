@@ -34,3 +34,41 @@ test("Alipay late redirects are ignored after settings close or account switch",
     resolve({ url: "https://checkout.stripe.com/c/pay/fixture" }); await work; assert.equal(redirects.length, 0);
   }
 });
+
+test("plan chooser submits the selected pass and only redirects after explicit consent", async () => {
+  const vm = require("node:vm");
+  const fs = require("node:fs");
+  const ui = require("../public/i18n");
+  const listeners = {}, calls = [], redirects = [];
+  const dialog = {
+    open: false, innerHTML: "", setAttribute() {}, remove() {},
+    addEventListener(name, handler) { listeners[name] = handler; },
+    showModal() { this.open = true; },
+    querySelector() { return { focus() {} }; }
+  };
+  const host = { document: { createElement: () => dialog, querySelector: () => null, body: { append() {} } },
+    location: { assign: url => redirects.push(url) }, StudyBridgeI18n: ui, StudyBridgeBilling: require("../public/billing") };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../public/plus-plans"), "utf8"), host);
+  const request = async (path, options) => {
+    calls.push({ path, options });
+    return options ? { url: "https://checkout.stripe.com/c/pay/fixture" } : { alipay: { ...state,
+      passes: { plans: [{ id: "semester", days: 120, amount: 6999, currency: "cad" }] } } };
+  };
+  const click = action => listeners.click({ target: { closest: () => ({ dataset: { planAction: action } }) } });
+  host.StudyBridgePlusPlans.open({ getUser: () => ({ id: "alice" }), request });
+  await new Promise(setImmediate);
+  click("semester");
+  assert.match(dialog.innerHTML, /69.99/);
+  assert.match(dialog.innerHTML, /data-plan-action="checkout"[^>]*disabled/);
+  click("checkout");
+  assert.equal(calls.length, 1);
+  listeners.change({ target: { matches: () => true, checked: true } });
+  click("checkout"); click("checkout");
+  await new Promise(setImmediate);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].path, "/api/billing/alipay/checkout");
+  assert.equal(calls[1].options.body.plan, "semester");
+  assert.equal(calls[1].options.body.termsVersion, state.termsVersion);
+  assert.deepEqual(redirects, ["https://checkout.stripe.com/c/pay/fixture"]);
+  listeners.close();
+});

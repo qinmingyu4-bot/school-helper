@@ -17,3 +17,10 @@
 .billing-pass-plan button { max-width: 100%; white-space: normal; font-size: 12px; }
 @media (max-width: 450px) { .billing-actions button { flex: 1 1 100%; min-height: 40px; } }
 @media (max-width: 450px) { .billing-pass-plans { grid-template-columns: minmax(0, 1fr); } .billing-pass-plan button { width: 100%; min-height: 40px; } }
+
+.billing-membership { flex-wrap: wrap; padding: 0 0 20px; border-top: 0; }
+.billing-membership small { margin: 0 0 4px; }
+.billing-membership strong { font-size: 16px; }
+.billing-details { border-top: 1px solid var(--line); }
+.billing-details > summary { padding: 16px 0; font-size: 13px; cursor: pointer; }
+.billing-details .billing-status:empty { display: none; }

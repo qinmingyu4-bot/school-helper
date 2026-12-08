@@ -1,5 +1,4 @@
 [
-  {"id": "beta-sample-courses", "betaDate": "2026-12-04", "area": ["测试服", "Private beta"], "title": ["内置示例课程", "Sample courses"], "detail": ["两门示例课的讲义、案例和练习可在对话文件库中选用。", "Each sample course conversation includes its readings, case and exercises in Chat files."]},
   {"id": "pro-membership", "commit": "73d4dbd5f31e5c2ed48b8dd4bb99379be6c6f1ca", "betaDate": "2026-12-04", "area": ["会员与开发者端", "Membership and developer console"], "title": ["Pro 会员身份", "Pro membership"], "detail": ["充值页展示 Pro，价格和权益待定。主站开发者端可分配 Pro，Co-admin 无此权限。", "Pro appears in membership plans while pricing and benefits are pending. Only the main-site creator can assign it."]},
   {"id": "plus-plans-five-gib", "betaDate": "2026-12-04", "area": ["会员与空间", "Membership and storage"], "title": ["Plus 套餐与 5 GiB 上传空间", "Plus plans and 5 GiB of storage"], "detail": ["比较月卡与学期卡、体验模拟付款；已有 Plus 账号直接获得 5 GiB 基础上传空间。", "Compare monthly and semester passes, try simulated checkout, and use 5 GiB of base storage on active Plus accounts."]},
   {

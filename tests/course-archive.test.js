@@ -103,8 +103,7 @@ test("archived course history reads materials, original PDFs and more than 80 me
   assert.equal((await req("/api/courses/general/archive", cookie, { archived: true })).status, 400);
   assert.equal((await req("/api/courses/eco/archive", cookie, { archived: true })).status, 200);
   const active = (await (await req("/api/courses")).json()).courses;
-  assert.equal(active.length, 2);
-  assert.ok(active.every(course => course.sampleDocumentIds?.length === 3));
+  assert.deepEqual(active, []);
   assert.equal((await (await req("/api/courses?archived=true")).json()).courses[0].id, "eco");
   assert.equal((await req("/api/courses/eco/history", foreign)).status, 404);
   const history = await (await req("/api/courses/eco/history")).json();

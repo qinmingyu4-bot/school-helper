@@ -3740,7 +3740,7 @@ if (directMessageMatch && method === "POST") {
     const user = await requireUser(req, res);
     if (!user) return;
     const archived = url.searchParams.get("archived") === "true";
-    if (!archived) await require("./lib/sample-courses").ensureSampleCourses(db, user.id);
+    if (privateBeta && !archived) await require("./lib/sample-courses").ensureSampleCourses(db, user.id);
     const courses = (await db.listCourses(user.id)).filter((course) => Boolean(course.archivedAt) === archived);
     courses.sort((a, b) => Number(Boolean(a.sampleDocumentIds)) - Number(Boolean(b.sampleDocumentIds)));
     return sendJson(res, 200, { courses });

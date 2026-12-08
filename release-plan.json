@@ -1,12 +1,8 @@
 {
-  "previousCommit": "d23e6d289a637bbd98c0a0a71b252cda054363b0",
-  "previousVersion": "1.28.1",
-  "version": "1.29.0",
-  "level": "minor",
-  "reason": "Introduce the Pro account identity, Plus plan comparison and editable sample courses on the main site.",
-  "features": [
-    "Creator-managed Pro classification",
-    "Plus plans with 5 GiB of base storage",
-    "Personal economics and statistics sample courses with conversation readings"
-  ]
+  "previousCommit": "b58d223cd387877574e6d260f4d09fbba2a7fa5c",
+  "previousVersion": "1.29.0",
+  "version": "1.29.1",
+  "level": "patch",
+  "reason": "Correct the environment scope of automatic classroom samples so only private beta provisions the example workspaces.",
+  "features": []
 }

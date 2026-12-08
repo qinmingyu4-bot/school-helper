@@ -56,3 +56,8 @@ test("Co-admin console renders the pending report and rechecks it independently 
   await context.refreshReleaseQueue();
   assert.ok(context.adminPage().includes("测试服中的更新均已发布"));
 });
+
+test("private beta sample courses are not a pending main-site feature", () => {
+  const row = { ...catalog[0], id: "beta-sample-courses" };
+  assert.deepEqual(compare([row], { version: "1.29.1", ids: [] }, new Date()).pending, []);
+});

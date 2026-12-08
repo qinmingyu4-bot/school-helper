@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.29.1 — 2026-12-08 — Keep automatic sample courses in private beta
+
+- PATCH from 1.29.0 (`b58d223`). Limit automatic creation of example courses to private beta. Existing personal course copies and their learning records remain available.
+
 ## 1.29.0 — 2026-12-08 — Membership plans and sample courses
 
 - MINOR from 1.28.1 (`d23e6d2`). Add creator-managed Pro, compare Plus passes with 5 GiB of base uploads, and seed two editable sample courses per account. Each course includes three readings available in its conversations.

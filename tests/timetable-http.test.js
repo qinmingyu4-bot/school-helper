@@ -50,9 +50,7 @@ test("timetable images/PDFs retain layout, use school calendars and return recur
   assert.equal(pdf.status, 200);
   assert.equal(await used() - beforePdf, 700, "PDFs use the complex model directly");
   assert.equal(pdf.data.items[0].weekly.endTime, "11:00");
-  const activeCourses = (await request("/api/courses", null, cookie, "GET")).data.courses;
-  assert.equal(activeCourses.filter(course => course.sampleDocumentIds).length, 2);
-  const autoCourses = activeCourses.filter(course => !course.sampleDocumentIds);
+  const autoCourses = (await request("/api/courses", null, cookie, "GET")).data.courses;
   assert.equal(autoCourses.length, 1);
   assert.equal(autoCourses[0].name, "FOR200H1");
   assert.equal(image.data.createdCourses.length, 1);

@@ -35,6 +35,33 @@ async function run(){
       return {context,r,course:(await response.json()).course};
     }
     const first=await learner('notes-a'), second=await learner('notes-b');
+    for(const [width,touch] of [[1440,false],[1180,true]]) {
+      const context=await browser.newContext({baseURL:base,storageState:await first.context.storageState(),
+        viewport:{width,height:820},hasTouch:touch,isMobile:touch});
+      try {
+        const ui=await context.newPage();
+        await ui.goto(base+'/app?page=community');
+        const sidebar=ui.locator('.app-shell > .sidebar');
+        const edge=()=>sidebar.evaluate(el=>{
+          const r=el.getBoundingClientRect();
+          return {left:r.left,width:r.width,scrollX:window.scrollX};
+        });
+        await sidebar.locator('[data-page=community][aria-current=page]').waitFor();
+        const expected=await edge();
+        assert.ok(expected.width>150 && expected.left===0);
+        for(const section of ['classmates','schedule','tools']){
+          await sidebar.locator('[data-page='+section+']').click();
+          await sidebar.locator('[data-page='+section+'][aria-current=page]').waitFor();
+          assert.deepEqual(await edge(),expected);
+        }
+        for(const tool of ['notes','docs','sheets','slides','images','notes']){
+          await ui.locator('.tools-tabs [data-tool='+tool+']').click();
+          await ui.locator('.tools-tabs [data-tool='+tool+'][aria-pressed=true]').waitFor();
+          if(tool==='notes')await ui.locator('#courseNotesSlot .course-notes').waitFor();
+          assert.deepEqual(await edge(),expected);
+        }
+      } finally {await context.close();}
+    }
     const page=await first.context.newPage();
     // Mount the shipped editor against the real HTTP session and static PDF.js assets.
     await page.route('**/notes-integration',r=>r.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/course-notes.css"><div id="courseNotesSlot"></div><script src="/course-notes-model.js"></script><script src="/course-notes.js"></script>'}));
@@ -203,10 +230,88 @@ async function run(){
     await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Save temporarily unavailable'));
     assert.equal(await page.locator('[data-course]').inputValue(),first.course.id);
     assert.equal(await page.locator('[data-document]').inputValue(),'doc_'+slideId);
+    // Even with a failed write on the old page, the next sheet accepts ink.
+    await page.locator('[data-note=new-blank]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-document]').value.startsWith('doc_blank_') &&
+      !document.querySelector('[data-mode=pen]').disabled);
+    const nextBlank=await page.locator('[data-document]').inputValue();
+    assert.notEqual(nextBlank,blankId);
+    await ink.click({position:{x:50,y:45}});
+    await page.locator('[data-note=save]').click();
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Saved to cloud'));
+    const nextPath='/api/courses/'+first.course.id+'/notes/'+nextBlank+'?page=1';
+    const nextItems=(await (await first.r.get(nextPath)).json()).items;
+    assert.equal(nextItems.length,1);
+    assert.equal(nextItems[0].type,'pen');
     await page.unroute('**'+openedSlide);
+    const retried=page.waitForResponse(res=>res.url().endsWith(openedSlide) && res.request().method()==='PUT' && res.ok());
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await retried;
+    assert.deepEqual((await (await first.r.get(nextPath)).json()).items,nextItems);
     await chooseCourse(otherCourse.id);
     await page.waitForFunction(()=>document.querySelector('.note-work').hidden);
     assert.ok((await (await first.r.get(openedSlide)).json()).items.some(item=>item.type==='pen'));
+    // Select from the actual picker, add a page, and change the entire notebook.
+    await page.locator('[data-note=paper-new]').click();
+    const picker=page.locator('dialog[data-paper-dialog][open]');
+    assert.equal(await picker.locator('[data-paper-choice]').count(),5);
+    await picker.locator('[data-paper-choice=grid]').click();
+    await page.waitForFunction(()=>!document.querySelector('.note-work').hidden &&
+      document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='grid');
+    const gridId=await page.locator('[data-document]').inputValue();
+    const gridRoot='/api/courses/'+otherCourse.id+'/notes/'+gridId;
+    await page.locator('[data-note=add-page]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-page]').value==='2');
+    const hasRules=()=>page.locator('.note-sheet canvas').evaluate(canvas=>{
+      const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+      return pixels.some((value,index)=>index%4===0 && value<248);
+    });
+    assert.ok(await hasRules());
+    await ink.click({position:{x:60,y:50}});
+    await page.locator('[data-note=save]').click();
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Saved to cloud'));
+    const marks=(await (await first.r.get(gridRoot+'?page=2')).json()).items;
+    assert.equal(marks.length,1);
+    await page.locator('.note-navigation summary').click();
+    await page.locator('[data-note=paper-change]').click();
+    await picker.locator('[data-paper-choice=cornell]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='cornell' &&
+      !document.querySelector('[data-note=save]').disabled);
+    assert.equal(await page.locator('[data-page]').inputValue(),'2');
+    assert.deepEqual((await (await first.r.get(gridRoot+'?page=2')).json()).items,marks);
+    const docsAfter=(await (await first.r.get('/api/courses/'+otherCourse.id+'/documents?summary=1')).json()).documents;
+    assert.equal(docsAfter.find(doc=>doc.id===gridId).paperTemplate,'cornell');
+    const download=page.waitForEvent('download');
+    await page.locator('[data-note=pdf]').click();
+    const file=await download;
+    const paperPdf=await PDFDocument.load(await fs.readFile(await file.path()));
+    assert.equal(paperPdf.getPageCount(),2);
+    const {PDFName}=require('pdf-lib');
+    assert.ok(paperPdf.getPage(0).node.Resources().lookup(PDFName.of('XObject')).keys().length>=1);
+    assert.ok(paperPdf.getPage(1).node.Resources().lookup(PDFName.of('XObject')).keys().length>=2);
+    await page.locator('[data-note=new-blank]').click();
+    await page.waitForFunction(id=>document.querySelector('[data-document]').value!==id &&
+      document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='grid',gridId);
+    // Reopen using a fresh document summary and confirm the PNG contains the paper itself.
+    await page.reload(); await mountEditor(); await chooseCourse(otherCourse.id);
+    await page.locator('[data-picker-toggle=document]').click();
+    await page.locator('[data-picker-option=document][data-value="'+gridId+'"]').click();
+    await page.waitForFunction(()=>!document.querySelector('.note-work').hidden &&
+      document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='cornell');
+    assert.ok(await hasRules());
+    await page.locator('.note-navigation summary').click();
+    const imageDownload=page.waitForEvent('download');
+    await page.locator('[data-note=image]').click();
+    const bitmap=await imageDownload;
+    const encoded=(await fs.readFile(await bitmap.path())).toString('base64');
+    assert.ok(await page.evaluate(async png=>{
+      const image=await createImageBitmap(await (await fetch('data:image/png;base64,'+png)).blob());
+      const canvas=document.createElement('canvas');
+      canvas.width=image.width;canvas.height=image.height;
+      const g=canvas.getContext('2d');g.drawImage(image,0,0);
+      // Page one has no handwriting. Visible guides must come from its paper.
+      return g.getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=>i%4===0 && v<248);
+    },encoded));
     durations.sort((a,b)=>a-b);
     console.log(JSON.stringify({pptxBytes:deck.length,docxBytes:word.length,pptxPages:80,docxPages:30,selectToWritableMs:firstWritable,
       noteReads:durations.length,noteReadP95Ms:Math.round(durations[Math.ceil(.95*durations.length)-1])}));

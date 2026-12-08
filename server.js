@@ -3864,13 +3864,15 @@ if (directMessageMatch && method === "POST") {
       if (course.chatType === "general" || course.name === scheduleCourseName) return sendError(res, 403, "Choose a course to create a note.");
       const body = await readJson(req, 4096);
       const title = typeof body?.title === "string" ? body.title.trim().slice(0, 160) : "";
+      const paperTemplate=body?.paperTemplate===undefined ? "plain" : body.paperTemplate;
+      if(!require("./public/course-notes-model").paperTypes.includes(paperTemplate)) return sendError(res,400,"Invalid paper template.");
       const requestId = body?.requestId;
       if (requestId !== undefined && (typeof requestId !== "string" || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId))) {
         return sendError(res, 400, "Invalid notebook request ID.");
       }
       const id = requestId ? "doc_blank_" + crypto.createHash("sha256").update(JSON.stringify([user.id, courseId, requestId])).digest("hex") : createId("doc");
       const record = { id, userId: user.id, courseId, title: title || "Blank note",
-        text: "", type: "Note", blankNote: true, sourcePageCount: 1,
+        text: "", type: "Note", blankNote: true, sourcePageCount: 1, paperTemplate,
         ...(body?.orientation === "landscape" ? { blankOrientation: "landscape" } : {}) };
       try {
         const document = await db.createDocument(record, requestId ? {courseGuard:course} : undefined);
@@ -3895,6 +3897,12 @@ if (directMessageMatch && method === "POST") {
       return res.end(bytes);
     }
 
+    if(child==="note-paper" && childId && method==="PUT") {
+      const body=await readJson(req,2048);
+      const updated=await require("./lib/course-notes").create(db).setPaper(user.id,courseId,childId,body?.paperTemplate,body?.expected);
+      return sendJson(res,200,{paperTemplate:updated.paperTemplate});
+    }
+
     if (["note-source", "notes"].includes(child) && childId) {
       res.setHeader("Cache-Control", "private, no-store");
       const courseNotes = require("./lib/course-notes");
@@ -3902,7 +3910,7 @@ if (directMessageMatch && method === "POST") {
       if (!courseNotes.isNoteSource(document)) return sendError(res, 404, "Note source not found.");
       if (child === "note-source" && method === "GET") {
         let bytes;
-        if (document.blankNote) bytes = await courseNotes.blankPdf(document.blankOrientation,document.sourcePageCount || 1);
+        if (document.blankNote) bytes = await courseNotes.blankPdf(document.blankOrientation,document.sourcePageCount || 1,document.paperTemplate);
         else {
           const source = await db.readMaterial(user.id, courseId, `DOCFILE#${childId}#PDF`);
           if (!source?.dataUrl) return sendError(res, 404, "PDF not found.");

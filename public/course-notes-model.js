@@ -138,8 +138,61 @@
       return `<polyline data-index="${i}" points="${points}${item.points.length===1?' '+(item.points[0][0]*1000+.01)+','+item.points[0][1]*1000*ratio:''}" fill="none" stroke="${escape(item.color)}" stroke-width="${item.width*1000}" stroke-opacity="${item.type==='highlight'?.3:1}" stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join('');
   }
+  const paperTypes=Object.freeze(['plain','ruled','grid','dotted','cornell']);
+  function paperPattern(type, width, height) {
+    if (!paperTypes.includes(type) || type==='plain') return '';
+    const step=type==='ruled' || type==='cornell' ? 23 : 14;
+    const path=[];
+    let startY=step, left=0, right=width, bottom=height;
+    if(type==='cornell') {
+      left=Math.round(width*.26); right=Math.round(width*.96);
+      startY=Math.round(height*.12); bottom=Math.round(height*.79);
+      const margin=Math.round(width*.04);
+      path.push(`M${margin} ${startY}H${right} M${left} ${startY}V${bottom} M${margin} ${bottom}H${right}`);
+      startY+=step;
+    }
+    for(let y=startY;y<bottom;y+=step) {
+      if(type==='dotted') {
+        for(let x=step;x<right;x+=step) path.push(`M${x} ${y}h0.1`);
+      } else path.push(`M${left} ${y}H${right}`);
+    }
+    if(type==='grid') for(let x=step;x<right;x+=step) path.push(`M${x} 0V${height}`);
+    return path.join(' ');
+  }
+  const paperLineWidth=type=>type==='dotted' ? 1.7 : .55;
+  function inkBounds(strokes) {
+    if (!strokes.length) return null;
+    const box = {left:1, right:0, top:1, bottom:0};
+    for (const stroke of strokes) for (const [x,y] of stroke.points) {
+      box.left=Math.min(box.left,x); box.right=Math.max(box.right,x);
+      box.top=Math.min(box.top,y); box.bottom=Math.max(box.bottom,y);
+    }
+    return box;
+  }
+  function lassoInk(items, polygon) {
+    if (polygon.length < 3) return [];
+    const box=inkBounds([{points:polygon}]);
+    function inside([x,y]) {
+      if (x<box.left || x>box.right || y<box.top || y>box.bottom) return false;
+      let odd=false, prev=polygon.at(-1);
+      for (const point of polygon) {
+        if ((point[1]>y)!==(prev[1]>y) &&
+            x<(prev[0]-point[0])*(y-point[1])/(prev[1]-point[1])+point[0]) odd=!odd;
+        prev=point;
+      }
+      return odd;
+    }
+    return items.filter(item => (item.type==='pen' || item.type==='highlight') && item.points.every(inside));
+  }
+  function inkDelta(box, dx, dy) {
+    return [Math.max(-box.left,Math.min(1-box.right,dx)), Math.max(-box.top,Math.min(1-box.bottom,dy))];
+  }
+  function shiftInk(item, [dx,dy]) {
+    const unit=n=>Math.max(0,Math.min(1,Math.round(n*100000)/100000));
+    return {...item,points:item.points.map(([x,y])=>[unit(x+dx),unit(y+dy)])};
+  }
   function cursor(mode,color) {
-    if(mode==='sticky')return 'crosshair';
+    if(mode==='sticky' || mode==='lasso')return 'crosshair';
     if(mode==='hand')return 'grab';
     if(mode==='text')return 'text';
     const shapes={
@@ -183,5 +236,5 @@
     const p=inverse(0,viewport.height),x=inverse(viewport.width,viewport.height),y=inverse(0,0);
     return {x:p[0],y:p[1],width:Math.hypot(x[0]-p[0],x[1]-p[1]),height:Math.hypot(y[0]-p[0],y[1]-p[1]),angle:Math.atan2(x[1]-p[1],x[0]-p[0])*180/Math.PI};
   }
-  return {isMedia,mapNodes,validate,markup,cursor,hit,placement,sticky,transformSticky,contrast};
+  return {paperTypes,paperPattern,paperLineWidth,inkBounds,lassoInk,inkDelta,shiftInk,isMedia,mapNodes,validate,markup,cursor,hit,placement,sticky,transformSticky,contrast};
 });

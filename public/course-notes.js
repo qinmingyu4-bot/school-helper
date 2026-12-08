@@ -2,9 +2,10 @@
   'use strict';
   const t = (zh,en) => window.StudyBridgeI18n.getLanguage() === 'en' ? en : zh;
   let host, ctx, owner, pdf, course = '', doc = '', page = 1, version = 0, items = [], undo = [], redo = [];
-  let mode = 'pen', color = '#24344a', width = .003, zoom = 1, dirty = false, saving, timer, busy = false, stroke, penOnly = false, renderTask, language = '', epoch = 0;
+  let mode = 'pen', color = '#24344a', width = .003, zoom = 1, dirty = false, timer, busy = false, stroke, penOnly = false, renderTask, language = '', epoch = 0;
   const model = window.StudyBridgeNoteModel;
   let finishGesture = () => {}, exportJob, erasePreview, selectedSticky=-1;
+  let selectedInk = [], lassoPath = [], inkOffset = [0, 0];
   const $ = s => host.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const documentPlaceholder = () => t('选择笔记或课件','Choose a note or material');
@@ -20,26 +21,54 @@
     clearTimeout(timer); timer = setTimeout(() => void save().catch(() => {}),800);
   }
   function remember() { undo.push(JSON.stringify(items)); if (undo.length > 60) undo.shift(); redo = []; }
-  // Serialize saves and retain newer local edits while a snapshot is in flight.
-  async function save() {
+  // Each page owns its write queue so starting a new sheet never waits for another page.
+  const pageWrites=new Map();
+  function flushPage(job) {
+    if (job.promise) return job.promise;
+    const active=()=>epoch===job.epoch && draftKey()===job.key;
+    job.promise=(async()=>{
+      if (job.creation) await confirmBlank(job.creation);
+      if (active() && dirty) job.items=JSON.stringify(items);
+      while (job.items && epoch===job.epoch) {
+        const sent=job.items;
+        const result=await job.api(job.url,{method:'PUT',body:{version:job.version,items:JSON.parse(sent)}});
+        job.version=result.version;
+        if(active()) {
+          version=result.version;
+          const latest=JSON.stringify(items);
+          dirty=latest!==sent;
+          job.items=dirty ? latest : null;
+          if(dirty) backup();
+        } else if(job.items===sent) job.items=null;
+        // A concurrent tab can own a newer draft for the same notebook.
+        try {
+          const local=JSON.parse(localStorage.getItem(job.key));
+          if(local && JSON.stringify(local.items)===sent && !job.items) localStorage.removeItem(job.key);
+          else if(local && job.items===JSON.stringify(local.items)) {
+            local.version=result.version;
+            localStorage.setItem(job.key,JSON.stringify(local));
+          }
+        } catch {}
+      }
+      if(pageWrites.get(job.key)===job)pageWrites.delete(job.key);
+      if(active()) status(t('已保存到云端','Saved to cloud'));
+    })().catch(error=>{
+      if(active()) status(t('未同步，草稿已保留：','Unsynced; draft preserved: ')+error.message);
+      throw error;
+    }).finally(()=>{job.promise=null;});
+    return job.promise;
+  }
+  function save() {
     clearTimeout(timer);
-    const token=epoch;
-    if (creatingBlank) {
-      await confirmBlank(creatingBlank);
-      if (token!==epoch) return;
+    const key=draftKey();
+    let job=pageWrites.get(key);
+    if (!dirty && !creatingBlank && !job) return Promise.resolve();
+    if (!job) {
+      job={key,epoch,version,url:route('notes'),api:ctx.api,creation:creatingBlank,items:null};
+      pageWrites.set(key,job);
     }
-    if (saving) { await saving; if (saving) return save(); }
-    if (!dirty) return;
-    const snapshot = JSON.stringify(items), key = draftKey(), oldOwner = owner;
-    const pending = ctx.api(route('notes'),{method:'PUT',body:{version,items:JSON.parse(snapshot)}}).then(result => {
-      if (owner !== oldOwner) return;
-      version = result.version;
-      dirty = JSON.stringify(items) !== snapshot;
-      if (dirty) backup(); else { try { localStorage.removeItem(key); } catch {} status(t('已保存到云端','Saved to cloud')); }
-    }).catch(error => { if (owner === oldOwner) status(t('未同步，草稿已保留：','Unsynced; draft preserved: ') + error.message); throw error; }).finally(() => { if (saving === pending) saving = null; });
-    saving = pending; await pending;
-    if (owner !== oldOwner) return;
-    if (dirty) return save();
+    if (dirty) job.items=JSON.stringify(items);
+    return flushPage(job);
   }
   function stickyResizeTargets(x, y, w, h, unitsPerPixel) {
     const target = (direction, left, top, width, height) =>
@@ -70,6 +99,13 @@
     const ratio = Number(svg.dataset.ratio || 1);
     $('[data-color]').value=color; for (const option of $('[data-width]').options) option.selected=Number(option.value)===width; $('[data-pen-only]').checked=penOnly;
     svg.innerHTML = model.markup([...(erasePreview || items),...(stroke ? [stroke] : [])],ratio);
+    selectedInk = mode === 'lasso' ? selectedInk.filter(item => items.includes(item)) : [];
+    const box = model.inkBounds(selectedInk);
+    if (box) {
+      const pad = 5, x = box.left * 1000, y = box.top * 1000 * ratio;
+      svg.insertAdjacentHTML('beforeend', `<rect data-ink-selection data-lasso-overlay x="${x-pad}" y="${y-pad}" width="${(box.right-box.left)*1000+2*pad}" height="${(box.bottom-box.top)*1000*ratio+2*pad}"/>`);
+    }
+    $('[data-note=ink-copy]').hidden = !box;
     const selected=(erasePreview || items)[selectedSticky];
     const stickySelected=selected?.type==='sticky';
     $('[data-sticky-tools]').hidden=!stickySelected;
@@ -85,11 +121,11 @@
     }
     $('[data-note=undo]').disabled = !undo.length;
     $('[data-note=redo]').disabled = !redo.length;
-    svg.style.touchAction = mode === 'hand' || (penOnly && ['pen','highlight','eraser'].includes(mode)) ? 'pan-x pan-y' : 'none';
+    svg.style.touchAction = mode === 'hand' || (penOnly && ['pen','highlight','eraser','lasso'].includes(mode)) ? 'pan-x pan-y' : 'none';
     svg.style.cursor = busy ? 'progress' : model.cursor(mode,mode==='highlight'&&color==='#24344a'?'#ffd447':color);
-    $('[data-color]').disabled=busy || ['hand','eraser','sticky'].includes(mode);
-    $('[data-width]').disabled=busy || ['hand','eraser','text','sticky'].includes(mode);
-    $('[data-tool-status]').textContent=({sticky:t('便签 · 点击添加，拖动中间移动，拖动边或角调整大小','Sticky note · Click to add, drag the center to move, drag an edge or corner to resize'),hand:t('浏览 · 拖动移动课件','Browse · Drag to pan'),pen:t('画笔','Pen'),highlight:t('高亮','Highlight'),text:t('文字 · 点击添加或编辑','Text · Click to add or edit'),eraser:t('橡皮 · 拖动擦除整条标注','Eraser · Drag to erase annotations')})[mode];
+    $('[data-color]').disabled=busy || ['hand','eraser','sticky','lasso'].includes(mode);
+    $('[data-width]').disabled=busy || ['hand','eraser','text','sticky','lasso'].includes(mode);
+    $('[data-tool-status]').textContent=({lasso:t('套索 · 圈住笔迹，拖动选区可移动','Lasso · Circle ink, then drag the selection to move'),sticky:t('便签 · 点击添加，拖动中间移动，拖动边或角调整大小','Sticky note · Click to add, drag the center to move, drag an edge or corner to resize'),hand:t('浏览 · 拖动移动课件','Browse · Drag to pan'),pen:t('画笔','Pen'),highlight:t('高亮','Highlight'),text:t('文字 · 点击添加或编辑','Text · Click to add or edit'),eraser:t('橡皮 · 拖动擦除整条标注','Eraser · Drag to erase annotations')})[mode];
     syncControls();
     host.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed',b.dataset.mode === mode));
   }
@@ -153,6 +189,10 @@
   async function loadPage(next,loaded) {
     const token = epoch; await save(); if (token !== epoch) return; stroke = null;
     try {
+      const targetKey=`studybridge.notes.${owner}.${course}.${doc}.${next}`;
+      const outstanding=pageWrites.get(targetKey);
+      if (outstanding?.promise) await outstanding.promise.catch(()=>{});
+      if(token!==epoch)return;
       const result = loaded || await ctx.api(`/api/courses/${course}/notes/${doc}?page=${next}`);
       if (token !== epoch) return;
       selectedSticky=-1; page = next; version = result.version; items = result.items; undo = []; redo = []; dirty = false;
@@ -164,8 +204,10 @@
   }
   // Blank notebooks only need their A4 geometry for ink and thumbnails.
   // Materialize the real PDF on demand for the existing export pipeline.
-  function blankPaper(count, orientation, url) {
+  function blankPaper(count, orientation, url, template='plain') {
     const [w,h] = orientation === 'landscape' ? [841.89,595.28] : [595.28,841.89];
+    const pattern=model.paperPattern(template,w,h);
+    const path=pattern ? new Path2D(pattern) : null;
     const sheet = {
       getViewport({scale}) {
         return {width:w*scale,height:h*scale,transform:[scale,0,0,-scale,0,h*scale]};
@@ -173,10 +215,19 @@
       render({canvasContext,viewport}) {
         canvasContext.fillStyle='#fff';
         canvasContext.fillRect(0,0,Math.ceil(viewport.width),Math.ceil(viewport.height));
+        if(path) {
+          canvasContext.save();
+          canvasContext.scale(viewport.width/w,viewport.height/h);
+          canvasContext.strokeStyle='#c2c9d1';
+          canvasContext.lineWidth=model.paperLineWidth(template);
+          canvasContext.lineCap=template==='dotted'?'round':'butt';
+          canvasContext.stroke(path);
+          canvasContext.restore();
+        }
         return {promise:Promise.resolve(),cancel() {}};
       }
     };
-    return {numPages:count, getPage:()=>sheet, destroy() {},
+    return {paperTemplate:template,numPages:count, getPage:()=>sheet, destroy() {},
       async getData() {
         const response=await fetch(url,{signal:AbortSignal.timeout(20000)});
         if(!response.ok)throw Error(t('无法读取笔记页面','Could not load notebook pages'));
@@ -187,20 +238,20 @@
   async function openDocument(id, initialNotes) {
     const token = epoch; await save(); if (token !== epoch) return;
     try {
+      const outstanding=pageWrites.get(`studybridge.notes.${owner}.${course}.${id}.1`);
+      if(outstanding?.promise) await outstanding.promise.catch(()=>{});
+      if(token!==epoch)return;
       const pending=localBlankRecords().get(id);
-      if(pending) {
-        const confirmed=await postBlank(pending);
-        if(token!==epoch)return;
-        rememberNotebook(confirmed.document);
-        clearBlankRecord(pending);
-        showDocuments(courseDocuments.get(course));
+      if(pending && !initialNotes) {
+        await showPendingBlank(pending,true);
+        return;
       }
       const url = `/api/courses/${course}/note-source/${id}`;
       const option = Array.from($('[data-document]').options).find(o=>o.value===id);
       const count = Number(option?.dataset.pages);
       let next;
       if (option?.hasAttribute('data-blank') && Number.isInteger(count) && count>0) {
-        next=blankPaper(count,option.dataset.blank,url);
+        next=blankPaper(count,option.dataset.blank,url,option.dataset.paper);
       } else {
         const lib = await import('/vendor/pdfjs/pdf.min.mjs');
         if (token !== epoch) return;
@@ -226,14 +277,14 @@
   function showDocuments(documents) {
     const pending=[...localBlankRecords().values()].filter(record=>!documents.some(d=>d.id===record.id));
     documents=[...pending,...documents];
-    $('[data-document]').innerHTML = `<option value="">${documentPlaceholder()}</option>` + documents.map(d => `<option value="${esc(d.id)}"${d.blankNote ? ` data-blank="${d.blankOrientation==='landscape'?'landscape':'portrait'}" data-pages="${Number(d.sourcePageCount)||0}"` : ''}${d.originalFileName ? ' data-original' : ''}>${esc(d.title)}</option>`).join('');
+    $('[data-document]').innerHTML = `<option value="">${documentPlaceholder()}</option>` + documents.map(d => `<option value="${esc(d.id)}"${d.blankNote ? ` data-blank="${d.blankOrientation==='landscape'?'landscape':'portrait'}" data-pages="${Number(d.sourcePageCount)||0}" data-paper="${model.paperTypes.includes(d.paperTemplate)?d.paperTemplate:'plain'}"` : ''}${d.originalFileName ? ' data-original' : ''}>${esc(d.title)}</option>`).join('');
     $('[data-document]').value=doc;
     syncPickers($('#note-document-menu').hidden ? undefined : 'document');
   }
-  function rememberNotebook(notebook) {
-    const documents=courseDocuments.get(course) || [];
-    courseDocuments.set(course,[notebook,...documents.filter(d=>d.id!==notebook.id)]);
-    documentRequest?.edits.set(notebook.id,notebook);
+  function rememberNotebook(notebook,courseId=course) {
+    const documents=courseDocuments.get(courseId) || [];
+    courseDocuments.set(courseId,[notebook,...documents.filter(d=>d.id!==notebook.id)]);
+    if(course===courseId)documentRequest?.edits.set(notebook.id,notebook);
   }
   async function listDocuments({quiet = false} = {}) {
     const request={edits:new Map()};
@@ -278,49 +329,99 @@
   window.addEventListener('storage',event=>{
     if(!event.key || event.key.startsWith('studybridge.pending-blank.'))blankRecords.clear();
   });
-  function clearBlankRecord(record) {
-    localBlankRecords().delete(record.id);
-    try { localStorage.removeItem(blankPrefix()+record.id); } catch {}
-  }
-  function postBlank(record) {
-    return ctx.api(`/api/courses/${encodeURIComponent(course)}/notes`,{method:'POST',signal:AbortSignal.timeout(15000),
-      body:{title:record.title,requestId:record.requestId,orientation:record.blankOrientation}});
+  function postBlank(record, courseId=course) {
+    return ctx.api(`/api/courses/${encodeURIComponent(courseId)}/notes`,{method:'POST',signal:AbortSignal.timeout(15000),
+      body:{title:record.title,requestId:record.requestId,orientation:record.blankOrientation,paperTemplate:record.paperTemplate}});
   }
   function confirmBlank(job) {
     if(job.promise) return job.promise;
-    job.promise=postBlank(job.record).then(result=>{
-      if(creatingBlank!==job) return;
+    const {records,key}=job;
+    job.promise=postBlank(job.record,job.courseId).then(async result=>{
       if(result.document.id!==job.record.id) throw Error('Unexpected notebook ID');
-      rememberNotebook(result.document);
-      clearBlankRecord(job.record);
+      // A recovered request can identify a notebook another device has already edited.
+      if(job.restore && result.reused && creatingBlank===job && !dirty) {
+        const cloud=await ctx.api(route('notes'));
+        if(creatingBlank===job && !dirty) {items=cloud.items;version=cloud.version;paint();}
+      }
+      records.delete(job.record.id);
+      try {localStorage.removeItem(key);} catch {}
+      if(job.epoch!==epoch)return;
+      rememberNotebook(result.document,job.courseId);
+      if(creatingBlank!==job) return;
       creatingBlank=null;
       if(!dirty) status(t('已保存到云端','Saved to cloud'));
       syncControls();
     }).catch(()=>{
-      if(creatingBlank!==job) return;
       job.promise=null;
       const message=t('云端尚未确认，可继续书写。点「保存」重试。','Cloud creation not confirmed. Keep writing or click Save to retry.');
-      status(message);syncControls();
+      if(creatingBlank===job){status(message);syncControls();}
       throw Error(message);
     });
     return job.promise;
   }
-  async function createBlankNote() {
-    if(creatingBlank) { await save(); return; }
-    const token=epoch;
-    if(dirty || saving) {
-      status(t('正在保存上一份笔记…','Saving the previous note…'));
-      await save();
-      if(token!==epoch)return;
+  const paperNames={
+    plain:['白纸','Plain'],ruled:['横线','Ruled'],grid:['方格','Grid'],
+    dotted:['点阵','Dot grid'],cornell:['康奈尔','Cornell']
+  };
+  function preferredPaper() {
+    try {
+      const saved=localStorage.getItem('studybridge.note-paper.'+owner);
+      if(model.paperTypes.includes(saved))return saved;
+    } catch {}
+    return 'plain';
+  }
+  function showPaperDialog(forNotebook) {
+    const dialog=$('[data-paper-dialog]');
+    dialog.dataset.scope=forNotebook?'notebook':'new';
+    dialog.querySelector('h3').textContent=forNotebook?t('更换整本纸张','Change paper for all pages'):t('选择纸张并新建笔记','Choose paper for a new notebook');
+    const current=forNotebook?pdf.paperTemplate:preferredPaper();
+    for(const option of dialog.querySelectorAll('[data-paper-choice]')){
+      option.setAttribute('aria-pressed',String(option.dataset.paperChoice===current));
     }
+    dialog.showModal();
+    dialog.querySelector('[aria-pressed="true"]')?.focus();
+  }
+  async function selectPaper(template) {
+    const dialog=$('[data-paper-dialog]');
+    const forNotebook=dialog.dataset.scope==='notebook';
+    dialog.close();
+    if(!forNotebook){
+      try {localStorage.setItem('studybridge.note-paper.'+owner,template);} catch {}
+      $('[data-new-paper-name]').textContent=t(...paperNames[preferredPaper()]);
+      return createBlankNote(template);
+    }
+    if(!pdf?.paperTemplate || pdf.paperTemplate===template)return;
+    const token=epoch;
+    await save();
+    if(token!==epoch)return;
+    const expected=pdf.paperTemplate;
+    try {
+      await ctx.api(`/api/courses/${encodeURIComponent(course)}/note-paper/${encodeURIComponent(doc)}`,
+        {method:'PUT',body:{paperTemplate:template,expected}});
+    } catch(error) {
+      if(token===epoch)void listDocuments({quiet:true}).catch(()=>{});
+      throw error;
+    }
+    if(token!==epoch)return;
+    const option=$('[data-document]').selectedOptions[0];
+    option.dataset.paper=template;
+    const record=courseDocuments.get(course)?.find(item=>item.id===doc);
+    if(record)rememberNotebook({...record,paperTemplate:template});
+    pdf=blankPaper(pdf.numPages,option.dataset.blank,`/api/courses/${course}/note-source/${doc}`,template);
+    await drawPage();
+  }
+  async function createBlankNote(template=preferredPaper()) {
+    if(creatingBlank && !dirty) { await save(); return; }
+    const token=epoch;
     // Resume a request left by the previous editor version before issuing a new one.
     const legacyKey=`studybridge.blank.${owner}.${course}`;
     let oldRequest;
     try {oldRequest=sessionStorage.getItem(legacyKey);} catch {}
     const timestamp=new Date().toLocaleString(t('zh-CN','en'),{dateStyle:'short',timeStyle:'short'});
     const record={title:`${t('空白笔记','Blank note')} · ${timestamp}`,requestId:oldRequest || crypto.randomUUID(),
-      blankNote:true,blankOrientation:usesTabletPaper()?'landscape':'portrait',sourcePageCount:1};
+      blankNote:true,paperTemplate:template,blankOrientation:usesTabletPaper()?'landscape':'portrait',sourcePageCount:1};
     if(oldRequest) {
+      await save();
       const result=await postBlank(record);
       if(token!==epoch)return;
       rememberNotebook(result.document);showDocuments(courseDocuments.get(course));
@@ -333,25 +434,43 @@
     const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([owner,course,record.requestId])));
     if(token!==epoch)return;
     record.id='doc_blank_'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
-    const key=blankPrefix()+record.id;
+    if(dirty) {
+      // Keep the original page recoverable before detaching its in-flight save.
+      try {localStorage.setItem(draftKey(),JSON.stringify({version,items}));}
+      catch {await save();}
+      if(token!==epoch)return;
+      void save().catch(()=>{});
+    }
+    await showPendingBlank(record,false);
+  }
+  async function showPendingBlank(record,restore) {
     localBlankRecords().set(record.id,record);
-    try {localStorage.setItem(key,JSON.stringify(record));} catch {}
+    try {localStorage.setItem(blankPrefix()+record.id,JSON.stringify(record));} catch {}
     const previous=pdf;
-    pdf=blankPaper(1,record.blankOrientation,`/api/courses/${course}/note-source/${record.id}`);
+    pdf=blankPaper(1,record.blankOrientation,`/api/courses/${course}/note-source/${record.id}`,record.paperTemplate);
     doc=record.id; page=1; zoom=1; version=0; dirty=false;
     items=[];undo=[];redo=[];selectedSticky=-1;mode='pen';
     showDocuments(courseDocuments.get(course) || []);
     $('.note-work').hidden=false;
     $('.note-scroll').scrollTop=0;$('.note-scroll').scrollLeft=0;
-    const job=creatingBlank={record,promise:null};
+    if(restore) {
+      let draft;
+      try {draft=JSON.parse(localStorage.getItem(draftKey()));} catch {}
+      if(draft) {items=draft.items;version=draft.version;dirty=true;}
+    }
+    const job=creatingBlank={record,restore,promise:null,epoch,courseId:course,records:localBlankRecords(),key:blankPrefix()+record.id};
     status(t('可以书写 · 正在同步到云端…','Ready to write · Syncing to cloud…'));
     if(previous) Promise.resolve(previous.destroy()).catch(()=>{});
     void confirmBlank(job).catch(()=>{});
     await drawPage();
+    if(restore && dirty){
+      status(t('已恢复本机草稿，正在同步。','Local draft restored. Syncing…'));
+      clearTimeout(timer); timer=setTimeout(()=>void save().catch(()=>{}),800);
+    }
   }
   async function switchCourse(id, {background=false} = {}) {
     const token = epoch;
-    if (dirty || saving || creatingBlank) {
+    if (dirty || pageWrites.has(draftKey()) || creatingBlank) {
       status(t('正在保存当前笔记…','Saving the current note…'));
       await save();
     }
@@ -404,11 +523,13 @@
     $('[data-note=next]').disabled=busy || !pdf || page>=pdf.numPages;
     $('[data-note=zoom-out]').disabled=busy || zoom<=1;
     $('[data-note=zoom-in]').disabled=busy || zoom>=3;
-    $('[data-note=new-blank]').disabled=busy || Boolean(creatingBlank?.promise) || !$('[data-course]').value;
+    $('[data-note=new-blank]').disabled=busy || Boolean(creatingBlank?.promise && !dirty) || !$('[data-course]').value;
+    $('[data-note=paper-new]').disabled=$('[data-note=new-blank]').disabled;
+    $('[data-note=paper-change]').hidden=!pdf?.paperTemplate;
     $('[data-note=study]').disabled=busy || !$('[data-course]').value;
     $('[data-picker-toggle="document"]').disabled=busy || $('[data-document]').options.length<2;
-    $('[data-color]').disabled=busy || ['hand','eraser','sticky'].includes(mode);
-    $('[data-width]').disabled=busy || ['hand','eraser','text','sticky'].includes(mode);
+    $('[data-color]').disabled=busy || ['hand','eraser','sticky','lasso'].includes(mode);
+    $('[data-width]').disabled=busy || ['hand','eraser','text','sticky','lasso'].includes(mode);
   }
   async function exportFullPdf() {
     const job={canceled:false,token:epoch,source:pdf,host,course,doc,owner};
@@ -677,14 +798,25 @@
           $(`[data-picker-toggle="${key}"]`).focus();
           select.dispatchEvent(new Event('change',{bubbles:true})); return;
         }
+        if(action==='paper-new' || action==='paper-change'){showPaperDialog(action==='paper-change');return;}
         // Disabling a focused toolbar button can move keyboard focus to the document body.
         if ((button.dataset.mode || ['undo','redo','save','sticky-delete','sticky-text'].includes(action)) && pdf) {
           svg.focus({preventScroll:true});
         }
         finishGesture(false);busy=true;locked=true;syncControls();
         if(button.dataset.importAction) {await handleImport(button.dataset.importAction,button.dataset.importId,operationEpoch);return;}
-        if (button.dataset.mode) { mode = button.dataset.mode; paint(); }
+        if (button.dataset.mode) { if (button.dataset.mode==='lasso') selectedSticky=-1; mode = button.dataset.mode; paint(); }
         const sticky=items[selectedSticky];
+        if(action==='ink-copy' && selectedInk.length) {
+          const box = model.inkBounds(selectedInk);
+          const delta = model.inkDelta(box, box.right > .975 ? -.025 : .025, box.bottom > .975 ? -.025 : .025);
+          const copies = selectedInk.map(item => model.shiftInk(item, delta));
+          model.validate({version, items:items.concat(copies)});
+          remember(); items.push(...copies); selectedInk=copies; changed();
+          svg.focus({preventScroll:true});
+        }
+        if(action==='paper-choice'){await selectPaper(button.dataset.paperChoice);return;}
+        if(action==='paper-cancel'){$('[data-paper-dialog]').close();return;}
         if(action==='map-new') editMap();
         if(action==='map-edit' && sticky?.type==='mindmap') editMap(selectedSticky);
         if(action==='media-delete' && model.isMedia(sticky)) {remember();items.splice(selectedSticky,1);selectedSticky=-1;changed();}
@@ -726,11 +858,21 @@
         if (action === 'next' && page<pdf.numPages) await loadPage(page+1);
         if (action === 'zoom-in' || action === 'zoom-out') { zoom=Math.max(1,Math.min(3,zoom+(action==='zoom-in' ? .25 : -.25))); await drawPage(); }
         if (action === 'backup') download(JSON.stringify({course,document:doc,page,version,items},null,2),`notes-${page}.json`,'application/json');
-        if (action === 'reload' && confirm(t('读取云端将替换本机这一页草稿。请先导出草稿备份。继续？','Reloading replaces this local draft. Export a backup first. Continue?'))) { dirty=false; try { localStorage.removeItem(draftKey()); } catch {} await loadPage(page); }
+        if (action === 'reload' && confirm(t('读取云端将替换本机这一页草稿。请先导出草稿备份。继续？','Reloading replaces this local draft. Export a backup first. Continue?'))) {
+          const key=draftKey(), pending=pageWrites.get(key);
+          if(pending?.promise)await pending.promise.catch(()=>{});
+          if(operationEpoch!==epoch)return;
+          if(creatingBlank)await confirmBlank(creatingBlank);
+          const cloud=await ctx.api(route('notes'));
+          if(operationEpoch!==epoch)return;
+          pageWrites.delete(key); dirty=false;
+          try { localStorage.removeItem(key); } catch {}
+          await loadPage(page,cloud);
+        }
         if (action === 'image') {
           const canvas = document.createElement('canvas'), base=$('.note-sheet canvas'); canvas.width=base.width; canvas.height=base.height;
           const g=canvas.getContext('2d'); g.drawImage(base,0,0);
-          const svg=$('svg.note-ink').cloneNode(true); svg.querySelectorAll('[data-sticky-control]').forEach(el=>el.remove()); svg.setAttribute('xmlns','http://www.w3.org/2000/svg'); svg.setAttribute('width',canvas.width); svg.setAttribute('height',canvas.height);
+          const svg=$('svg.note-ink').cloneNode(true); svg.querySelectorAll('[data-sticky-control], [data-lasso-overlay]').forEach(el=>el.remove()); svg.setAttribute('xmlns','http://www.w3.org/2000/svg'); svg.setAttribute('width',canvas.width); svg.setAttribute('height',canvas.height);
           const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));
           try { const img=new Image(); img.src=url; await img.decode(); g.drawImage(img,0,0); canvas.toBlob(blob => { if(blob) download(blob,`notes-page-${page}.png`,'image/png'); }); } finally { URL.revokeObjectURL(url); }
         }
@@ -784,11 +926,39 @@
       const local=p=>[(p[0]-note.x)/note.w,(p[1]-note.y)/note.h];
       note.ink=note.ink.filter(ink=>!model.hit(ink,local(from),local(to),{width:r.width*note.w,height:r.height*note.h}));
     }
+    let lassoLine, movingNodes, dragBounds;
+    function updateLasso(p) {
+      if (gesture === 'ink-move') {
+        inkOffset = model.inkDelta(dragBounds, p[0]-stickyOrigin[0], p[1]-stickyOrigin[1]);
+        const translation = `translate(${inkOffset[0]*1000} ${inkOffset[1]*1000*Number(svg.dataset.ratio)})`;
+        for (const node of movingNodes) node.setAttribute('transform',translation);
+      } else {
+        const previous=lassoPath.at(-1);
+        if (previous && Math.hypot(p[0]-previous[0],p[1]-previous[1]) < .002) return;
+        lassoPath.push(p);
+        const sample=svg.createSVGPoint();
+        sample.x=p[0]*1000; sample.y=p[1]*1000*Number(svg.dataset.ratio);
+        lassoLine.points.appendItem(sample);
+      }
+    }
     finishGesture=cancel=>{
       if(pointer===undefined)return;
       const id=pointer;pointer=undefined;
       if(svg.hasPointerCapture(id))svg.releasePointerCapture(id);
-      if(gesture==='eraser' || gesture?.startsWith('sticky-')) {
+      if (gesture==='lasso') {
+        if (!cancel) selectedInk=model.lassoInk(items,lassoPath);
+        lassoLine=null; lassoPath=[];
+      } else if (gesture==='ink-move') {
+        if (!cancel && inkOffset.some(Boolean)) {
+          const moved=new Map(selectedInk.map(item=>[item,model.shiftInk(item,inkOffset)]));
+          const next=items.map(item=>moved.get(item) || item);
+          try {
+            model.validate({version,items:next});
+            remember(); items=next; selectedInk=[...moved.values()]; changed();
+          } catch(error) {status(error.message);}
+        }
+        movingNodes=null;
+      } else if(gesture==='eraser' || gesture?.startsWith('sticky-')) {
         const remaining=erasePreview;erasePreview=null;
         if(!cancel && JSON.stringify(remaining)!==initial) {items=remaining;undo.push(initial);if(undo.length>60)undo.shift();redo=[];changed();}
       } else if(stroke && !cancel) {remember();items.push(stroke);stroke=null;changed();}
@@ -797,12 +967,27 @@
     svg.addEventListener('pointerdown',e=>{
       if(busy || !pdf || pointer!==undefined || e.button>0)return;
       // Finger panning remains native, including pinch zoom; stylus/mouse can draw.
-      if(e.pointerType==='touch' && penOnly && ['pen','highlight','eraser'].includes(mode))return;
+      if(e.pointerType==='touch' && penOnly && ['pen','highlight','eraser','lasso'].includes(mode))return;
       if(e.pointerType==='touch' && mode==='hand' && !e.target.closest('[data-sticky],[data-media],[data-sticky-control]'))return;
       e.preventDefault();
       const p=point(e),target=e.target.closest('[data-index]'),index=target?Number(target.dataset.index):undefined;
       const sticky=items[index]?.type==='sticky'?items[index]:null;
       svg.focus({preventScroll:true});
+      if (mode==='lasso') {
+        pointer=e.pointerId; svg.setPointerCapture(pointer);
+        if (e.target.hasAttribute('data-ink-selection')) {
+          gesture='ink-move'; stickyOrigin=p; inkOffset=[0,0];
+          dragBounds=model.inkBounds(selectedInk);
+          movingNodes=[...svg.children].filter(node=>node.hasAttribute('data-ink-selection') ||
+            (node.hasAttribute('data-index') && selectedInk.includes(items[Number(node.dataset.index)])));
+        } else {
+          gesture='lasso'; lassoPath=[];
+          lassoLine=document.createElementNS(svg.namespaceURI,'polygon');
+          lassoLine.setAttribute('data-lasso-overlay','');
+          svg.append(lassoLine); updateLasso(p);
+        }
+        return;
+      }
       if(model.isMedia(items[index]) && mode==='hand') {
         selectedSticky=index; pointer=e.pointerId; svg.setPointerCapture(pointer);
         initial=JSON.stringify(items); erasePreview=items.slice(); stickyStart=items[index]; stickyOrigin=p;
@@ -839,6 +1024,7 @@
     });
     svg.addEventListener('pointermove',e=>{
       if(e.pointerId!==pointer)return;e.preventDefault();
+      if (gesture==='lasso' || gesture==='ink-move') {updateLasso(point(e));return;}
       if(gesture==='hand') {
         const scroll=$('.note-scroll');scroll.scrollLeft=pan.left+pan.x-e.clientX;scroll.scrollTop=pan.top+pan.y-e.clientY;return;
       }
@@ -863,7 +1049,10 @@
       }
       if(gesture!=='eraser' && !liveLine)paint();
     });
-    svg.addEventListener('pointerup',e=>{if(e.pointerId===pointer)finishGesture(false);});
+    svg.addEventListener('pointerup',e=>{if(e.pointerId===pointer){
+        if(gesture==='lasso' || gesture==='ink-move')updateLasso(point(e));
+        finishGesture(false);
+      }});
     svg.addEventListener('pointercancel',e=>{if(e.pointerId===pointer)finishGesture(true);});
     svg.addEventListener('lostpointercapture',e=>{if(e.pointerId===pointer)finishGesture(false);});
     const clipboardType = 'application/x-studybridge-sticky+json';
@@ -915,13 +1104,14 @@
         if (!event.shiftKey) {
           if (key === 'y' && event.ctrlKey) action = 'redo';
           if (key === 's') action = 'save';
+          if (key === 'd' && onCanvas && selectedInk.length) action='ink-copy';
           if (key === 'd' && selected) action = 'sticky-copy';
         }
       } else if (onCanvas && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
-        if (key === 'escape' && (pointer !== undefined || selected)) {
+        if (key === 'escape' && (pointer !== undefined || selected || selectedInk.length)) {
           event.preventDefault();
           if (pointer !== undefined) finishGesture(true);
-          else { selectedSticky = -1; paint(); }
+          else { selectedSticky = -1; selectedInk=[]; paint(); }
           return;
         }
         if (onCanvas && model.isMedia(items[selectedSticky])) {
@@ -1004,6 +1194,7 @@
   function build() {
     host=document.createElement('section'); host.className='course-notes';
     const icons={
+      lasso:'<path d="M6 17c-4-2-4-8 0-11s11-3 14 2-1 10-7 11c-4 1-8-1-7-4s6-2 5 2c0 3-2 5-5 5"/>',
       sticky:'<path d="M4 3h16v12l-5 6H4V3Zm11 18v-6h5M8 8h8M8 12h5"/>',
       hand:'<path d="M8 13V6a2 2 0 0 1 4 0v6-8a2 2 0 0 1 4 0v8-6a2 2 0 0 1 4 0v9c0 4-2.5 6-6 6h-1c-2 0-3.5-1-5-3l-4-5a2 2 0 0 1 3-2l1 1"/>',
       pen:'<path d="m15 5 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15l-1 5Z"/>',
@@ -1015,13 +1206,14 @@
     };
     const icon=id=>`<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icons[id]}</svg>`;
     const button=(id,zh,en)=>`<button type="button" data-note="${id}"${icons[id]?` class="note-icon-button" aria-label="${t(zh,en)}" title="${t(zh,en)}"`:''}>${icons[id]?icon(id):t(zh,en)}</button>`;
-    host.innerHTML=`<div class="note-picker"><div class="note-location">${picker('course',t('课程','Course'),t('选择课程','Choose a course'))}${picker('document',t('课程内容','Course content'),documentPlaceholder())}</div><div class="note-picker-actions">${button('new-blank','新建空白笔记','New blank note')}<label class="note-upload"><span aria-hidden="true">＋</span>${t('导入文件','Import file')}<input data-upload aria-label="${t('导入课件、文档、PDF 或图片','Import slides, a document, PDF or image')}" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg"></label>${button('study','在学习区查看','View in Study')}</div></div>
-    <div data-imports class="note-import-list" aria-live="polite" hidden></div><p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<input type="color" data-color value="${color}" aria-label="${t('颜色','Color')}"><select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
-    <div class="note-navigation">${button('pages','页面','Pages')}${button('add-page','添加空白页','Add blank page')}${button('prev','上一页','Previous')}<input type="number" data-page min="1" value="1" aria-label="${t('页码','Page')}"><span data-total></span>${button('next','下一页','Next')}${button('zoom-out','缩小','Zoom out')}${button('zoom-in','放大','Zoom in')}${button('save','保存','Save')}${button('pdf','导出完整 PDF','Export PDF')}<button type="button" data-note="cancel-export" hidden>${t('取消导出','Cancel export')}</button>${button('focus','专注书写','Focus')}<details><summary>${t('更多','More')}</summary><a data-download-original download hidden>${t('下载原文件','Download original file')}</a>${button('image','导出当前页图片','Export page image')}${button('backup','导出草稿','Export draft')}${button('reload','重新读取云端','Reload cloud')}</details></div>
+    host.innerHTML=`<div class="note-picker"><div class="note-location">${picker('course',t('课程','Course'),t('选择课程','Choose a course'))}${picker('document',t('课程内容','Course content'),documentPlaceholder())}</div><div class="note-picker-actions"><span class="note-create-paper">${button('new-blank','新建空白笔记','New blank note')}<button type="button" data-note="paper-new" aria-haspopup="dialog">${t('模板','Paper')}<span class="note-paper-value"> · <span data-new-paper-name>${t(...paperNames[preferredPaper()])}</span></span> ▾</button></span><label class="note-upload"><span aria-hidden="true">＋</span>${t('导入文件','Import file')}<input data-upload aria-label="${t('导入课件、文档、PDF 或图片','Import slides, a document, PDF or image')}" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg"></label>${button('study','在学习区查看','View in Study')}</div></div>
+    <div data-imports class="note-import-list" aria-live="polite" hidden></div><p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['lasso','套索','Lasso'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<button type="button" data-note="ink-copy" hidden>${t('复制选中笔迹','Duplicate selected ink')}</button><input type="color" data-color value="${color}" aria-label="${t('颜色','Color')}"><select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
+    <div class="note-navigation">${button('pages','页面','Pages')}${button('add-page','添加空白页','Add blank page')}${button('prev','上一页','Previous')}<input type="number" data-page min="1" value="1" aria-label="${t('页码','Page')}"><span data-total></span>${button('next','下一页','Next')}${button('zoom-out','缩小','Zoom out')}${button('zoom-in','放大','Zoom in')}${button('save','保存','Save')}${button('pdf','导出完整 PDF','Export PDF')}<button type="button" data-note="cancel-export" hidden>${t('取消导出','Cancel export')}</button>${button('focus','专注书写','Focus')}<details><summary>${t('更多','More')}</summary>${button('paper-change','更换整本纸张','Change notebook paper')}<a data-download-original download hidden>${t('下载原文件','Download original file')}</a>${button('image','导出当前页图片','Export page image')}${button('backup','导出草稿','Export draft')}${button('reload','重新读取云端','Reload cloud')}</details></div>
     <div class="note-pages-work"><nav data-page-list hidden aria-label="${t('页面','Pages')}"></nav><div class="note-scroll"><div class="note-sheet"><canvas></canvas><svg class="note-ink" tabindex="0" aria-keyshortcuts="Delete Backspace" xmlns="http://www.w3.org/2000/svg" aria-label="${t('课件标注画布','Annotation canvas')}"></svg></div></div></div>
     <div data-media-tools class="note-sticky-tools" hidden>${button('map-edit','编辑导图','Edit map')}${button('media-delete','删除选中对象','Delete selection')}<span>${t('浏览模式下拖动可移动，拖动边角可缩放。','In Browse, drag to move or drag an edge to resize.')}</span></div>
     <div data-sticky-tools class="note-sticky-tools" hidden inert aria-label="${t('便签操作','Sticky note actions')}">${button('sticky-text','编辑文字','Edit note text')}${button('sticky-copy','复制便签','Duplicate note')}${button('sticky-delete','删除便签','Delete note')}<label>${t('背景','Background')}<input type="color" data-sticky-color value="#fff2a8" aria-label="${t('便签背景颜色','Sticky note background')}"></label><span>${t('切换画笔可在便签上手写','Use the pen to write on the note')}</span></div>
     </div>
+    <dialog data-paper-dialog aria-labelledby="note-paper-title"><h3 id="note-paper-title"></h3><div class="note-paper-options">${model.paperTypes.map(type=>`<button type="button" data-note="paper-choice" data-paper-choice="${type}"><svg viewBox="0 0 160 108" aria-hidden="true"><path d="${model.paperPattern(type,160,108)}" fill="none" stroke="currentColor" stroke-width="${model.paperLineWidth(type)}" stroke-linecap="${type==='dotted'?'round':'butt'}"/></svg><span>${t(...paperNames[type])}</span></button>`).join('')}</div>${button('paper-cancel','取消','Cancel')}</dialog>
     <dialog data-filing-dialog><form method="dialog"><p></p><label>${t('归属课程','Destination course')}<select required></select></label><div><button value="cancel" formnovalidate>${t('取消','Cancel')}</button><button value="save">${t('归档并打开','File and open')}</button></div></form></dialog>
     <dialog data-map-dialog><form method="dialog"><label>${t('思维导图','Mind map')}<textarea rows="8" maxlength="1800" aria-describedby="note-map-format"></textarea></label><p id="note-map-format">${t('每行一个主题。子主题比上一级多缩进两个空格。','Use one topic per line. Indent child topics with two more spaces.')}</p><div><button value="cancel" formnovalidate>${t('取消','Cancel')}</button><button value="save">${t('完成','Done')}</button></div></form></dialog>
     <dialog data-text-dialog><form method="dialog"><label>${t('文字笔记（清空可删除）','Text note (empty to delete)')}<textarea maxlength="4000" rows="6"></textarea></label><div><button value="cancel">${t('取消','Cancel')}</button><button value="save">${t('完成','Done')}</button></div></form></dialog>`;
@@ -1031,53 +1223,7 @@
     const ipad = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     return ipad || window.matchMedia('(pointer: coarse) and (min-width: 701px) and (min-height: 600px)').matches;
   }
-  const tabletLayout = window.matchMedia?.('(min-width: 901px) and (pointer: coarse)');
-  let tabletMenu;
-
-  function syncTabletMenu() {
-    const shell = document.getElementById('courseNotesSlot')?.closest('.app-shell:not(.admin-shell)');
-    const sidebar = tabletLayout?.matches && shell?.querySelector(':scope > .sidebar');
-    const header = sidebar && shell.querySelector(':scope > .workspace > .page-header');
-    if (tabletMenu && (tabletMenu.sidebar !== sidebar || tabletMenu.header !== header)) {
-      tabletMenu.remove();
-      tabletMenu = null;
-    }
-    if (!header || !sidebar.showPopover) return;
-    if (!tabletMenu) {
-      const trigger = document.createElement('button');
-      const close = document.createElement('button');
-      trigger.type = close.type = 'button';
-      trigger.className = 'note-menu-trigger';
-      close.className = 'note-menu-close';
-      sidebar.popover = 'auto';
-      trigger.popoverTargetElement = close.popoverTargetElement = sidebar;
-      close.popoverTargetAction = 'hide';
-      function choose(event) {
-        const link = event.target.closest('[data-page], [data-action^="mode-"]');
-        if (!link || !sidebar.matches(':popover-open')) return;
-        sidebar.hidePopover();
-        if (link.dataset.page === 'tools') {
-          event.stopPropagation();
-          trigger.focus({preventScroll:true});
-        }
-      }
-      sidebar.addEventListener('click', choose);
-      header.prepend(trigger);
-      sidebar.prepend(close);
-      tabletMenu = {sidebar, header, trigger, close, remove() {
-        sidebar.removeEventListener('click', choose);
-        sidebar.removeAttribute('popover');
-        trigger.remove();
-        close.remove();
-      }};
-    }
-    tabletMenu.trigger.textContent = t('主菜单','Main menu');
-    tabletMenu.close.textContent = t('收起菜单','Close menu');
-  }
-  tabletLayout?.addEventListener('change', syncTabletMenu);
-
   async function mount(context) {
-    syncTabletMenu();
     if (host && (owner!==context.userId || !document.getElementById('courseNotesSlot'))) finishGesture(false);
     ctx=context;
     if (owner!==ctx.userId) {
@@ -1085,7 +1231,7 @@
       thumbnailObserver?.disconnect(); thumbnailSource=null;
       courseDocuments.clear();documentRequest=null;creatingBlank=null;blankRecords.clear();
       clearTimeout(importTimer);importList=[];uploads.clear();importSequence++;
-      epoch++; saving=null; busy=false; stroke=null;selectedSticky=-1;
+      epoch++; pageWrites.clear(); busy=false; stroke=null;selectedSticky=-1;
       clearTimeout(timer); if(pdf) void pdf.destroy(); host=null; pdf=null; course='';doc=''; dirty=false;owner=ctx.userId;items=[]; undo=[];redo=[];
     }
     const slot=document.getElementById('courseNotesSlot'); if(!slot || !owner) return;
@@ -1105,6 +1251,11 @@
     select.value = course; syncPickers(); syncControls();
     if (!course && ctx.courseId) await openCourse(ctx.courseId);
   }
+  window.addEventListener('online',()=>{
+    if(!owner)return;
+    for(const job of pageWrites.values()) if(job.key!==draftKey())void flushPage(job).catch(()=>{});
+    if(dirty || creatingBlank)void save().catch(()=>{});
+  });
   window.addEventListener('beforeunload',e=>{finishGesture(false);if(dirty){backup();e.preventDefault();e.returnValue='';}});
   window.StudyBridgeCourseNotes={mount,openCourse};
 })();

@@ -1,5 +1,21 @@
 [
   {
+    "id": "classroom-paper-templates",
+    "commit": "5d323ba5e6c36161d2cabb417e3d73a3847efacb",
+    "betaDate": "2026-12-08",
+    "area": ["课堂笔记", "Classroom notes"],
+    "title": ["五种笔记纸张模板", "Five notebook paper templates"],
+    "detail": ["新建笔记时可预览并选择空白、横线、方格、点阵或康奈尔纸。整本换纸会保留笔迹，加页与导出也会沿用模板。", "Preview and choose plain, ruled, grid, dotted or Cornell paper. Changing a notebook’s paper preserves ink, and new pages and exports use the same pattern."]
+  },
+  {
+    "id": "classroom-ink-navigation",
+    "commit": "5c92b5066c39307de72ac0ffb5415ba11be5daa5",
+    "betaDate": "2026-12-08",
+    "area": ["课堂笔记", "Classroom notes"],
+    "title": ["套索编辑、笔迹同步与平板侧栏", "Lasso editing, ink sync and tablet navigation"],
+    "detail": ["套索可成组移动或复制笔迹并撤销。重新联网后会重试同步，宽屏平板进入工具时保留左侧目录。", "Move or duplicate selected ink and undo the action. Pending changes retry when connectivity returns, and wide tablets keep the sidebar when entering Tools."]
+  },
+  {
     "id": "study-answer-depth-and-bold-labels",
     "commit": "61af474825a8f363adaf3ff90ee2ddccc6f35330",
     "betaDate": "2026-12-08",

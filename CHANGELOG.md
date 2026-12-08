@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study chat answer detail
+
+- Adapt explanations to the selected thinking effort and the conversation. Deep develops substantive answers while simple confirmations and explicit requests for brevity stay concise.
+
 ## Unreleased — Classroom notes in private beta
 
 - Make new blank notebook pages writable before cloud creation completes, and recover pending notebooks and ink after a lost response.

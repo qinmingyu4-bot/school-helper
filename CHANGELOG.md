@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study chat layout
+
+- Give the question its own row, with a plus button for attachments at the lower left and the thinking effort selector beside the round send or stop button at the lower right. The sample course uses the same input layout.
+
 ## Unreleased — SB Sheets dependency security
 
 - Update the ZIP library used by ExcelJS to resolve CVE-2026-59972 in the SB Sheets dependency tree.

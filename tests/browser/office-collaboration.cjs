@@ -165,6 +165,21 @@ async function checkSlidesOpening(page, base) {
   console.log("Slides: rapid tool switching, pending navigation click and retry passed");
 }
 
+async function checkStudyComposerLayout(page) {
+  const row = page.locator(".study-workspace .composer-light .compose-row");
+  const effort = row.locator("#studyThinkingEffort");
+  const [input, attach, choice, send] = await Promise.all(
+    ["#chatInput", ".attach", ".study-thinking-control", ".send"].map(selector => row.locator(selector).boundingBox())
+  );
+  assert.ok(input && attach && choice && send, "The input and all three controls must be visible");
+  assert.ok(input.y + input.height <= Math.min(attach.y, choice.y, send.y), "The question has its own row");
+  assert.ok(attach.x + attach.width <= choice.x && choice.x + choice.width <= send.x, "Controls must not overlap");
+  assert.ok(Math.abs(input.x - attach.x) < 2 && Math.abs(input.x + input.width - send.x - send.width) < 2,
+    "The input spans from the plus button to the send button");
+  await effort.selectOption("high");
+  assert.equal(await effort.inputValue(), "high");
+}
+
 async function checkHeavyCourse(page, context, base) {
   const course = await context.request.post(base + "/api/courses", { data: { name: "Performance course" } });
   assert.equal(course.status(), 201);
@@ -196,6 +211,7 @@ async function checkHeavyCourse(page, context, base) {
     const chat = page.locator(".study-workspace .chat-area");
     await chat.getByText(/Course chat 79/).waitFor();
     const input = page.locator("#chatInput");
+    await checkStudyComposerLayout(page);
     await input.fill("Draft while materials load");
     const scroll = await chat.evaluate(node => { node.scrollTop = 180; return node.scrollTop; });
     assert.ok(scroll > 0);
@@ -283,6 +299,7 @@ async function checkMobileNavigation(browser, base) {
     await study.tap();
     await draft.waitFor();
     await page.locator(".course-chat-status").waitFor({ state: "hidden" });
+    await checkStudyComposerLayout(page);
     await draft.fill("Draft survives mobile back");
     const input = await draft.elementHandle();
     await shell.evaluate(node => {

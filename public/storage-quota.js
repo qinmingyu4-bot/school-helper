@@ -82,7 +82,7 @@
       dialog.className = "storage-quota-dialog";
       dialog.setAttribute("aria-labelledby", "uploadStorageTitle");
       dialog.innerHTML = '<header class="dialog-heading"><h2 id="uploadStorageTitle">' + t("上传空间") + '</h2><button type="button" data-storage-close aria-label="' + t("关闭") + '">×</button></header>'
-        + '<div class="dialog-body"></div><div class="dialog-footer"><button type="button" data-storage-plus hidden>' + t("查看 Plus") + '</button>'
+        + '<div class="dialog-body"></div><div class="dialog-footer"><button type="button" data-storage-plus hidden>' + t("查看会员套餐") + '</button>'
         + '<button type="button" data-storage-request disabled>' + t("申请加购 1 GiB") + '</button></div>';
       const panel = dialog;
       panel.querySelector("[data-storage-close]").onclick = () => panel.close();
@@ -146,7 +146,7 @@
       + quotaMetric("近 7 天上传受阻", report.blocked)
       + quotaMetric("待处理加购申请", report.requests) + '</dl>'
       + (list.length ? '<ul class="admin-usage-list">' + list.map(row =>
-        '<li class="storage-admin-account"><span><b>' + escapeHtml(row.name || row.userId) + '</b><small> · ' + t(row.tier === "plus" ? "Plus 用户" : "普通用户") + ' · ' + usageLine(row)
+        '<li class="storage-admin-account"><span><b>' + escapeHtml(row.name || row.userId) + '</b><small> · ' + ui.membershipLabel(row.tier) + ' · ' + usageLine(row)
         + ' · ' + t(status(row)) + '</small>' + (row.lastBlockedAt ? '<small> · ' + t("最近上传受阻") + ' ' + escapeHtml(new Date(row.lastBlockedAt).toLocaleString()) + '</small>' : '')
         + '</span>' + (row.requestId ? '<button type="button" data-action="grant-storage" data-user-id="' + escapeHtml(row.userId)
           + '" data-request-id="' + escapeHtml(row.requestId) + '">' + t("开通额外 1 GiB") + '</button>' : '') + '</li>').join("") + '</ul>'

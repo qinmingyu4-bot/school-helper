@@ -5,6 +5,51 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+查看套餐|View plans
+查看 Plus 套餐|View Plus plans
+选择你的学习方案|Choose your study plan
+确认会员卡|Review your pass
+模拟收银台|Simulated checkout
+模拟付款成功|Simulate payment success
+模拟付款失败|Simulate payment failure
+模拟退款已完成|Simulated refund completed
+‹ 返回|‹ Back
+普通版|Free
+日常学习，从这里开始。|For everyday study.
+基础方案|Base plan
+当前方案|Current plan
+免费使用|Free to use
+标准每周 AI 额度|Standard weekly AI allowance
+512 MiB 基础上传空间|512 MiB of base upload storage
+课程资料、笔记和学习对话|Course files, notes and study chats
+Plus 月卡|Plus monthly pass
+适合接下来一个月的集中学习。|For a focused month of study.
+选择月卡|Choose monthly
+一次性购买 · 手动续费|One-time purchase · Manual renewal
+每周 AI 额度为普通版的 4 倍|4× the weekly AI allowance of Free
+5 GiB 基础上传空间|5 GiB of base upload storage
+保留已有课程和学习记录|Keep your courses and study history
+Plus 学期卡|Plus semester pass
+一次购买，覆盖 120 天的学习。|One purchase for 120 days of study.
+120 天|120 days
+选择学期卡|Choose semester
+比连续买 4 张月卡省 CAD 9.97|Save CAD 9.97 versus four monthly passes
+与月卡相同的 Plus 权益|Same Plus benefits as the monthly pass
+提前续费，剩余天数接续|Renew early to extend remaining time
+正式购买时，Stripe 收银台将显示适用税费及最终总额。|At live checkout, Stripe shows applicable taxes and the final total.
+我确认所选价格与有效期。本次为一次性购买，到期手动续费。|I confirm the price and duration. This is a one-time purchase with manual renewal.
+前往模拟付款|Continue to simulated payment
+暂不付款|Leave unpaid
+刷新模拟付款状态|Refresh simulated payment status
+模拟订单已完成。测试账号的实际会员权益以账号资料为准。|The simulated order is complete. Your account profile shows your actual membership.
+返回套餐|Back to plans
+模拟全额退款|Simulate a full refund
+重新确认订单|Review order again
+继续原订单|Resume order
+关闭订单|Close order
+套餐预览中的付款为模拟操作。正式购买请前往订阅与账单。|Payments in the plan preview are simulated. Open Billing to purchase a pass.
+测试服体验 · 拟定价格 · 所有付款均为模拟|Beta preview · Proposed prices · All payments are simulated
+正在确认付款|Confirming payment
 待发布更新|Pending releases
 首次上测试服|First on beta
 今天进入测试|On beta today
@@ -952,6 +997,11 @@ Google 可直接进入，首次使用将自动创建普通账号。|Continue wit
 设置|Settings
 完善学校和专业|Add your school and major
 Plus 用户|Plus member
+Pro 用户|Pro member
+StudyBridge 会员|StudyBridge Membership
+查看会员套餐|View membership plans
+请选择普通用户、Plus、Pro 或 Co-admin。|Choose Standard, Plus, Pro, or Co-admin.
+Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through the developer console.
 普通用户|Standard member
 未设置|Not set
 {0} · 还有 {1}|{0} · in {1}
@@ -1395,7 +1445,7 @@ Plus 邀请码已生成。|Plus invitation created.
 权限角色|Role
 Co-admin（同时为 Plus）|Co-admin (includes Plus)
 生成邀请码|Create invitation
-共 {0} 人 · 普通 {1} · Plus {2}|{0} users · Standard {1} · Plus {2}
+共 {0} 人 · 普通 {1} · Plus {2} · Pro {3}|{0} users · Standard {1} · Plus {2} · Pro {3}
 密码重置申请|Password reset requests
 管理邀请码、用户、系统状态和密码重置申请。|Manage invitations, users, system status and password resets.
 注册为 Plus|Register as Plus

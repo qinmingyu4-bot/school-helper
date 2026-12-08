@@ -149,7 +149,7 @@
       `${ui.text(key === "general" ? "自由问答" : globalThis.StudyBridgeStudyModes.getMode(key)?.label || key)} ${number(count)}`);
     return coverage(data) + metricRows([
       ["注册时间", date(user.createdAt)],
-      ["账号类型", ui.text(user.membershipTier === "plus" ? "Plus 用户" : "普通用户")],
+      ["账号类型", ui.membershipLabel(user.membershipTier)],
       ["最近活跃时间", date(user.lastSeenAt)],
       ["活跃天数", number(data.activeDays)],
       ["创建课程数", number(data.courses)],

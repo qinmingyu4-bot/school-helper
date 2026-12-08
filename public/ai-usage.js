@@ -16,17 +16,17 @@
   function markup(data, error = "") {
     if (!data) return `<p role="status">${esc(error || ui.text("正在读取 AI 额度…"))}</p>${refreshButton()}`;
     if (data.unlimited) return `<div class="ai-usage-title"><strong>${ui.text("AI 额度")}</strong><span>${ui.text("不限额")}</span></div>
-      <p>${ui.text("Co-admin 账号不受每周 AI 额度限制。")}</p>${refreshButton()}
+      <p>${ui.text("Co-admin 账号不受每周 AI 额度限制。")}</p>${refreshButton()} <button type="button" data-usage-plans>${ui.text("查看会员套餐")}</button>
       ${error ? `<p role="status">${esc(error)}</p>` : ""}`;
     const percent = Math.floor(data.remainingUsd / data.limitUsd * 100);
     const reset = data.resetsAt ? `${ui.text("恢复时间")} · ${new Date(data.resetsAt).toLocaleString(ui.locale())}` : ui.text("首次使用 AI 后，每 7 天恢复额度。");
-    return `<div class="ai-usage-title"><strong>${ui.text("本周 AI 额度")} · ${ui.text(data.tier === "plus" ? "Plus 用户" : "普通用户")}</strong><span>${ui.text("剩余")} ${percent}%</span></div>
+    return `<div class="ai-usage-title"><strong>${ui.text("本周 AI 额度")} · ${ui.membershipLabel(data.tier)}</strong><span>${ui.text("剩余")} ${percent}%</span></div>
       <progress max="100" value="${percent}" aria-label="${ui.text("剩余 AI 额度")}"></progress>
       <p>${esc(reset)}</p>
       ${data.pendingUsd ? `<p>${ui.text("正在生成的任务已暂留部分额度，完成后按实际用量结算。")}</p>` : ""}
       ${data.estimatedUsd ? `<p>${ui.text("部分请求缺少实际用量，余额包含预估扣额；历史中断扣额可联系管理员核对。")}</p>` : ""}
       ${data.remainingUsd <= 0 ? `<p role="status">${ui.text("本周 AI 额度已用完，将在恢复时间自动补充。")}</p>` : ""}
-      <div class="ai-usage-actions">${refreshButton()}${data.canUpgrade ? `<button type="button" data-usage-upgrade>${ui.text("升级 Plus")}</button>` : data.tier === "standard" ? `<span>${ui.text("充值开放后可升级 Plus，获得 4 倍每周额度。")}</span>` : ""}</div>
+      <div class="ai-usage-actions">${refreshButton()}${data.canUpgrade ? `<button type="button" data-usage-upgrade>${ui.text("升级 Plus")}</button>` : `<button type="button" data-usage-plans>${ui.text("查看会员套餐")}</button>`}</div>
       ${error ? `<p role="status">${esc(error)}</p>` : ""}`;
   }
   function create({ request, getUser, openBilling, doc = document }) {
@@ -119,7 +119,7 @@
     });
     doc.addEventListener("click", (event) => {
       if (event.target.closest("[data-usage-refresh]")) void manualRefresh();
-      if (event.target.closest("[data-usage-upgrade]") && data?.canUpgrade && getUser()?.id === userId) { expanded = false; render(); openBilling(); }
+      if ((event.target.closest("[data-usage-plans]") || (event.target.closest("[data-usage-upgrade]") && data?.canUpgrade)) && userId && getUser()?.id === userId) { expanded = false; render(); openBilling(); }
       if (event.target.closest('[data-settings-section="usage"]')) { render(); void refresh(true); }
     });
     const timer = setInterval(() => { if (!doc.hidden) void refresh(); }, 15000);

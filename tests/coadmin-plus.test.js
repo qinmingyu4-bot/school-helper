@@ -32,6 +32,10 @@ for (const mode of ["local", "dynamodb"]) test(mode + ": shared monthly Plus gra
   await db.updateUser("higher", { membershipTier: "pro" });
   for (const id of ["a", "b", "owner", "higher"]) await assert.rejects(upgrade("a", id, "guard"), {statusCode:400});
   await assert.rejects(issue("other", "blocked"), {statusCode:403});
+  await db.setUserAccess("target", "pro", "creator", "standard", []);
+  await assert.rejects(upgrade("a","target","protect-pro"), {statusCode:400});
+  assert.equal((await db.getUser("target")).membershipTier, "pro");
+  await db.setUserAccess("target", "standard", "creator", "pro", []);
   const billing = { mode: "alipay-live", entitlementExpiresAt: after.getTime() };
   if (db.dynamo) await db.dynamo.put("USER#paid", "BILLING#alipay-live", "billing", billing);
   else await db.local.write(s => { s.alipayLive = { paid: billing }; });

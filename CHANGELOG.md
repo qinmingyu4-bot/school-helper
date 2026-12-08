@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Stripe payment setup
+
+- A card verification failure allows an independently verified Alipay channel to open. Deployment now identifies the failed check without disclosing customer or credential data.
+
+
 ## Unreleased — Course chat history
 
 - Course chat history is available next to New chat, including on mobile. Delayed directory responses preserve the newest list.

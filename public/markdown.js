@@ -1,11 +1,12 @@
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory(require("markdown-it"), require("./math"), require("./study-source-links"), (value) => value);
-  else root.StudyBridgeMarkdown = factory(root.markdownit, root.StudyBridgeMath, root.StudyBridgeStudySourceLinks, (value) => root.StudyBridgeI18n?.text(value) || value);
-})(typeof globalThis !== "undefined" ? globalThis : this, function (MarkdownIt, math, sourceLinks, text) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("markdown-it"), require("./math"), require("./study-source-links"), require("./reply-illustrations"), (value) => value);
+  else root.StudyBridgeMarkdown = factory(root.markdownit, root.StudyBridgeMath, root.StudyBridgeStudySourceLinks, root.StudyBridgeIllustrations, (value) => root.StudyBridgeI18n?.text(value) || value);
+})(typeof globalThis !== "undefined" ? globalThis : this, function (MarkdownIt, math, sourceLinks, illustrations, text) {
   "use strict";
 
   const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
   math.install(markdown);
+
   // A colon next to Chinese body text can stop CommonMark from closing **.
   // Recognize plain Chinese labels inline so escapes, code and math retain their own syntax.
   const boldLabel = /\*\*(\p{Script=Han}[\p{L}\p{N} ·、（）()\-]*[:：])([ \t\u3000]*)\*\*(?!\*)/uy;
@@ -87,17 +88,40 @@
       `<li><a href="${escape(href)}" data-study-source="">${escape(label)}</a></li>`).join("");
     return `<details class="study-source-disclosure"><summary>${escape(text("来源"))}</summary><ul>${rows}</ul></details>\n`;
   };
-  // Keep untrusted output from fetching tracking images or rendering raw HTML.
-  markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tokens[index].content);
+  // Allow public article references only in assistant replies, at most once per topic.
+  // Embedded Markdown links already have an anchor; avoid nesting a second one.
+  markdown.core.ruler.after("inline", "reply_illustrations", state => {
+    if (!state.env?.illustrated || !illustrations) return;
+    const seen = new Set();
+    for (const block of state.tokens) {
+      let linkDepth = 0;
+      for (const token of block.children || []) {
+        if (token.type === "link_open") linkDepth++;
+        if (token.type === "link_close") linkDepth--;
+        if (linkDepth || token.type !== "image" || seen.size >= 3) continue;
+        const topic = illustrations.subject(token.attrGet("src"));
+        if (!topic) continue;
+        const article = illustrations.articleUrl(topic.lang, topic.title);
+        if (seen.has(article)) continue;
+        seen.add(article);
+        token.meta = { article, title: topic.title };
+      }
+    }
+  });
+  markdown.renderer.rules.image = (tokens, index) => {
+    const token = tokens[index], escape = markdown.utils.escapeHtml;
+    if (!token.meta?.article) return escape(token.content);
+    return `<sb-reply-image><a href="${escape(token.meta.article)}" target="_blank" rel="noopener noreferrer">${escape(token.content || token.meta.title)}</a></sb-reply-image>`;
+  };
   markdown.renderer.rules.table_open = (tokens, index, options, env, renderer) => {
     tokens[index].attrJoin("class", "markdown-table");
     return '<div class="markdown-table-wrap">' + renderer.renderToken(tokens, index, options);
   };
   markdown.renderer.rules.table_close = () => "</table></div>\n";
 
-  const render = (text) => markdown.render(String(text || ""));
-  function renderBlocks(text) {
-    const env = {}, tokens = markdown.parse(String(text || ""), env);
+  const render = (text, illustrated = false) => markdown.render(String(text || ""), { illustrated });
+  function renderBlocks(text, illustrated = false) {
+    const env = { illustrated }, tokens = markdown.parse(String(text || ""), env);
     const renderer = markdown.renderer, blocks = [];
     let html = "";
     for (let i = 0; i < tokens.length; i++) {
@@ -111,16 +135,16 @@
     return blocks;
   }
   const rendered = new WeakMap();
-  function renderInto(element, text) {
+  function renderInto(element, text, illustrated = false) {
     const source = String(text || "");
     const previous = rendered.get(element);
-    if (previous?.source === source) return;
+    if (previous?.source === source && previous.illustrated === illustrated) return;
     // Parse the complete source so late reference definitions, lists, code fences
     // and formulas retain normal Markdown semantics. Keep unchanged DOM blocks
     // mounted so their layout, text selection and table scroll positions survive.
     // Compare HTML before parsing DOM: completed blocks need neither new nodes
     // nor layout. Full-token rendering also updates earlier reference links.
-    const htmlBlocks = renderBlocks(source), blocks = [];
+    const htmlBlocks = renderBlocks(source, illustrated), blocks = [];
     if (!previous) element.replaceChildren();
     for (let i = 0; i < htmlBlocks.length; i++) {
       const html = htmlBlocks[i], old = previous?.blocks[i];
@@ -133,7 +157,7 @@
       blocks.push({ html, nodes });
     }
     previous?.blocks.slice(blocks.length).forEach((block) => block.nodes.forEach((node) => node.remove()));
-    rendered.set(element, { source, blocks });
+    rendered.set(element, { source, illustrated, blocks });
   }
 
   return { render, renderBlocks, renderInto };

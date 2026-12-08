@@ -24,6 +24,8 @@ async function deployment(t) {
   const previous = git("rev-parse", "HEAD");
   await fs.copyFile(path.join(__dirname, "../scripts/release-backup.js"), path.join(root, "scripts/release-backup.js"));
   await fs.copyFile(path.join(__dirname, "../scripts/deploy-release.sh"), path.join(root, "scripts/deploy-release.sh"));
+  await fs.writeFile(path.join(root, "scripts/install-notes-converter.sh"),
+    'test "$1" = main && test "$2" = "$(id -un)" && echo "prepare notes converter" >> "$DEPLOY_TEST_LOG"\n');
   await fs.copyFile(path.join(__dirname, "../scripts/configure-web-push.js"), path.join(root, "scripts/configure-web-push.js"));
   await fs.writeFile(path.join(root, "package.json"), '{"version":"1.1.107"}');
   await fs.writeFile(path.join(root, "public/app.js"), 'const VERSION = "1.1.107";');
@@ -93,7 +95,7 @@ test("deployment backs up private data before installing the exact release and r
   assert.equal(manifest.mode, "local");
   assert.equal(await fs.readFile(path.join(backup, "environment.env"), "utf8"), "SESSION_SECRET=fixture-only\n");
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(backup, "database.json"), "utf8")), JSON.parse(d.data));
-  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\n");
+  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nprepare notes converter\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\n");
   assert.equal((await fs.readdir(d.root)).some(name => name.startsWith(".studybridge-deploy.")), false);
 });
 

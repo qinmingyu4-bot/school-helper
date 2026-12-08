@@ -35,6 +35,33 @@ async function run(){
       return {context,r,course:(await response.json()).course};
     }
     const first=await learner('notes-a'), second=await learner('notes-b');
+    for(const [width,touch] of [[1440,false],[1180,true]]) {
+      const context=await browser.newContext({baseURL:base,storageState:await first.context.storageState(),
+        viewport:{width,height:820},hasTouch:touch,isMobile:touch});
+      try {
+        const ui=await context.newPage();
+        await ui.goto(base+'/app?page=community');
+        const sidebar=ui.locator('.app-shell > .sidebar');
+        const edge=()=>sidebar.evaluate(el=>{
+          const r=el.getBoundingClientRect();
+          return {left:r.left,width:r.width,scrollX:window.scrollX};
+        });
+        await sidebar.locator('[data-page=community][aria-current=page]').waitFor();
+        const expected=await edge();
+        assert.ok(expected.width>150 && expected.left===0);
+        for(const section of ['classmates','schedule','tools']){
+          await sidebar.locator('[data-page='+section+']').click();
+          await sidebar.locator('[data-page='+section+'][aria-current=page]').waitFor();
+          assert.deepEqual(await edge(),expected);
+        }
+        for(const tool of ['notes','docs','sheets','slides','images','notes']){
+          await ui.locator('.tools-tabs [data-tool='+tool+']').click();
+          await ui.locator('.tools-tabs [data-tool='+tool+'][aria-pressed=true]').waitFor();
+          if(tool==='notes')await ui.locator('#courseNotesSlot .course-notes').waitFor();
+          assert.deepEqual(await edge(),expected);
+        }
+      } finally {await context.close();}
+    }
     const page=await first.context.newPage();
     // Mount the shipped editor against the real HTTP session and static PDF.js assets.
     await page.route('**/notes-integration',r=>r.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/course-notes.css"><div id="courseNotesSlot"></div><script src="/course-notes-model.js"></script><script src="/course-notes.js"></script>'}));
@@ -203,7 +230,24 @@ async function run(){
     await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Save temporarily unavailable'));
     assert.equal(await page.locator('[data-course]').inputValue(),first.course.id);
     assert.equal(await page.locator('[data-document]').inputValue(),'doc_'+slideId);
+    // Even with a failed write on the old page, the next sheet accepts ink.
+    await page.locator('[data-note=new-blank]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-document]').value.startsWith('doc_blank_') &&
+      !document.querySelector('[data-mode=pen]').disabled);
+    const nextBlank=await page.locator('[data-document]').inputValue();
+    assert.notEqual(nextBlank,blankId);
+    await ink.click({position:{x:50,y:45}});
+    await page.locator('[data-note=save]').click();
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Saved to cloud'));
+    const nextPath='/api/courses/'+first.course.id+'/notes/'+nextBlank+'?page=1';
+    const nextItems=(await (await first.r.get(nextPath)).json()).items;
+    assert.equal(nextItems.length,1);
+    assert.equal(nextItems[0].type,'pen');
     await page.unroute('**'+openedSlide);
+    const retried=page.waitForResponse(res=>res.url().endsWith(openedSlide) && res.request().method()==='PUT' && res.ok());
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await retried;
+    assert.deepEqual((await (await first.r.get(nextPath)).json()).items,nextItems);
     await chooseCourse(otherCourse.id);
     await page.waitForFunction(()=>document.querySelector('.note-work').hidden);
     assert.ok((await (await first.r.get(openedSlide)).json()).items.some(item=>item.type==='pen'));

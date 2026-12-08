@@ -1,5 +1,13 @@
 [
   {
+    "id": "classroom-note-material-imports",
+    "commit": "a39997c25779814f8e9cf72e8b9c43a6d14d7938",
+    "betaDate": "2026-12-08",
+    "area": ["工具 · 课堂笔记", "Tools · Classroom notes"],
+    "title": ["课件批注与空白笔记", "Course handouts and blank notebooks"],
+    "detail": ["导入 Word、PPT、PDF 或图片后，可在固定页面上批注并下载原文件。课件在后台准备时可以继续写当前笔记。空白笔记支持插图、思维导图和按页浏览。", "Import Word, PowerPoint, PDF or images, annotate fixed pages and download the original. Keep writing while a handout is prepared. Blank notebooks support images, mind maps and numbered pages."]
+  },
+  {
     "id": "study-thinking-effort",
     "commit": "428705884685ac08c18aa8177c03cc8e432403c0",
     "betaDate": "2026-12-08",

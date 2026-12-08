@@ -65,6 +65,33 @@ sudo -n cp -a "$staging/." "$release/"
 sudo -n chown -R root:root "$release"
 sudo -n chmod 755 "$release"
 
+# Exercise the installed converter under the same identity as the beta app.
+# These synthetic files stay in memory and do not touch any tester's courses.
+(
+  cd "$release"
+  sudo -n -u studybridge-beta /usr/bin/node - <<'NODE'
+const { Document, Packer, Paragraph } = require("docx");
+const Presentation = require("pptxgenjs");
+const { PDFDocument } = require("pdf-lib");
+const { convertOffice } = require("./lib/note-import");
+async function check() {
+  const word = new Document({ sections: [{ children: [new Paragraph("Beta import check")] }] });
+  const slides = new Presentation();
+  slides.addSlide().addText("Beta import check", { x: 1, y: 1, w: 6, h: 1 });
+  const samples = [
+    ["check.docx", await Packer.toBuffer(word)],
+    ["check.pptx", await slides.write({ outputType: "nodebuffer" })]
+  ];
+  for (const [name, bytes] of samples) {
+    const pdf = await convertOffice(name, bytes, "/run/studybridge-notes-beta.sock");
+    if ((await PDFDocument.load(pdf)).getPageCount() !== 1) throw Error("Invalid converted page count for " + name);
+    console.log("Verified beta conversion of " + name);
+  }
+}
+check().catch(error => { console.error(error.message); process.exitCode = 1; });
+NODE
+)
+
 link="$release.current"
 sudo -n ln -s "$release" "$link"
 if [[ ! -L "$current" ]]; then

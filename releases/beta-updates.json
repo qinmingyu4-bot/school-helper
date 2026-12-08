@@ -1,5 +1,13 @@
 [
   {
+    "id": "study-answer-depth-and-bold-labels",
+    "commit": "61af474825a8f363adaf3ff90ee2ddccc6f35330",
+    "betaDate": "2026-12-08",
+    "area": ["学习对话", "Study chat"],
+    "title": ["按需展开回答与中文加粗修复", "Adaptive answer detail and Chinese bold labels"],
+    "detail": ["深入档会展开有分析空间的问题，简单确认保持简短。聊天中的中文加粗提示可在生成时和历史记录中正常显示。", "Deep expands substantive questions while keeping simple confirmations brief. Bold Chinese labels render in streaming replies and chat history."]
+  },
+  {
     "id": "returning-user-sbid",
     "commit": "28ad6b058224d31a3a98d935a14f392534bb958d",
     "betaDate": "2026-12-08",

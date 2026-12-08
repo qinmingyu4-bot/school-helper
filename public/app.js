@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.31.1";
+  const VERSION = "1.31.2";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -972,6 +972,18 @@
       }).join("")}</div>` : ""}</section>`;
   }
 
+  function courseHistoryPicker(courseId) {
+    const chats = state.courseConversations[courseId] || [];
+    const currentId = state.activeConversationId;
+    return ui.html`<select class="course-history-picker" data-course-history="${esc(courseId)}" aria-label="历史对话" ${chats.some(chat => chat.id !== currentId) ? "" : "disabled"}>
+      <option value="" selected disabled>历史对话</option>
+      ${chats.map(chat => {
+        const title = !chat.titleEdited && !chat.autoTitled ? ui.text(chat.title) : chat.title;
+        return `<option value="${esc(chat.id)}" ${chat.id === currentId ? "disabled" : ""}>${esc(title)}</option>`;
+      }).join("")}
+    </select>`;
+  }
+
   // Patch only the folder: a late list refresh must not replace the active composer.
   function updateCourseFolder(courseId) {
     const course = state.courses.find(item => item.id === courseId);
@@ -1097,7 +1109,7 @@
           ${dailyChecklist.entry(course?.id)}
         </div>
         ${course ? ui.html`<div class="course-chat-actions">
-          ${!isGeneralChat() ? ui.html`<button data-action="learning-open">学习清单 · 练习</button><button data-action="open-course-notes" data-id="${esc(course.id)}">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>` : ""}
+          ${!isGeneralChat() ? ui.html`<button data-action="learning-open">学习清单 · 练习</button><button data-action="open-course-notes" data-id="${esc(course.id)}">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>${courseHistoryPicker(course.id)}` : ""}
           <button type="button" data-action="summarize-study-chat" title="总结当前聊天并存入 SB Docs" aria-live="polite" aria-busy="${summary.pending}" ${summary.disabled ? "disabled" : ""}>${summary.label}</button>
         </div>` : ""}
       </header>
@@ -2794,12 +2806,19 @@
     return emptyCourseChatLoads.get(key);
   }
 
+  let conversationReadSequence = 0;
+  const appliedConversationReads = new Map();
   async function refreshCourseConversations(courseId, isCurrent = () => true) {
     const userId = state.user.id;
+    const read = ++conversationReadSequence;
     const data = await api(`/api/courses/${courseId}/conversations`);
     if (!Array.isArray(data.conversations)) throw new Error(ui.text("对话列表暂时无法加载。"));
-    if (state.user?.id === userId && isCurrent()) state.courseConversations[courseId] = data.conversations || [];
-    return data.conversations || [];
+    if (state.user?.id !== userId || !isCurrent()) return data.conversations;
+    // A background reply can finish its directory refresh after a newer navigation.
+    if (read < (appliedConversationReads.get(courseId) || 0)) return state.courseConversations[courseId];
+    appliedConversationReads.set(courseId, read);
+    state.courseConversations[courseId] = data.conversations;
+    return data.conversations;
   }
 
   const courseFolderLoads = new Map();
@@ -4781,6 +4800,15 @@
   }, true);
 
   document.addEventListener("change", (event) => {
+    if (event.target.matches?.("[data-course-history]")) {
+      const picker = event.target;
+      const conversationId = picker.value;
+      picker.value = "";
+      if (conversationId && picker.dataset.courseHistory === state.activeCourseId) {
+        void selectConversation(state.activeCourseId, conversationId);
+      }
+      return;
+    }
     if (event.target.matches?.("[data-user-level]")) {
       event.target.closest("[data-membership-user-row]").querySelector('[data-action="set-user-membership"]').disabled =
         event.target.value === event.target.dataset.current;

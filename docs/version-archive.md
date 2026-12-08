@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.31.2 — 2026-12-08 — Course chat history
+
+- PATCH from 1.31.1 (d65e9ed). Course chat history is available next to New chat, including on mobile. Delayed directory responses preserve the newest list.
+
 ## 1.31.1 — 2026-12-08 — Stripe payment setup
 
 - A card verification failure allows an independently verified Alipay channel to open. Deployment now identifies the failed check without disclosing customer or credential data.

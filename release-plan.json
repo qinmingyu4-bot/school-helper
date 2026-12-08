@@ -1,11 +1,8 @@
 {
-  "previousCommit": "398f7dd1fce1d1413eaf5c5767e8a372713e5ed5",
-  "previousVersion": "1.31.3",
-  "version": "1.32.0",
-  "level": "minor",
-  "reason": "Release the accepted Office deletion and Study thinking effort controls.",
-  "features": [
-    "study-thinking-effort",
-    "office-file-deletion"
-  ]
+  "previousCommit": "d4de9f0cd1b9fd557925eff3bfea1c27726d937d",
+  "previousVersion": "1.32.0",
+  "version": "1.32.1",
+  "level": "patch",
+  "reason": "Recognize Alipay enabled directly in Stripe Checkout for the approved CAD membership passes.",
+  "features": []
 }

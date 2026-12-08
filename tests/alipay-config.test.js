@@ -99,3 +99,19 @@ test("an unavailable card webhook keeps verified Alipay available and explains a
   capabilities.alipay_payments = "inactive";
   await assert.rejects(verify(), { message: "Stripe webhook subscription to charge.dispute.closed: request rejected. The merchant has no active Alipay capability to fall back to." });
 });
+
+test("an unpaid and expired live CAD Checkout verifies direct-merchant Alipay", async () => {
+  const provider = fixture(), db = { findUserByEmail: async () => ({ id: "owner" }) };
+  provider.accounts.retrieve = async () => ({ id: ACCOUNT, country: "CA", charges_enabled: true, payouts_enabled: true, capabilities: {} });
+  const session = { id: "cs_fixture", livemode: true, currency: "cad", payment_status: "unpaid", status: "open", payment_method_types: ["alipay"] };
+  let expired = false;
+  provider.checkout = { sessions: {
+    create: async args => { assert.equal(args.customer, undefined); assert.deepEqual(args.payment_method_types, ["alipay"]); assert.equal(args.line_items[0].price, payload.monthPriceId); return session; },
+    expire: async id => { assert.equal(id, session.id); expired = true; return { id, status: "expired" }; }
+  } };
+  const run = () => prepare({ ...payload, checkoutAccess: "public" }, provider, db, { activateChannels: true });
+  assert.equal((await run()).STRIPE_PLUS_ALIPAY_VERIFIED_CAPABILITY, "absent");
+  assert.equal(expired, true);
+  session.livemode = false;
+  await assert.rejects(run(), /No verified Stripe payment method/);
+});

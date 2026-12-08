@@ -34,6 +34,26 @@ async function checked(label, work) {
   try { return await work(); }
   catch (error) { throw fail(label + ": " + failureCategory(error) + "."); }
 }
+// Direct Stripe merchants can enable Alipay in Checkout without a Connect capability.
+// Verify the same CAD Price without a customer or a payment, then close the private session.
+async function checkoutSupportsAlipay(stripe, priceId) {
+  let session;
+  try {
+    session = await stripe.checkout.sessions.create({
+      mode: "payment", payment_method_types: ["alipay"], line_items: [{ price: priceId, quantity: 1 }],
+      automatic_tax: { enabled: true }, billing_address_collection: "required",
+      adaptive_pricing: { enabled: false }, success_url: ORIGIN + "/app", cancel_url: ORIGIN + "/app",
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    });
+  } catch (error) {
+    console.log("Stripe Alipay Checkout check: " + failureCategory(error) + ".");
+    return false;
+  }
+  const closed = await checked("Expiring the unpaid Alipay verification session", () => stripe.checkout.sessions.expire(session.id));
+  return session.livemode === true && session.status === "open" && session.payment_status === "unpaid" &&
+    session.currency === "cad" && session.payment_method_types?.includes("alipay") &&
+    closed.id === session.id && closed.status === "expired";
+}
 async function prepare(payload, stripe, db, { activateChannels = false } = {}) {
   if (!/^(?:sk|rk)_live_[A-Za-z0-9_]+$/.test(payload.secretKey || "") || !/^whsec_[A-Za-z0-9_]+$/.test(payload.webhookSecret || "") || !/^we_[A-Za-z0-9_]+$/.test(payload.webhookId || "") ||
       !/^acct_[A-Za-z0-9]+$/.test(payload.accountId || "") || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.ownerEmail || "") ||
@@ -42,7 +62,7 @@ async function prepare(payload, stripe, db, { activateChannels = false } = {}) {
   if (!["closed", "owner", "public"].includes(access)) throw fail("Unrecognized checkout access.");
   const account = await checked("Stripe merchant account", () => stripe.accounts.retrieve());
   if (account.id !== payload.accountId || account.country !== "CA") throw fail("The key belongs to a different Stripe account. Configuration was not changed.");
-  if (access !== "closed" && (!account.charges_enabled || !account.payouts_enabled || !["card_payments", "alipay_payments"].some(key => account.capabilities?.[key] === "active"))) {
+  if (access !== "closed" && (!account.charges_enabled || !account.payouts_enabled)) {
     throw fail("The merchant is not ready for live checkout.");
   }
   const hook = await checked("Stripe webhook lookup", () => stripe.webhookEndpoints.retrieve(payload.webhookId));
@@ -58,6 +78,11 @@ async function prepare(payload, stripe, db, { activateChannels = false } = {}) {
   if (tax.status !== "active") throw fail("Stripe Tax origin/settings are incomplete.");
   const owner = await checked("Billing owner lookup", () => db.findUserByEmail(payload.ownerEmail.trim().toLowerCase(), { consistent: true }));
   if (!owner?.id || !/^[\w-]{1,100}$/.test(owner.id)) throw fail("The existing StudyBridge owner account was not found.");
+  const alipayCapability = account.capabilities?.alipay_payments;
+  const alipayVerified = access !== "closed" && activateChannels && alipayCapability !== "active" &&
+    await checkoutSupportsAlipay(stripe, payload.monthPriceId);
+  const alipayAvailable = alipayCapability === "active" || alipayVerified;
+  if (access !== "closed" && !cards && !alipayAvailable) throw fail("No verified Stripe payment method is available.");
   if (cards) {
     const disputeEvent = "charge.dispute.closed";
     const subscribed = endpoint => endpoint.enabled_events?.includes("*") || endpoint.enabled_events?.includes(disputeEvent);
@@ -73,7 +98,7 @@ async function prepare(payload, stripe, db, { activateChannels = false } = {}) {
         }
       } catch (error) {
         const reason = step + ": " + failureCategory(error) + ".";
-        if (account.capabilities?.alipay_payments !== "active") {
+        if (!alipayAvailable) {
           throw fail(reason + " The merchant has no active Alipay capability to fall back to.");
         }
         cards = false;
@@ -81,7 +106,7 @@ async function prepare(payload, stripe, db, { activateChannels = false } = {}) {
       }
     }
   }
-  return { ALIPAY_MODE: "live", STRIPE_PLUS_CARD_ENABLED: String(cards), ALIPAY_CHECKOUT_ACCESS: access, ALIPAY_PRICES_APPROVED: String(access !== "closed"), ALIPAY_TERMS_VERSION: access === "closed" ? "" : "plus-cad-pass-v1", ALIPAY_OWNER_USER_ID: owner.id,
+  return { ALIPAY_MODE: "live", STRIPE_PLUS_ALIPAY_VERIFIED_CAPABILITY: alipayVerified ? (alipayCapability || "absent") : "", STRIPE_PLUS_CARD_ENABLED: String(cards), ALIPAY_CHECKOUT_ACCESS: access, ALIPAY_PRICES_APPROVED: String(access !== "closed"), ALIPAY_TERMS_VERSION: access === "closed" ? "" : "plus-cad-pass-v1", ALIPAY_OWNER_USER_ID: owner.id,
     ALIPAY_MONTH_AMOUNT_CENTS: "1999", ALIPAY_SEMESTER_AMOUNT_CENTS: "6999", BILLING_PUBLIC_BASE_URL: ORIGIN, STRIPE_ALIPAY_ACCOUNT_ID: payload.accountId,
     STRIPE_ALIPAY_SECRET_KEY: payload.secretKey, STRIPE_ALIPAY_WEBHOOK_SECRET: payload.webhookSecret,
     STRIPE_ALIPAY_MONTH_PRICE_ID: payload.monthPriceId, STRIPE_ALIPAY_SEMESTER_PRICE_ID: payload.semesterPriceId };
@@ -113,7 +138,7 @@ async function main() {
     console.log("Checking production payment settings.");
     const values = await prepare(payload, stripe, new StudyBridgeDatabase(), { activateChannels: true });
     console.log("Stripe merchant, prices, webhook, and tax checks passed.");
-    const channelStatus = "Checkout access=" + values.ALIPAY_CHECKOUT_ACCESS + ", cards=" + values.STRIPE_PLUS_CARD_ENABLED;
+    const channelStatus = "Checkout access=" + values.ALIPAY_CHECKOUT_ACCESS + ", cards=" + values.STRIPE_PLUS_CARD_ENABLED + ", Alipay Checkout probe=" + (values.STRIPE_PLUS_ALIPAY_VERIFIED_CAPABILITY ? "verified" : "not used");
 
     if (fileValues.BILLING_PUBLIC_BASE_URL && fileValues.BILLING_PUBLIC_BASE_URL !== ORIGIN) throw fail("Existing billing origin differs; owner review is required.");
     const runtime = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).find((row) => row.name === "studybridge")?.pm2_env;

@@ -1,5 +1,10 @@
 # StudyBridge Version Archive
 
+## 1.32.1 — 2026-12-08 — Direct merchant Alipay
+
+- Recognize direct-merchant Alipay using a verified, immediately expired CAD Checkout Session when the account capability does not reflect the Dashboard setting.
+
+
 ## 1.32.0 — 2026-12-08 — Office file deletion and AI thinking effort
 
 - MINOR from 1.31.3 (`398f7dd`). Owners can delete files in SB Docs, Sheets and Slides. The confirmation names the file, and deletion revokes its shared link.

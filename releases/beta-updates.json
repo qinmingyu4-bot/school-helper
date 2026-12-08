@@ -1,5 +1,21 @@
 [
   {
+    "id": "study-thinking-effort",
+    "commit": "428705884685ac08c18aa8177c03cc8e432403c0",
+    "betaDate": "2026-12-08",
+    "area": ["学习对话", "Study chat"],
+    "title": ["AI 思考强度", "AI thinking effort"],
+    "detail": ["输入框上方可切换自动、快速、标准和深入。普通回复和后台整套题解答采用发送时选择的档位。", "Choose Auto, Quick, Standard, or Deep above the chat input. Regular replies and queued problem-set answers use the selected effort at send time."]
+  },
+  {
+    "id": "sheets-zip-dependency-security",
+    "commit": "1d7d8f8aebcdeeeb8c97725b0f26363e32c780a9",
+    "betaDate": "2026-12-08",
+    "area": ["工具", "Tools"],
+    "title": ["SB Sheets 依赖安全更新", "SB Sheets dependency security update"],
+    "detail": ["更新 Excel 文件处理依赖，修复 CVE-2026-59972。", "Update the Excel file processing dependency to address CVE-2026-59972."]
+  },
+  {
     "id": "office-file-deletion",
     "commit": "d0847ccec0948cde85c40a22b1308ee3df59ff40",
     "betaDate": "2026-12-08",

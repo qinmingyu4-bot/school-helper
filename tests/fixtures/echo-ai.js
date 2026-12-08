@@ -18,6 +18,7 @@ globalThis.fetch = async (url, options) => {
   const body = JSON.parse(options.body);
   if (body.messages?.[0]?.content.startsWith("StudyBridge answer-review/v1")) {
     if (body.store !== false || !options.signal || body.stream) throw new Error("Answer review must be bounded and private.");
+    if (Object.hasOwn(body, "reasoning_effort")) throw new Error("Answer review keeps its model defaults.");
     const content = body.messages[1].content;
     const input = JSON.parse(typeof content === "string" ? content : content.find((part) => part.type === "text").text);
     return Response.json({ choices: [{ message: { content: JSON.stringify({ checks: input.proposedAnswers.map(({ id }) => ({ id, valid: true })) }) } }] });
@@ -27,8 +28,11 @@ globalThis.fetch = async (url, options) => {
     const last = body.messages[1].content;
     const input = JSON.parse(typeof last === "string" ? last : last.find((part) => part.type === "text").text);
     if (body.messages[0].content.startsWith("StudyBridge problem-set planning")) {
+      if (Object.hasOwn(body, "reasoning_effort")) throw new Error("Problem-set planning keeps its model defaults.");
       return Response.json({ choices: [{ message: { content: JSON.stringify({ questions: input.questions.map(({ id }) => ({ id, queries: ["opportunity cost", "机会成本"], dependsOn: [] })) }) } }] });
     }
+    const expectedEffort = input.request.includes("THINKING_HIGH") ? "high" : undefined;
+    if (body.reasoning_effort !== expectedEffort) throw new Error("Problem-set answers must retain their requested thinking effort.");
     await require("node:timers/promises").setTimeout(Number(process.env.TEST_STUDY_DELAY || 250), undefined, { signal: options.signal });
     const answers = input.questions.map((question) => ({ id: question.id, parts: question.parts.map((id) => {
       const evidence = input.evidence[question.id];

@@ -35,7 +35,7 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   await request(otherRoute + "/documents", "POST", { title: "Other.txt", text: "opportunity cost FOREIGN_COURSE" }, alice.cookie);
   const conversation = await request(route + "/conversations", "POST", { title: "Separate chat" }, alice.cookie);
   await request(route + "/chat", "POST", { conversationId: conversation.data.conversation.id, message: "Save these notes", attachments: [{ name: "Other-chat.txt", text: "opportunity cost FOREIGN_CHAT", kind: "text" }] }, alice.cookie);
-  const body = { background: true, stream: true, requestId: "http-request-0001", mode: "guided", message: "请解答整套题，保留过程和出处", attachments: [{ name: "20-questions.txt", kind: "text", text: Array.from({ length: 20 }, (_, n) => `${n + 1}. Explain opportunity cost.\n(a) State the idea.\n(b) Calculate the result.`).join("\n") }] };
+  const body = { background: true, stream: true, requestId: "http-request-0001", mode: "guided", thinkingEffort: "high", message: "请解答整套题，保留过程和出处。THINKING_HIGH", attachments: [{ name: "20-questions.txt", kind: "text", text: Array.from({ length: 20 }, (_, n) => `${n + 1}. Explain opportunity cost.\n(a) State the idea.\n(b) Calculate the result.`).join("\n") }] };
   const accepted = await request(route + "/chat", "POST", body, alice.cookie);
   assert.equal(accepted.status, 202, JSON.stringify(accepted.data));
   const taskRoute = route + "/study-jobs/" + accepted.data.job.id;
@@ -60,6 +60,7 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   assert.match(view.content, /来源：\[Lecture/); assert.match(view.content, /提取文本第/);
   assert.ok(view.timings.firstResultAt && view.timings.completedAt);
   const duplicate = await request(route + "/chat", "POST", body, alice.cookie); assert.equal(duplicate.data.job.id, view.id);
+  assert.equal((await request(route + "/chat", "POST", { ...body, thinkingEffort: "low" }, alice.cookie)).status, 409);
   const messages = (await request(route + "/messages", "GET", null, alice.cookie)).data.messages;
   assert.equal(messages.length, 2); assert.match(messages[1].content, /已完成 20\/20/);
   const state = JSON.parse(await fs.readFile(database, "utf8")); assert.ok(!JSON.stringify(state.materials).includes("MATH_TASK_FIXTURE"), "Task result payloads are persisted outside the resident material manifest");
@@ -69,7 +70,7 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   const metered = await request(route + "/conversations", "POST", { title: "Review allowance" }, alice.cookie);
   const allowanceBefore = (await request("/api/me/ai-usage", "GET", null, alice.cookie)).data.usage;
   const usageBefore = allowanceBefore.usedUsd;
-  const meteredTask = await request(route + "/chat", "POST", { ...body, conversationId: metered.data.conversation.id, requestId: "metered-review-job", attachments: [{ ...body.attachments[0], text: body.attachments[0].text.split("\n").slice(0, 18).join("\n") }] }, alice.cookie);
+  const meteredTask = await request(route + "/chat", "POST", { ...body, conversationId: metered.data.conversation.id, requestId: "metered-review-job", thinkingEffort: "auto", message: "请解答整套题，保留过程和出处", attachments: [{ ...body.attachments[0], text: body.attachments[0].text.split("\n").slice(0, 18).join("\n") }] }, alice.cookie);
   assert.equal(meteredTask.status, 202);
   let meteredView;
   for (let attempt = 0; attempt < 200; attempt++) {

@@ -2,7 +2,13 @@
 
 Open **Tools → Class notes**, or use **Class notes** in a Study course header.
 Select a course and choose **New blank note** to open a dated A4
-sheet. Write on it with the pen or text tools. The sheet appears in the notes
+sheet. The adjacent **Paper** button previews plain, ruled, square grid, dot grid
+and Cornell sheets. Choosing a preview creates a notebook and remembers the paper
+for one-click creation under the same account on this device. Additional pages use
+the notebook's paper. **More → Change notebook paper** replaces the background on
+every page of an existing blank notebook and keeps its ink and annotations.
+Previously created notebooks start on plain paper. Thumbnails, PNG and PDF exports
+include the chosen background. Write on it with the pen or text tools. The sheet appears in the notes
 picker and the course materials list and supports the same autosave and export
 controls as annotated PDFs. Use **Import file** or select an existing PDF to write
 on course materials. Uploads automatically match a course code

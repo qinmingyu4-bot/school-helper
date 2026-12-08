@@ -198,3 +198,28 @@ body:has(.note-focus){overflow:hidden}
 .note-import-list strong{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
 .course-notes .note-import-list button,.note-navigation [data-download-original]{color:var(--green);font:inherit}
 .note-navigation [data-download-original]{display:inline-block;padding:6px 8px;font-size:12px}
+
+.note-create-paper { display:inline-flex; align-items:stretch; max-width:100%; }
+.course-notes .note-create-paper button[data-note=new-blank] { border-radius:8px 0 0 8px; }
+.course-notes .note-create-paper button[data-note=paper-new] {
+  border:1px solid var(--line); border-inline-start:0; border-radius:0 8px 8px 0;
+  padding:5px 9px; color:var(--muted); white-space:nowrap;
+}
+.course-notes [data-paper-dialog] { width:min(380px,92vw); padding:18px; }
+.course-notes [data-paper-dialog] h3 { margin:0 0 14px; color:var(--ink); font-size:16px; }
+.note-paper-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.course-notes .note-paper-options button { display:grid; gap:4px; padding:4px; width:100%; color:var(--ink); }
+.note-paper-options svg { display:block; width:100%; border:1px solid var(--line); border-radius:3px; background:white; color:#87939e; }
+.note-paper-options [aria-pressed=true] svg { outline:2px solid var(--green); outline-offset:1px; }
+.course-notes [data-note=paper-cancel] { display:block; margin:12px 0 0 auto; }
+@media (pointer:coarse) { .course-notes .note-create-paper button { min-height:44px; } }
+
+@media (max-width:700px) {
+  .note-create-paper .note-paper-value { display:none; }
+  .note-picker-actions {
+    width:100%; gap:8px; flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain;
+  }
+  .note-picker-actions > * { flex-shrink:0; }
+  .course-notes .note-create-paper [data-note=new-blank] { padding-inline:8px; }
+  .course-notes .note-create-paper [data-note=paper-new] { min-width:44px; padding-inline:5px; }
+}

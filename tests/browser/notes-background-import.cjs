@@ -42,8 +42,9 @@ async function run(){
         const ui=await context.newPage();
         await ui.goto(base+'/app?page=community');
         const sidebar=ui.locator('.app-shell > .sidebar');
-        const edge=()=>sidebar.evaluate(el=>{
-          const r=el.getBoundingClientRect();
+        // Navigation replaces the app shell. Resolve and measure the live sidebar in one browser task.
+        const edge=()=>ui.evaluate(()=>{
+          const r=document.querySelector('.app-shell > .sidebar').getBoundingClientRect();
           return {left:r.left,width:r.width,scrollX:window.scrollX};
         });
         await sidebar.locator('[data-page=community][aria-current=page]').waitFor();
@@ -52,13 +53,13 @@ async function run(){
         for(const section of ['classmates','schedule','tools']){
           await sidebar.locator('[data-page='+section+']').click();
           await sidebar.locator('[data-page='+section+'][aria-current=page]').waitFor();
-          assert.deepEqual(await edge(),expected);
+          assert.deepEqual(await edge(),expected,`Sidebar on ${section} at ${width}px`);
         }
         for(const tool of ['notes','docs','sheets','slides','images','notes']){
           await ui.locator('.tools-tabs [data-tool='+tool+']').click();
           await ui.locator('.tools-tabs [data-tool='+tool+'][aria-pressed=true]').waitFor();
           if(tool==='notes')await ui.locator('#courseNotesSlot .course-notes').waitFor();
-          assert.deepEqual(await edge(),expected);
+          assert.deepEqual(await edge(),expected,`Sidebar in ${tool} at ${width}px`);
         }
       } finally {await context.close();}
     }

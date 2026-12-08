@@ -1,11 +1,8 @@
 {
-  "previousCommit": "de239979094d8140b7b9f9dfff23b8445795a732",
-  "previousVersion": "1.30.2",
-  "version": "1.31.0",
-  "level": "minor",
-  "reason": "Launch verified one-time Plus membership checkout and a compact billing overview.",
-  "features": [
-    "Stripe checkout for 30- and 120-day Plus passes",
-    "On-demand billing and order details"
-  ]
+  "previousCommit": "087c7d0f50f98458cdcf045c7b2bf5c0d3d533ef",
+  "previousVersion": "1.31.0",
+  "version": "1.31.1",
+  "level": "patch",
+  "reason": "Restore access to previous course conversations and prevent stale directory reads from hiding newer conversations.",
+  "features": []
 }

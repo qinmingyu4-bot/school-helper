@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.30.3 — 2026-12-08 — Course chat history
+
+- PATCH from 1.30.2 (de23997). Course chat history is available next to New chat, including on mobile. Delayed directory responses preserve the newest list.
+
 ## 1.30.2 — 2026-12-08 — Main chat label
 
 - PATCH from 1.30.1 (`4e65aa1`). The study sidebar and chat header now show “主聊天” in Chinese and “Main chat” in English. Existing conversations retain the same identifier.

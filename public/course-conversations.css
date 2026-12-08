@@ -38,3 +38,20 @@
 
 .course-chat-status{margin:4px 0;color:var(--muted);font-size:11px;line-height:1.6}
 .course-chat-status button{border:0;background:transparent;color:var(--green);font-size:11px;padding:4px 6px}
+
+.course-chat-actions .course-history-picker {
+  width: 8em;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background-color: var(--panel);
+  cursor: pointer;
+}
+.course-history-picker:disabled { opacity: .55; cursor: default; }
+.course-history-picker:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+@media (max-width: 700px), (pointer: coarse) {
+  .course-chat-actions .course-history-picker { min-height: 44px; }
+}

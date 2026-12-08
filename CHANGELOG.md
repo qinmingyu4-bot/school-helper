@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — SB Sheets dependency security
+
+- Update the ZIP library used by ExcelJS to resolve CVE-2026-59972 in the SB Sheets dependency tree.
+
 ## Unreleased — Study chat thinking effort
 
 - Add Auto, Quick, Standard and Deep thinking effort to signed-in Study chats. Remember the choice per account in the current browser and apply it to ordinary replies and queued problem-set answers.

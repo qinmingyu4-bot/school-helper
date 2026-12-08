@@ -40,3 +40,18 @@ test("unchanged payment configuration skips deploy restarts while file/runtime c
   assert.equal(configurationMatches(source.replace("closed", "public"), values, values), false);
   assert.equal(configurationMatches(source + "ALIPAY_MODE=live\n", values, values), false);
 });
+
+test("pass installer opens only the selected audience after provider readiness checks", async () => {
+  const db = { findUserByEmail: async () => ({ id: "owner" }) };
+  for (const access of ["owner", "public"]) {
+    const provider = fixture();
+    const options = { ...payload, checkoutAccess: access };
+    await assert.rejects(prepare(options, provider, db));
+    provider.accounts.retrieve = async () => ({ id: ACCOUNT, country: "CA", charges_enabled: true,
+      payouts_enabled: true, capabilities: { alipay_payments: "active" } });
+    const config = await prepare(options, provider, db);
+    assert.equal(config.ALIPAY_CHECKOUT_ACCESS, access);
+    assert.equal(config.ALIPAY_PRICES_APPROVED, "true");
+    assert.equal(config.ALIPAY_TERMS_VERSION, "plus-cad-pass-v1");
+  }
+});

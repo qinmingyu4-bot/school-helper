@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Plus pass checkout
+
+- Connect the plan chooser to one-time Stripe Checkout for 30- and 120-day Plus passes at CAD 19.99 and CAD 69.99. Verified purchases use the existing Plus AI allowance and storage. Private beta can preview or use Stripe test payments.
+
 ## Unreleased — Billing settings
 
 - Show the current membership and plan chooser first. Open payments and orders on demand, showing available channels and existing records. Checkout returns open order details directly.

@@ -109,7 +109,19 @@
         return result;
       },
       loadSecurity: async () => (await api("/api/me/security")).security,
-      openPlusPlans, billingRequest: (path, options) => api(path, options),
+      openPlusPlans, billingRequest: async (path, options) => {
+        const result = await api(path, options);
+        if (path === "/api/billing/alipay/refresh" && result.alipay?.realCharges && result.alipay.userId === state.user?.id) {
+          const userId = result.alipay.userId;
+          void api("/api/me/membership").then(({ membership }) => {
+            if (membership.userId !== userId || state.user?.id !== userId) return;
+            applyMembership(membership.tier);
+            void usageView.refresh(true);
+            void storageView?.refresh(true);
+          }).catch(() => { /* The next account sync retries the membership read. */ });
+        }
+        return result;
+      },
       loadMailboxes: () => api("/api/mailbox"),
       changeMailbox: async (provider, action, values) => {
         const { csrfToken, ...body } = values;
@@ -126,7 +138,13 @@
   });
   function openPlusPlans() {
     const owner = state.user?.id;
-    window.StudyBridgePlusPlans.open({ getUser: () => state.user, appearance() {
+    window.StudyBridgePlusPlans.open({ getUser: () => state.user, request: api, billing() {
+      appearanceController.open();
+      const settings = document.querySelector(".settings-dialog[open]");
+      settings?.querySelector('[data-settings-section="billing"]')?.click();
+      const details = settings?.querySelector(".billing-details");
+      if (details) details.open = true;
+    }, appearance() {
       appearanceController.open();
       const settings = document.querySelector(".settings-dialog[open]");
       settings?.querySelector('[data-settings-section="appearance"]')?.click();

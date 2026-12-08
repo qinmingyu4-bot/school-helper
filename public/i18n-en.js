@@ -75,6 +75,10 @@ Plus 学期卡|Plus semester pass
 关闭订单|Close order
 测试服体验 · 拟定价格 · 所有付款均为模拟|Beta preview · Proposed prices · All payments are simulated
 正在确认付款|Confirming payment
+Co-admin 工作台|Co-admin console
+已验收|Accepted
+正在保存验收标记…|Saving acceptance…
+验收标记未确认，请重新核对。|Could not confirm the mark. Refresh to check its status.
 待发布更新|Pending releases
 首次上测试服|First on beta
 今天进入测试|On beta today

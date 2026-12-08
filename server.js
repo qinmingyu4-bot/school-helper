@@ -2422,9 +2422,29 @@ async function routeApi(req, res) {
   if (url.pathname === "/api/release-inventory" && method === "GET" && !privateBeta) {
     return sendJson(res, 200, releaseInventory.shipped());
   }
-  if (url.pathname === "/api/admin/release-queue" && method === "GET") {
-    if (!await requireAdmin(req, res)) return;
-    return sendJson(res, 200, await inspectReleaseQueue());
+  if (url.pathname === "/api/admin/release-queue" && (method === "GET" || method === "PUT")) {
+    const auth = await requireAdminSession(req, res, { allowCoAdmin: true });
+    if (!auth) return;
+    const headers = { "cache-control": "private, no-store" };
+    const csrfToken = hashToken("release-acceptance:" + auth.tokenHash);
+    if (method === "GET") {
+      const report = await inspectReleaseQueue();
+      if (!report.pending?.length) return sendJson(res, 200, report, headers);
+      const accepted = new Set(await db.acceptedReleaseRevisions());
+      const pending = report.pending.map(row => ({ ...row, accepted: accepted.has(row.revision) }));
+      return sendJson(res, 200, { ...report, pending, csrfToken }, headers);
+    }
+    if (!feedbackJson(req) || req.headers["x-csrf-token"] !== csrfToken) return sendError(res, 403, "Refresh the release queue.");
+    const input = await readJson(req, 2048);
+    if (typeof input?.id !== "string" || typeof input.accepted !== "boolean" || typeof input.revision !== "string") {
+      return sendError(res, 400, "Invalid acceptance mark.");
+    }
+    const report = await inspectReleaseQueue();
+    if (report.unavailable) return sendError(res, 503, "Release inventory unavailable.");
+    const pending = report.pending.find(row => row.id === input.id && row.revision === input.revision);
+    if (!pending) return sendError(res, 409, "The pending update changed. Refresh the release queue.");
+    await db.setReleaseAcceptance(pending.revision, input.accepted);
+    return sendJson(res, 200, { accepted: input.accepted }, headers);
   }
   if (url.pathname === "/api/health") {
     const health = await serviceHealth();

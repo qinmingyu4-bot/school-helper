@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Pending update acceptance
+
+- Co-admins and developers can mark or clear acceptance of individual pending updates and see the saved marks in their shared console.
+
 ## Private beta — Chinese chat list formatting
 
 - Fix exposed bold markers in Chinese chat lists, including punctuated labels and unfinished streaming text.

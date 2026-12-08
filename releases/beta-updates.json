@@ -1,5 +1,13 @@
 [
   {
+    "id": "study-reply-illustrations",
+    "commit": "cd060efda5be3864632f4e9827d139957c5f0b40",
+    "betaDate": "2026-12-08",
+    "area": ["学习对话", "Study chat"],
+    "title": ["回复按需配图", "Illustrations in study replies"],
+    "detail": ["回复可按需展示最多三张参考图，点图可查看来源。图片单独加载，无法显示时保留正文与条目链接。", "Replies can include up to three reference images with source links. Images load separately, and the text and article link remain available if an image cannot load."]
+  },
+  {
     "id": "classroom-paper-templates",
     "commit": "5d323ba5e6c36161d2cabb417e3d73a3847efacb",
     "betaDate": "2026-12-08",

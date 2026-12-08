@@ -1289,8 +1289,8 @@
   }
 
   function replyBodyHtml(message) {
-    if (message.studyTask && studyTasks) return `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content || "")}</div>${studyTasks.html(message.studyTask)}`;
-    const content = message.content || message.pending ? `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content)}</div>` : "";
+    if (message.studyTask && studyTasks) return `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content || "", true)}</div>${studyTasks.html(message.studyTask)}`;
+    const content = message.content || message.pending ? `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content, true)}</div>` : "";
     const status = message.pending
       ? `<div class="reply-status" role="status"><span class="reply-spinner" aria-hidden="true"></span><span>${esc(ui.text(replyPhases[message.phase] || replyPhases.thinking))}</span></div>`
       : message.interrupted ? ui.markup('<div class="reply-notice" role="status">回复已中断，可重新提问。</div>') : "";
@@ -1334,7 +1334,7 @@
       body.insertAdjacentHTML("afterbegin", '<div class="reply-content"></div>');
       content = body.querySelector(".reply-content");
     }
-    window.StudyBridgeMarkdown.renderInto(content, reply.assistant.content);
+    window.StudyBridgeMarkdown.renderInto(content, reply.assistant.content, true);
     if (reply.assistant.content) reply.hasDisplayedText = true;
     const status = body.querySelector(".reply-status");
     if (reply.assistant.pending && status) status.lastElementChild.textContent = ui.text(replyPhases[reply.assistant.phase] || replyPhases.thinking);
@@ -1372,7 +1372,7 @@
       if (!reply || !status) node.innerHTML = replyBodyHtml(message);
       else {
         if (node.dataset.taskRevision !== String(message.studyTask.revision))
-          window.StudyBridgeMarkdown.renderInto(reply, message.content);
+          window.StudyBridgeMarkdown.renderInto(reply, message.content, true);
         status.outerHTML = studyTasks.html(message.studyTask);
       }
       node.dataset.taskRevision = String(message.studyTask.revision);

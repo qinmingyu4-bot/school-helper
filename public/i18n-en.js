@@ -945,6 +945,9 @@ Docs、Sheets、Slides 和创作|Docs, Sheets, Slides and more
 {0}小时{1}分钟|{0}h {1}m
 {0}分钟|{0}m
 StudyBridge 首页|StudyBridge home
+邮箱或 SB ID|Email or SB ID
+输入邮箱或 SB ID|Enter your email or SB ID
+邮箱、SB ID 或密码不正确。|Incorrect email, SB ID, or password.
 返回首页|Back to home
 选择登录或注册|Sign in or register
 登录|Sign in

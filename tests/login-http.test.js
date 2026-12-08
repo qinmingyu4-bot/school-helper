@@ -48,8 +48,21 @@ test("HTTP sign-in failure protection preserves valid sessions and independent u
   const cookie = initial.headers.getSetCookie().find((value) => value.startsWith("sb_session="))?.split(";")[0];
   assert.ok(cookie);
 
+  await t.test("SB ID uses the existing password and matches case exactly", async () => {
+    const withId = identifier => fetch(base + "/api/auth/login", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ identifier, password })
+    });
+    const reply = await withId(" other ");
+    assert.equal(reply.status, 200);
+    assert.equal((await reply.json()).user.id, "other");
+    assert.equal((await withId("OTHER")).status, 401);
+    assert.equal((await withId("google")).status, 401);
+  });
+
   await t.test("ten wrong credentials throttle only that pair, with no cookie or cacheable response", async () => {
     for (let i = 0; i < 10; i++) assert.equal((await login("OWNER@example.test ", "wrong")).status, 401);
+    assert.equal((await login("owner")).status, 429);
     const blocked = await login("owner@example.test");
     assert.equal(blocked.status, 429);
     assert.ok(Number(blocked.headers.get("retry-after")) > 0 && Number(blocked.headers.get("retry-after")) <= 900);
@@ -81,7 +94,7 @@ test("HTTP sign-in failure protection preserves valid sessions and independent u
     for (const email of ["missing@example.test", "google@example.test"]) {
       for (let i = 0; i < 10; i++) {
         const reply = await login(email, { malformed: true });
-        assert.equal(reply.status, 401); assert.equal((await reply.json()).error, "Email or password is incorrect.");
+        assert.equal(reply.status, 401); assert.equal((await reply.json()).error, "邮箱、SB ID 或密码不正确。");
       }
       assert.equal((await login(email)).status, 429);
     }

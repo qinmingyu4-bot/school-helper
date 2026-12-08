@@ -1,8 +1,11 @@
 {
-  "previousCommit": "b58d223cd387877574e6d260f4d09fbba2a7fa5c",
-  "previousVersion": "1.29.0",
-  "version": "1.29.1",
-  "level": "patch",
-  "reason": "Correct the environment scope of automatic classroom samples so only private beta provisions the example workspaces.",
-  "features": []
+  "previousCommit": "15d353732d073265609d2edc86ce3c2b4534debc",
+  "previousVersion": "1.29.1",
+  "version": "1.30.0",
+  "level": "minor",
+  "reason": "Add SB ID as an alternative password sign-in identifier and route returning browsers to the appropriate account entry.",
+  "features": [
+    "SB ID password sign-in",
+    "Session-aware home entry for returning visitors"
+  ]
 }

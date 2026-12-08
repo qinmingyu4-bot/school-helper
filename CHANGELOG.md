@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.30.0 — 2026-12-08 — Returning visitors and SB ID sign-in
+
+- MINOR from 1.29.1 (`15d3537`). Sign in with an email or a case-sensitive SB ID and the existing password. Signed-in visitors open their workspace from the home address. Recognized signed-out browsers open sign-in, and new visitors see the product introduction.
+
 ## 1.29.1 — 2026-12-08 — Keep automatic sample courses in private beta
 
 - PATCH from 1.29.0 (`b58d223`). Limit automatic creation of example courses to private beta. Existing personal course copies and their learning records remain available.

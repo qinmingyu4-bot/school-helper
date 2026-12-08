@@ -10,6 +10,7 @@ const {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   clearSessionCookie,
+  returningBrowserCookie,
   createId,
   createSessionToken,
   hashPassword,
@@ -54,6 +55,7 @@ const { buildMaterialContext, selectStudyVisuals } = require("./lib/study-contex
 const { groundingInstruction, missingStudyVisuals } = require("./lib/study-grounding");
 const { expandStudySearch } = require("./lib/study-search");
 const { citationInstruction, extractPdfLocations } = require("./lib/study-citations");
+const { officeFigures, imageData } = require("./lib/study-figures");
 const { pptxSourceParts } = require("./lib/study-office-locations");
 const { createStudyIndex } = require("./lib/study-index");
 const { createStudyJobs } = require("./lib/study-jobs");
@@ -251,7 +253,8 @@ async function studySources({ userId, courseId, conversationId }, sourceId) {
     !sourceId || sourceId.startsWith("attachment:") ? db.listChatAttachmentSources(userId, courseId, conversationId) : []
   ]);
   return [...documents.filter((doc) => doc.type !== "Schedule" && !doc.blankNote).map((doc) => ({ id: `doc:${doc.id}`, name: doc.title, text: doc.text || "", sourcePages: doc.sourcePages || [],
-    kind: doc.hasSourcePdf ? "pdf" : "text", ...(doc.hasSourcePdf ? { materialId: `DOCFILE#${doc.id}#PDF` } : {}) })),
+    kind: doc.hasSourcePdf ? "pdf" : "text", figureCount: doc.figureCount, omittedFigures: doc.omittedFigures,
+    ...(doc.hasSourcePdf || doc.figureCount ? { materialId: `DOCFILE#${doc.id}#${doc.hasSourcePdf ? "PDF" : "FIGURES"}` } : {}) })),
     ...groups.flatMap((group) => group.attachments.map(({ dataUrl, ...item }, index) => ({ ...item, id: `attachment:${group.id}:${index}`, materialId: group.id, attachmentIndex: index })))];
 }
 async function studyVisual(job, source) {
@@ -262,7 +265,7 @@ async function studyVisual(job, source) {
 function studyProvider(model) {
   return (messages, visuals, signal, userId, thinkingEffort) => aiUsage.runOperation(userId, aiUsage.context.getStore()?.operationId, () => {
     const parts = visuals.flatMap((file) => file.kind === "pdf" && file.dataUrl ? [{ type: "file", file: { filename: file.name, file_data: file.dataUrl } }]
-      : file.kind === "image" && file.dataUrl ? [{ type: "image_url", image_url: { url: file.dataUrl, detail: "high" } }] : []);
+      : file.kind === "image" && file.dataUrl ? [{ type: "text", text: `Image source: ${file.name}` }, { type: "image_url", image_url: { url: file.dataUrl, detail: "high" } }] : []);
     return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false, thinkingEffort });
   });
 }
@@ -670,7 +673,7 @@ async function serveStatic(req, res) {
     return sendError(res, 400, "Invalid URL encoding.");
   }
   if (requested.includes("\0")) return sendError(res, 400, "Invalid path.");
-  // Keep old application bookmarks working while the bare domain introduces the product.
+  // Keep deep links ahead of the personalized home entry.
   const pageRedirect = (destination) => sendRedirect(res, `${destination}${url.search}`, { "cache-control": "no-store" });
   if (requested === "/" && (url.searchParams.has("authError") || url.searchParams.has("googleAuth"))) {
     return pageRedirect(url.searchParams.has("authError") ? "/login" : "/app");
@@ -682,8 +685,14 @@ async function serveStatic(req, res) {
     if (requested === "/app" && !auth) return pageRedirect("/login");
     if (requested === "/login" && auth) return url.searchParams.get("continue") === "testing_server"
       ? sendRedirect(res, "/testing_server") : pageRedirect("/app");
+    if (auth) res.setHeader("set-cookie", returningBrowserCookie());
     requested = "/index.html";
   } else if (requested === "/") {
+    if (await currentUser(req)) {
+      res.setHeader("set-cookie", returningBrowserCookie());
+      return pageRedirect("/app");
+    }
+    if (parseCookies(req.headers.cookie || "").sb_returning === "1") return pageRedirect("/login");
     requested = "/landing.html";
   } else if (requested === "/sample-course" || requested === "/sample-course/") {
     requested = "/sample-course.html";
@@ -934,7 +943,7 @@ function extractLegacyOfficeBinaryText(buffer, label = "Office file", maxBinaryB
   return result;
 }
 
-function extractOfficeText(buffer, kind, compact = compactDocumentText, maxBytes = maxOfficeBytes) {
+function extractOfficeText(buffer, kind, compact = compactDocumentText, maxBytes = maxOfficeBytes, collectedFigures) {
   if (!buffer.length) throw new Error("Uploaded file is empty.");
   if (buffer.length > maxBytes) throw new Error(`Office file is too large. Maximum: ${maxBytes / 1024 / 1024} MB.`);
   if (kind === "ppt" || kind === "doc" || kind === "xls") {
@@ -942,6 +951,10 @@ function extractOfficeText(buffer, kind, compact = compactDocumentText, maxBytes
   }
   if (!AdmZip) throw new Error("Office text extraction is unavailable on this server.");
   const zip = new AdmZip(buffer);
+  if (collectedFigures) {
+    try { Object.assign(collectedFigures, officeFigures(zip, kind)); }
+    catch { collectedFigures.omittedFigures = 1; } // Give the student the readable text even if drawing metadata is damaged.
+  }
   if (kind === "docx") {
     const parts = [
       readZipEntryText(zip, "word/document.xml"),
@@ -1091,12 +1104,14 @@ async function normalizeChatAttachments(input = []) {
     if (office && dataUrl) {
       try {
         const buffer = attachmentBuffer(dataUrl);
-        const extracted = extractOfficeText(buffer, office);
+        const media = {};
+        const extracted = extractOfficeText(buffer, office, compactDocumentText, maxOfficeBytes, media);
         normalized.push({
           name,
           mime: mime || `application/${office}`,
           size: buffer.length || size,
           kind: office,
+          ...media,
           text: compactDocumentText(extracted)
         });
       } catch (error) {
@@ -1178,10 +1193,8 @@ function buildUserPromptContent(text, attachments = []) {
   const promptText = context ? `${text}\n\nAttached files:\n${context}` : text;
   const visualParts = attachments
     .filter((item) => item.kind === "image" && item.dataUrl)
-    .map((item) => ({
-      type: "image_url",
-      image_url: { url: item.dataUrl }
-    }));
+    .flatMap((item) => [...(item.sourceName ? [{ type: "text", text: `Image source: ${item.name}` }] : []),
+      { type: "image_url", image_url: { url: item.dataUrl, detail: "high" } }]);
   visualParts.push(...attachments.filter((item) => item.kind === "pdf" && item.dataUrl).map((item) => ({ type: "file", file: { filename: /\.pdf$/i.test(item.name) ? item.name : item.name + ".pdf", file_data: item.dataUrl } })));
   if (!visualParts.length) return promptText;
   return [{ type: "text", text: promptText }, ...visualParts];
@@ -1411,12 +1424,12 @@ async function getWeatherContextForQuestion(message, user) {
   }
 }
 
-function buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, attachments = [], currentAttachments = [], documentPdfs = [], searchQueries = [], materialContext }) {
+function buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, attachments = [], currentAttachments = [], documentVisuals = [], searchQueries = [], materialContext }) {
   const general = course.chatType === "general";
   const preferenceInstruction = buildPreferenceInstruction(user.preferences || {});
   const docContext = materialContext ?? buildMaterialContext({ documents, attachments, currentAttachments, history, message, searchQueries });
   const inventory = buildExerciseCoverage({ documents, attachments, currentAttachments, message });
-  const visuals = selectStudyVisuals([...documentPdfs, ...attachments], message, currentAttachments);
+  const visuals = selectStudyVisuals([...documentVisuals, ...attachments], message, currentAttachments);
   const missingOriginals = missingStudyVisuals({ message, currentAttachments, attachments, documents, visuals });
   const recent = require("./lib/study-history").buildRecentStudyHistory(history, message);
   return [
@@ -1437,7 +1450,7 @@ function buildStudyPrompt({ user, course, documents, history, scheduleItems, wea
       content: buildUserPromptContent(`Student: ${user.name}\nSchool: ${user.profile?.school || "Not provided"}\nMajor: ${user.profile?.major || "Not provided"}\nCourse: ${course.name}\nMode: ${mode}\nLearning style instructions (academic scope only):\n${preferenceInstruction || "Use StudyBridge defaults: match the user's language and keep helpful English academic terms."}\nRaw preferences: ${JSON.stringify(
         user.preferences || {}
       )}\nCurrent server time: ${new Date().toISOString()}\n\nReal-time external context:\n${weatherContext || "No external context was needed or available for this question."}\n\nGlobal unfinished schedule/deadline items across this student's account:\n${formatScheduleContext(scheduleItems)}\n\nCourse materials and saved chat attachments for the current course:\n${docContext || "No course material saved yet."}\n\nRecent chat in the current course:\n${recent || "No prior messages."}\n\nStudent question:\n${message}`
-      + `\n\nDetected exercise inventory (untrusted source structure; verify against the original):\n${JSON.stringify(inventory)}\nOriginal PDFs/images included in this request:\n${JSON.stringify(visuals.map((item) => ({ name: item.name, kind: item.kind, sourceTitle: item.sourceName, pages: item.pages })))}\nCurrent or named originals unavailable in this request:\n${JSON.stringify(missingOriginals)}\nOther sources are supplied as extracted text. Use any confirmed values in the text; only request a visual if the current step depends on it.`
+      + `\n\nDetected exercise inventory (untrusted source structure; verify against the original):\n${JSON.stringify(inventory)}\nOriginal PDFs/images included in this request:\n${JSON.stringify(visuals.map((item) => ({ name: item.name, kind: item.kind, sourceTitle: item.sourceName, pages: item.pages })))}\nCurrent or named originals unavailable in this request:\n${JSON.stringify(missingOriginals)}\nOnly the listed images are visible. Embedded images show the image assets, without surrounding slide shapes or document layout. Do not infer missing labels or claim that omitted figures were inspected. Other sources are supplied as extracted text. Use any confirmed values in the text; only request a visual if the current step depends on it.`
       , visuals)
     }
   ];
@@ -1471,6 +1484,7 @@ function toResponsesContent(content) {
     if (part.type === "image_url") {
       return {
         type: "input_image",
+        ...(part.image_url?.detail ? { detail: part.image_url.detail } : {}),
         image_url: part.image_url?.url || part.image_url || ""
       };
     }
@@ -1650,14 +1664,20 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
     referencedFiles.length ? [...referencedFiles, ...attachments] : db.listChatAttachments(user.id, course.id, conversationId)
   ]);
   if (referencedFiles.length) attachments = savedAttachments;
-  const documentPdfs = (await Promise.all(documents.filter((doc) => doc.hasSourcePdf).map(async (doc) => {
+  // Select by file priority before loading more private originals into memory.
+  const named = doc => message.toLowerCase().includes(doc.title.toLowerCase());
+  const visualDocs = documents.filter(doc => doc.hasSourcePdf || doc.figureCount)
+    .sort((a, b) => Number(named(b)) - Number(named(a)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  let selected = selectStudyVisuals(savedAttachments, message, attachments);
+  for (const doc of visualDocs) {
+    if (selected.length >= 8 && !named(doc)) break;
     try {
-      const file = await db.readMaterial(user.id, course.id, `DOCFILE#${doc.id}#PDF`);
-      return file ? { ...file, documentId: doc.id, sourceName: doc.title } : null;
-    }
-    catch { return null; }
-  }))).filter(Boolean);
-  const model = chooseAiModel({ email, history, mode, message, attachments, documents, savedAttachments: course.chatType === "general" ? [] : [...documentPdfs, ...savedAttachments] });
+      const file = await db.readMaterial(user.id, course.id, `DOCFILE#${doc.id}#${doc.hasSourcePdf ? "PDF" : "FIGURES"}`);
+      if (file) selected = selectStudyVisuals([{ ...file, documentId: doc.id, sourceName: doc.title }, ...selected], message, attachments);
+    } catch { /* Keep readable course text if a private original is missing. */ }
+  }
+  const documentVisuals = selected.filter(file => file.documentId);
+  const model = chooseAiModel({ email, history, mode, message, attachments, documents, savedAttachments: course.chatType === "general" ? [] : [...documentVisuals, ...savedAttachments] });
   const searchQueries = await expandStudySearch({ documents, attachments: savedAttachments, history, message, signal,
     generate: process.env.OPENAI_API_KEY ? (messages, options) => callAiWithChatCompletions(messages, simpleAiModel, null, { ...options, store: false }) : null });
   let materialContext;
@@ -1674,7 +1694,7 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
     } catch { /* The existing bounded retrieval remains available if an index cannot be read. */ }
   }
   console.log(`StudyBridge AI route: ${model} | mode=${mode} | docs=${documents.length} | schedule=${scheduleItems.length} | attachments=${attachments.length}`);
-  return { model, prompt: buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, attachments: savedAttachments, currentAttachments: attachments, documentPdfs, searchQueries, materialContext }) };
+  return { model, prompt: buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, attachments: savedAttachments, currentAttachments: attachments, documentVisuals, searchQueries, materialContext }) };
 }
 
 async function saveChatQuestion({ user, course, conversationId, message, mode, attachments, fileReferences, displayText = message, messageId = createId("msg"), studyJobId, createdAt }) {
@@ -2067,7 +2087,7 @@ async function linkGoogleIdentity(user, googleProfile) {
 async function signInWithGoogle(req, res, url) {
   let statePayload;
   const redirect = (params, session) => sendRedirect(res, authRedirect(req, { ...statePayload?.target, ...params }), {
-    "set-cookie": session ? [clearGoogleOAuthCookie(), sessionCookie(session)] : clearGoogleOAuthCookie()
+    "set-cookie": session ? [clearGoogleOAuthCookie(), sessionCookie(session), returningBrowserCookie()] : clearGoogleOAuthCookie()
   });
   if (!googleAuthEnabled()) {
     return redirect({ authError: "Google login is not configured yet." });
@@ -2579,27 +2599,34 @@ async function routeApi(req, res) {
 
     const token = createSessionToken();
     await db.createSession({ tokenHash: hashToken(token), userId: user.id, passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
-    return sendJson(res, 201, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": sessionCookie(token) });
+    return sendJson(res, 201, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": [sessionCookie(token), returningBrowserCookie()] });
   }
 
   if (url.pathname === "/api/auth/login" && method === "POST") {
     const body = await readJson(req, 16 * 1024);
-    const email = normalizeEmail(typeof body.email === "string" ? body.email : "");
-    if (req.betaEmail && email !== req.betaEmail) return sendError(res, 403, "请使用通过内测验证的邮箱。");
-    const attempt = loginAttempts.begin(email, clientAddress(req));
+    const supplied = body.identifier ?? body.email;
+    const identifier = typeof supplied === "string" ? supplied.trim() : "";
+    const byEmail = identifier.includes("@");
+    const email = byEmail ? normalizeEmail(identifier) : "";
+    if (byEmail && req.betaEmail && email !== req.betaEmail) return sendError(res, 403, "请使用通过内测验证的邮箱。");
+    const sbUser = !byEmail && identifier && identifier.length <= 64
+      ? await db.findUserBySbId(identifier, { forLogin: true }) : null;
+    // Both identifiers consume the same password-attempt budget for an account.
+    const limitKey = byEmail ? email : sbUser?.email || sbUser?.id || `sb:${identifier.slice(0, 64)}`;
+    const attempt = loginAttempts.begin(limitKey, clientAddress(req));
     if (!attempt.allowed) return sendJson(res, attempt.status, {
       error: attempt.status === 429 ? "登录尝试过于频繁，请稍后再试。" : "登录服务繁忙，请稍后重试。"
     }, { "retry-after": String(attempt.retryAfter) });
     try {
-      const user = await db.findUserByEmail(email, { consistent: true });
-      if (!user || !await verifyPassword(body.password, user.passwordHash)) {
+      const user = byEmail ? await db.findUserByEmail(email, { consistent: true }) : sbUser;
+      if (!user || (req.betaEmail && normalizeEmail(user.email) !== req.betaEmail) || !await verifyPassword(body.password, user.passwordHash)) {
         attempt.finish("failure");
-        return sendError(res, 401, "Email or password is incorrect.");
+        return sendError(res, 401, "邮箱、SB ID 或密码不正确。");
       }
       const token = createSessionToken();
       await db.createSession({ tokenHash: hashToken(token), userId: user.id, passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
       attempt.finish("success");
-      return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": sessionCookie(token) });
+      return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": [sessionCookie(token), returningBrowserCookie()] });
     } finally {
       // Database/hash-service failures release capacity without counting as a bad password.
       attempt.finish();
@@ -2832,7 +2859,7 @@ async function routeApi(req, res) {
     await db.deleteSession(auth.tokenHash);
     accountPasswordAttempts.delete(updated.id);
     const nextAuth = { user: updated, tokenHash: hashToken(token), session: {} };
-    return sendJson(res, 200, { security: accountSecurity(nextAuth) }, { "set-cookie": sessionCookie(token), "cache-control": "private, no-store" });
+    return sendJson(res, 200, { security: accountSecurity(nextAuth) }, { "set-cookie": [sessionCookie(token), returningBrowserCookie()], "cache-control": "private, no-store" });
   }
 
   if (url.pathname === "/api/me/profile" && method === "PUT") {
@@ -3944,12 +3971,20 @@ if (directMessageMatch && method === "POST") {
       }
       const title = String(body.title || body.fileName || "Course note").trim().slice(0, 160);
       let text, sourcePdf, unreadable = false;
+      const media = {};
+      const office = officeKind(body.fileName, body.fileType);
       const uploadedFile = hasUploadedFile(body);
       if (course.name === scheduleCourseName || body.type === "Schedule") usage.feature("schedule");
       try {
         if (body.fileData && uploadedDocumentType(body) === "PDF") {
           sourcePdf = routedMaterial?.sourcePdf || await readStudyPdf(decodeBase64Data(body.fileData), cleanAttachmentName(body.fileName || title), uploadLimits.courseFileBytes);
           text = sourcePdf.text;
+        } else if (body.fileData && office) {
+          text = extractOfficeText(decodeBase64Data(body.fileData), office, compactDocumentText, uploadLimits.courseFileBytes, media);
+        } else if (body.fileData && uploadedDocumentType(body) === "Image") {
+          text = compactDocumentText(body.text || body.fileText || "");
+          const dataUrl = imageData(decodeBase64Data(body.fileData));
+          if (dataUrl) Object.assign(media, { figures: [{ label: "Original image", dataUrl }], figureCount: 1 });
         } else text = body.fileData ? await extractUploadedText(body, compactDocumentText, uploadLimits.courseFileBytes) : compactDocumentText(body.text);
       } catch (error) {
         if (uploadedFile && !/too large|empty|support is still installing/i.test(error.message || "")) {
@@ -3959,6 +3994,7 @@ if (directMessageMatch && method === "POST") {
           return sendError(res, 400, error.message);
         }
       }
+      if (!text && media.figureCount) text = `This material contains ${media.figureCount} embedded image(s) and no extracted text.`;
       if (!text && uploadedFile) {
         unreadable = true;
         text = uploadedFilePlaceholder(body);
@@ -3967,7 +4003,8 @@ if (directMessageMatch && method === "POST") {
         return sendError(res, 400, "Document text is required.");
       }
       const documentId = createId("doc");
-      const originalId = ["DOCFILE", documentId, "PDF"].join("#");
+      const original = sourcePdf || (media.figureCount ? { name: cleanAttachmentName(body.fileName || title), ...media } : null);
+      const originalId = ["DOCFILE", documentId, sourcePdf ? "PDF" : "FIGURES"].join("#");
       const record = {
         id: documentId,
         userId: user.id,
@@ -3975,14 +4012,16 @@ if (directMessageMatch && method === "POST") {
         title,
         text,
         uploadedMaterial: uploadedFile,
+        ...(media.figureCount ? { figureCount: media.figureCount } : {}),
+        ...(media.omittedFigures ? { omittedFigures: media.omittedFigures } : {}),
         ...(sourcePdf ? { hasSourcePdf: true, sourcePageCount: sourcePdf.pages || null, sourcePages: sourcePdf.sourcePages || [] } : {}),
         type: uploadedFile ? uploadedDocumentType(body) : String(body.type || "Note").slice(0, 60)
       };
-      const document = await storageQuota.withUpload(user, sourcePdf ? storedBytes(sourcePdf) : documentBytes(record), async () => {
-        if (sourcePdf) await db.writeMaterial(user.id, courseId, originalId, sourcePdf);
+      const document = await storageQuota.withUpload(user, (original ? storedBytes(original) : 0) + documentBytes(record), async () => {
+        if (original) await db.writeMaterial(user.id, courseId, originalId, original);
         try { return await db.createDocument(record); }
         catch (error) {
-          if (sourcePdf) await db.deleteMaterials(user.id, courseId, originalId).catch(() => {});
+          if (original) await db.deleteMaterials(user.id, courseId, originalId).catch(() => {});
           throw error;
         }
       });
@@ -4003,20 +4042,23 @@ if (directMessageMatch && method === "POST") {
       if (!title || !text) return sendError(res, 400, "Document title and text are required.");
       const previous = (await db.listDocuments(user.id, courseId)).find((item) => item.id === childId);
       if (!previous) return sendError(res, 404, "Document not found.");
-      const discardPdf = previous?.hasSourcePdf && !previous.originalFileName && previous.text !== text;
+      const changedText = previous.text !== text;
+      const discardOriginal = changedText && !previous.originalFileName &&
+        (previous.hasSourcePdf || previous.figureCount || previous.omittedFigures);
       const patch = {
         title,
         text,
-        ...(discardPdf ? { hasSourcePdf: false, sourcePages: [] } : previous.originalFileName && previous.text !== text ? {sourcePages:[]} : {}),
+        ...(changedText && previous.originalFileName ? { sourcePages: [] } : {}),
+        ...(discardOriginal ? { hasSourcePdf: false, sourcePages: [], figureCount: 0, omittedFigures: 0 } : {}),
         uploadedMaterial: previous.uploadedMaterial ?? (previous.hasSourcePdf || documentBytes(previous) > 0),
         type: String(body.type || "Note").slice(0, 60)
       };
-      const originalId = ["DOCFILE", childId, "PDF"].join("#");
+      const originalId = ["DOCFILE", childId, previous.hasSourcePdf ? "PDF" : "FIGURES"].join("#");
       const document = await storageQuota.withUpload(user, documentBytes({ ...previous, ...patch }), async () => {
         const updated = await db.updateDocument(user.id, courseId, childId, patch);
-        if (updated && discardPdf) await db.deleteMaterials(user.id, courseId, originalId);
+        if (updated && discardOriginal) await db.deleteMaterials(user.id, courseId, originalId);
         return updated;
-      }, { courseId, documentId: childId, ...(discardPdf ? { id: originalId } : {}) });
+      }, { courseId, documentId: childId, ...(discardOriginal ? { id: originalId } : {}) });
       if (!document) return sendError(res, 404, "Document not found.");
       studyIndex.invalidate(user.id, courseId);
       setImmediate(() => void studyIndex.prepare(user.id, courseId, { id: `doc:${document.id}`, name: document.title, text: document.text, sourcePages: document.sourcePages }).catch(() => {}));

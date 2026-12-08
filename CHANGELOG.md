@@ -1,5 +1,14 @@
 # Changelog
 
+## Production sync — Document images in Study chat
+
+- Preserve supported embedded figures from Word, PowerPoint and Excel in new uploads and when revisiting saved materials.
+
+## Unreleased — Returning users and SB ID sign-in
+
+- Open the workspace from the home address with a valid session. Recognized signed-out browsers open sign-in, and first-time visitors see the introduction.
+- Sign in with an email or a case-sensitive SB ID and the existing account password.
+
 ## Unreleased — Study chat layout
 
 - Give the question its own row, with a plus button for attachments at the lower left and the thinking effort selector beside the round send or stop button at the lower right. The sample course uses the same input layout.

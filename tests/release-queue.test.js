@@ -24,10 +24,15 @@ test("read live deployments on subsequent checks and distinguish missing evidenc
   const inspect = createReleaseQueue({ beta: true, request: async () => Response.json(data) });
   assert.deepEqual((await inspect()).pending, []);
   data = { version: "1.24.0", ids: [] };
-  assert.equal((await inspect()).pending.length, catalog.length);
+  assert.equal((await inspect()).pending.length, catalog.filter(row => row.id !== "beta-sample-courses").length);
   data = { version: "1.24.0" };
   assert.deepEqual(await inspect(), { unavailable: "production" });
   const unknown = createReleaseQueue({ beta: true, request: async url => url.pathname === "/app.js" ? new Response("unknown build") : new Response(null, {status:404}) });
   assert.deepEqual(await unknown(), { unavailable: "production" });
   assert.deepEqual(await createReleaseQueue({ beta:false, betaCatalogPath:"/nonexistent-beta/release-queue.json" })(), { unavailable:"beta" });
+});
+
+test("private beta sample courses are not a pending main-site feature", () => {
+  const row = { ...catalog[0], id: "beta-sample-courses" };
+  assert.deepEqual(compare([row], { version: "1.29.1", ids: [] }, new Date()).pending, []);
 });

@@ -1,5 +1,21 @@
 [
   {
+    "id": "returning-user-sbid",
+    "commit": "28ad6b058224d31a3a98d935a14f392534bb958d",
+    "betaDate": "2026-12-08",
+    "area": ["账号与主页", "Accounts and home"],
+    "title": ["首页跳转与 SB ID 登录", "Returning visitors and SB ID sign-in"],
+    "detail": ["登录有效时首页直接打开工作区，登录页支持邮箱或 SB ID 配合密码。", "The home address opens the workspace for signed-in visitors. Sign in with an email or SB ID and your password."]
+  },
+  {
+    "id": "study-document-figures",
+    "commit": "d23e6d289a637bbd98c0a0a71b252cda054363b0",
+    "betaDate": "2026-12-08",
+    "area": ["学习对话", "Study chat"],
+    "title": ["读取课件内嵌图片", "Read embedded course figures"],
+    "detail": ["学习对话可读取新上传的 Word、PPT 和 Excel 中支持的内嵌图片，并在后续提问中引用。", "Study chat can read supported embedded figures in new Word, PowerPoint and Excel uploads and use them in follow-up questions."]
+  },
+  {
     "id": "study-composer-layout",
     "commit": "eea5cd31e37d91d4eddc0b6b2353c2da27722085",
     "betaDate": "2026-12-08",

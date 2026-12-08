@@ -82,6 +82,8 @@ Record each user-visible beta deployment in `releases/beta-updates.json` with it
 
 ## AWS Deployment
 
+When an authorized change goes directly to production, also integrate it into the current private beta and verify its AWS deployment. Reconcile the two live feature inventories and preserve beta-only work, settings and data. Report both deployment results.
+
 Pushing to main triggers .github/workflows/deploy.yml. Application changes must
 pass the release-policy gate before AWS deployment; its narrow documentation/
 governance-only exception skips deployment.

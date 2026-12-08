@@ -1,4 +1,20 @@
 [
+  {
+    "id": "returning-user-sbid",
+    "commit": "28ad6b058224d31a3a98d935a14f392534bb958d",
+    "betaDate": "2026-12-08",
+    "area": ["账号与主页", "Accounts and home"],
+    "title": ["首页跳转与 SB ID 登录", "Returning visitors and SB ID sign-in"],
+    "detail": ["登录有效时首页直接打开工作区，登录页支持邮箱或 SB ID 配合密码。", "The home address opens the workspace for signed-in visitors. Sign in with an email or SB ID and your password."]
+  },
+  {
+    "id": "study-document-figures",
+    "commit": "d23e6d289a637bbd98c0a0a71b252cda054363b0",
+    "betaDate": "2026-12-08",
+    "area": ["学习对话", "Study chat"],
+    "title": ["读取课件内嵌图片", "Read embedded course figures"],
+    "detail": ["学习对话可读取新上传的 Word、PPT 和 Excel 中支持的内嵌图片，并在后续提问中引用。", "Study chat can read supported embedded figures in new Word, PowerPoint and Excel uploads and use them in follow-up questions."]
+  },
   {"id": "pro-membership", "commit": "73d4dbd5f31e5c2ed48b8dd4bb99379be6c6f1ca", "betaDate": "2026-12-04", "area": ["会员与开发者端", "Membership and developer console"], "title": ["Pro 会员身份", "Pro membership"], "detail": ["充值页展示 Pro，价格和权益待定。主站开发者端可分配 Pro，Co-admin 无此权限。", "Pro appears in membership plans while pricing and benefits are pending. Only the main-site creator can assign it."]},
   {"id": "plus-plans-five-gib", "betaDate": "2026-12-04", "area": ["会员与空间", "Membership and storage"], "title": ["Plus 套餐与 5 GiB 上传空间", "Plus plans and 5 GiB of storage"], "detail": ["比较月卡与学期卡、体验模拟付款；已有 Plus 账号直接获得 5 GiB 基础上传空间。", "Compare monthly and semester passes, try simulated checkout, and use 5 GiB of base storage on active Plus accounts."]},
   {

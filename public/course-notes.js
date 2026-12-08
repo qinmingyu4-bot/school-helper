@@ -28,6 +28,7 @@
     const active=()=>epoch===job.epoch && draftKey()===job.key;
     job.promise=(async()=>{
       if (job.creation) await confirmBlank(job.creation);
+      if (active() && dirty) job.items=JSON.stringify(items);
       while (job.items && epoch===job.epoch) {
         const sent=job.items;
         const result=await job.api(job.url,{method:'PUT',body:{version:job.version,items:JSON.parse(sent)}});
@@ -324,8 +325,13 @@
   function confirmBlank(job) {
     if(job.promise) return job.promise;
     const {records,key}=job;
-    job.promise=postBlank(job.record,job.courseId).then(result=>{
+    job.promise=postBlank(job.record,job.courseId).then(async result=>{
       if(result.document.id!==job.record.id) throw Error('Unexpected notebook ID');
+      // A recovered request can identify a notebook another device has already edited.
+      if(job.restore && result.reused && creatingBlank===job && !dirty) {
+        const cloud=await ctx.api(route('notes'));
+        if(creatingBlank===job && !dirty) {items=cloud.items;version=cloud.version;paint();}
+      }
       records.delete(job.record.id);
       try {localStorage.removeItem(key);} catch {}
       if(job.epoch!==epoch)return;
@@ -390,7 +396,7 @@
       try {draft=JSON.parse(localStorage.getItem(draftKey()));} catch {}
       if(draft) {items=draft.items;version=draft.version;dirty=true;}
     }
-    const job=creatingBlank={record,promise:null,epoch,courseId:course,records:localBlankRecords(),key:blankPrefix()+record.id};
+    const job=creatingBlank={record,restore,promise:null,epoch,courseId:course,records:localBlankRecords(),key:blankPrefix()+record.id};
     status(t('可以书写 · 正在同步到云端…','Ready to write · Syncing to cloud…'));
     if(previous) Promise.resolve(previous.destroy()).catch(()=>{});
     void confirmBlank(job).catch(()=>{});

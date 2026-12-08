@@ -79,6 +79,7 @@ async function run(){
     assert.ok((await (await first.r.get(blank)).json()).items.some(item=>item.type==='pen'),'Original blank notebook retained the stroke');
     assert.equal(await page.locator('[data-document]').inputValue(),blankId);
     const open=page.locator('[data-import-action=open]'), slideId=await open.getAttribute('data-import-id');
+    assert.equal(await page.locator('[data-document] option[value="doc_'+slideId+'"]').count(),1,'New material is listed while the notebook stays open');
     await open.click();
     await page.waitForFunction(()=>document.querySelector('[data-total]').textContent.includes('80') && !document.querySelector('[data-note=save]').disabled);
     const firstWritable=Math.round(performance.now()-start);

@@ -176,13 +176,14 @@
       if (token === epoch) { $('.note-scroll').scrollTop=0; $('.note-scroll').scrollLeft=0; }
     } finally { syncControls(); }
   }
-  async function listDocuments() {
+  async function listDocuments({quiet = false} = {}) {
     const token = epoch, selectedCourse = course;
     const data = await ctx.api(`/api/courses/${encodeURIComponent(course)}/documents?summary=1`);
     if (token !== epoch || selectedCourse !== course) return;
     const documents = data.documents.filter(d => d.blankNote || d.hasSourcePdf);
     $('[data-document]').innerHTML = `<option value="">${documentPlaceholder()}</option>` + documents.map(d => `<option value="${esc(d.id)}"${d.blankNote ? ' data-blank' : ''}${d.originalFileName ? ' data-original' : ''}>${esc(d.title)}</option>`).join('');
     $('[data-document]').value=doc;
+    if (quiet) {syncPickers();return;}
     status(documents.length ? '' : t('新建空白笔记或导入课件开始。','Start with a blank note or import a file.'));
   }
   async function createBlankNote() {
@@ -369,15 +370,20 @@
     clearTimeout(importTimer);
     if(!host?.isConnected || !owner)return;
     const token=epoch,seq=++importSequence;
+    let retry=false;
     try {
       const result=await ctx.api('/api/note-imports');
+      if(token!==epoch || seq!==importSequence)return;
+      const readyForCurrentCourse = result.imports?.some(job=>job.state==='ready' && job.courseId===course &&
+        !importList.some(previous=>previous.id===job.id && previous.state==='ready'));
+      if(readyForCurrentCourse)await listDocuments({quiet:true});
       if(token!==epoch || seq!==importSequence)return;
       if(Array.isArray(result.imports))importList=result.imports;
       for(const job of importList)uploads.delete(job.id);
       renderImports();
-    } catch { /* Retain progress while temporarily offline. */ }
-    if(token===epoch && seq===importSequence && ([...uploads.values()].some(j=>j.state==='uploading') || importList.some(j=>['queued','working','filing'].includes(j.state)))) {
-      importTimer=setTimeout(refreshImports,1600);
+    } catch { retry=true; /* Keep the last progress while offline. */ }
+    if(token===epoch && seq===importSequence && (retry || [...uploads.values()].some(j=>j.state==='uploading') || importList.some(j=>['queued','working','filing'].includes(j.state)))) {
+      importTimer=setTimeout(refreshImports,retry ? 8000 : 1600);
     }
   }
   async function uploadMaterial(file) {

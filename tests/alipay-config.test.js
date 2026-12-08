@@ -87,3 +87,15 @@ test("public rollout retains existing webhook subscriptions and isolates unavail
   assert.equal(limited.STRIPE_PLUS_CARD_ENABLED, "false");
   assert.equal(limited.ALIPAY_CHECKOUT_ACCESS, "public");
 });
+
+test("an unavailable card webhook keeps verified Alipay available and explains a card-only failure", async () => {
+  const provider = fixture(), db = { findUserByEmail: async () => ({ id: "owner" }) };
+  const capabilities = { alipay_payments: "active", card_payments: "active" };
+  provider.accounts.retrieve = async () => ({ id: ACCOUNT, country: "CA", charges_enabled: true, payouts_enabled: true, capabilities });
+  provider.disputes = { list: async () => ({ data: [] }) };
+  provider.webhookEndpoints.update = async () => { throw Object.assign(Error("private details"), { type: "StripeInvalidRequestError" }); };
+  const verify = () => prepare({ ...payload, checkoutAccess: "public" }, provider, db, { activateChannels: true });
+  assert.equal((await verify()).STRIPE_PLUS_CARD_ENABLED, "false");
+  capabilities.alipay_payments = "inactive";
+  await assert.rejects(verify(), { message: "Stripe webhook subscription to charge.dispute.closed: request rejected. The merchant has no active Alipay capability to fall back to." });
+});

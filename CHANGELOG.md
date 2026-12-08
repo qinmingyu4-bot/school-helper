@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.31.1 — 2026-12-08 — Stripe payment setup
+
+- A card verification failure allows an independently verified Alipay channel to open. Deployment now identifies the failed check without disclosing customer or credential data.
+
+
 ## 1.31.0 — 2026-12-08 — Plus membership checkout
 
 - MINOR from 1.30.2. Open the plan chooser from a compact billing overview. Plus passes cost CAD 19.99 for 30 days or CAD 69.99 for 120 days, with verified Stripe payments, the existing Plus allowance and 5 GiB base storage. Private beta keeps live checkout disabled.

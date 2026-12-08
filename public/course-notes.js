@@ -7,7 +7,7 @@
   let finishGesture = () => {}, exportJob, erasePreview, selectedSticky=-1;
   const $ = s => host.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const documentPlaceholder = () => t('选择笔记或课件','Choose a note or PDF');
+  const documentPlaceholder = () => t('选择笔记或课件','Choose a note or material');
   const route = kind => `/api/courses/${encodeURIComponent(course)}/${kind}/${encodeURIComponent(doc)}?page=${page}`;
   const draftKey = () => `studybridge.notes.${owner}.${course}.${doc}.${page}`;
   function status(s) { if (host) { $('[role=status]').textContent = s; syncPickers(); } }
@@ -750,14 +750,31 @@
     for (const key of ['course','document']) {
       const select=$(`[data-${key}]`), trigger=$(`[data-picker-toggle="${key}"]`), menu=$(`#note-${key}-menu`);
       if (!select || !trigger) continue;
-      trigger.querySelector('span').textContent=select.selectedOptions[0]?.textContent || select.options[0]?.textContent || '';
-      trigger.disabled=busy || key==='document' && select.options.length<2;
-      trigger.setAttribute('aria-label',`${key==='course'?t('课程','Course'):t('笔记与课件','Notes and PDFs')}: ${trigger.textContent}`);
+      const selected=select.selectedOptions[0];
+      const groupName=isNote=>isNote?t('笔记','Notes'):t('课件','Course materials');
+      const isCourse=key==='course';
+      const label=isCourse?t('课程','Course'):selected?.value
+        ? groupName(selected.hasAttribute('data-blank')) : t('课程内容','Course content');
+      const title=!isCourse && !$('[data-course]').value
+        ? t('请先选择课程','Choose a course first') : selected?.textContent || select.options[0]?.textContent || '';
+      trigger.querySelector('span').textContent=title;
+      trigger.disabled=busy || !isCourse && select.options.length<2;
+      trigger.setAttribute('aria-label',label+' · '+title);
+      trigger.previousElementSibling.textContent=label;
       if (menu.hidden) {
-        const options=[...select.options].filter(option=>option.value).map(option=>`<button type="button" role="option" tabindex="-1" data-picker-option="${key}" data-value="${esc(option.value)}" aria-selected="${option.selected}"><span>${esc(option.textContent)}</span><span class="note-picker-check" aria-hidden="true">${option.selected?'✓':''}</span></button>`).join('') || `<p>${t('暂无可选项目','Nothing to select yet')}</p>`;
-        menu.innerHTML=key==='course'
-          ? `<div role="listbox" aria-label="${t('课程','Course')}">${options}</div><button type="button" class="note-add-course" data-note="add-course"><span>${t('添加课程','Add course')}</span><span aria-hidden="true">＋</span></button>`
-          : options;
+        const entries=Array.from(select.options).filter(option=>option.value);
+        const row=option=>`<button type="button" role="option" tabindex="-1" data-picker-option="${key}" data-value="${esc(option.value)}" aria-selected="${option.selected}"><span>${esc(option.textContent)}</span><span class="note-picker-check" aria-hidden="true">${option.selected?'✓':''}</span></button>`;
+        const empty=`<p>${t('暂无可选项目','Nothing to select yet')}</p>`;
+        if (isCourse) {
+          menu.innerHTML=`<div role="listbox" aria-label="${label}">${entries.map(row).join('') || empty}</div><button type="button" class="note-add-course" data-note="add-course"><span>${t('添加课程','Add course')}</span><span aria-hidden="true">＋</span></button>`;
+        } else {
+          menu.innerHTML=[true,false].map(isNote=>{
+            const options=entries.filter(option=>option.hasAttribute('data-blank')===isNote);
+            if (!options.length) return '';
+            const heading=groupName(isNote);
+            return `<div role="group" aria-label="${heading}"><div class="note-group-title" aria-hidden="true">${heading}</div>${options.map(row).join('')}</div>`;
+          }).join('') || empty;
+        }
       }
     }
   }
@@ -783,7 +800,7 @@
     };
     const icon=id=>`<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icons[id]}</svg>`;
     const button=(id,zh,en)=>`<button type="button" data-note="${id}"${icons[id]?` class="note-icon-button" aria-label="${t(zh,en)}" title="${t(zh,en)}"`:''}>${icons[id]?icon(id):t(zh,en)}</button>`;
-    host.innerHTML=`<div class="note-picker"><div class="note-location">${picker('course',t('课程','Course'),t('选择课程','Choose a course'))}<span class="note-location-divider" aria-hidden="true">/</span>${picker('document',t('笔记与课件','Notes and PDFs'),documentPlaceholder())}</div><div class="note-picker-actions">${button('new-blank','新建空白笔记','New blank note')}<label class="note-upload"><span aria-hidden="true">＋</span>${t('导入文件','Import file')}<input data-upload aria-label="${t('导入课件、文档、PDF 或图片','Import slides, a document, PDF or image')}" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg"></label>${button('study','在学习区查看','View in Study')}</div></div>
+    host.innerHTML=`<div class="note-picker"><div class="note-location">${picker('course',t('课程','Course'),t('选择课程','Choose a course'))}${picker('document',t('课程内容','Course content'),documentPlaceholder())}</div><div class="note-picker-actions">${button('new-blank','新建空白笔记','New blank note')}<label class="note-upload"><span aria-hidden="true">＋</span>${t('导入文件','Import file')}<input data-upload aria-label="${t('导入课件、文档、PDF 或图片','Import slides, a document, PDF or image')}" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg"></label>${button('study','在学习区查看','View in Study')}</div></div>
     <p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<input type="color" data-color value="${color}" aria-label="${t('颜色','Color')}"><select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
     <div class="note-navigation">${button('pages','页面','Pages')}${button('add-page','添加空白页','Add blank page')}${button('prev','上一页','Previous')}<input type="number" data-page min="1" value="1" aria-label="${t('页码','Page')}"><span data-total></span>${button('next','下一页','Next')}${button('zoom-out','缩小','Zoom out')}${button('zoom-in','放大','Zoom in')}${button('save','保存','Save')}${button('pdf','导出完整 PDF','Export PDF')}<button type="button" data-note="cancel-export" hidden>${t('取消导出','Cancel export')}</button>${button('focus','专注书写','Focus')}<details><summary>${t('更多','More')}</summary>${button('image','导出当前页图片','Export page image')}${button('backup','导出草稿','Export draft')}${button('reload','重新读取云端','Reload cloud')}</details></div>
     <div class="note-pages-work"><nav data-page-list hidden aria-label="${t('页面','Pages')}"></nav><div class="note-scroll"><div class="note-sheet"><canvas></canvas><svg class="note-ink" tabindex="0" aria-keyshortcuts="Delete Backspace" xmlns="http://www.w3.org/2000/svg" aria-label="${t('课件标注画布','Annotation canvas')}"></svg></div></div></div>

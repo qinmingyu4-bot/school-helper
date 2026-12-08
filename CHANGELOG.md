@@ -10,6 +10,8 @@
 
 ## Unreleased — Private beta
 
+- Classroom notes show the selected course above its active item and group the course picker’s files into notes and course materials.
+
 - Classroom notes can import PowerPoint, Word, PDF and image pages, insert and annotate pictures and editable mind maps, browse numbered previews, and append pages to blank notebooks.
 
 - Add Delete to the SB Docs, SB Sheets and SB Slides file libraries. The confirmation names the file, and deleting a shared file also revokes its link.

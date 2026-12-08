@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Upcoming tasks in Study
+
+- Open the next-task card to preview up to three more tasks. Expand the remaining tasks inline or open Schedule.
+
 ## 1.34.0 — 2026-12-08 — Study replies, chat photos and classroom notes
 
 - MINOR from 1.33.1 (`847d6bd`). Study replies adapt their detail to the question and selected effort, render Chinese bold labels, and can include up to three optional reference images with source links.

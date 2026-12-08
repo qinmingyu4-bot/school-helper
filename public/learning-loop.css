@@ -173,3 +173,68 @@
 
 /* All other control states use the same rules in daytime and dark mode. */
 :root[data-sb-mode="dark"] .learning-dialog button.is-primary{background:var(--learning-accent);color:var(--learning-paper);border-color:var(--learning-accent)}
+
+.study-upcoming { flex-shrink: 0; min-width: 0; }
+:root .study-workspace .study-upcoming-summary {
+  color: var(--ink);
+  background: var(--soft);
+  border-color: var(--line);
+  border-radius: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.study-upcoming-summary > div { flex: 1; }
+.study-upcoming-summary > strong { white-space: nowrap; }
+.study-upcoming-summary > strong [data-countdown] { font-size: inherit; }
+:root .study-workspace .study-upcoming-summary > strong {
+  background: var(--sb-tint, var(--panel));
+  color: var(--green);
+}
+.study-upcoming summary::-webkit-details-marker { display: none; }
+.study-upcoming-chevron { width: 16px; height: 16px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.study-upcoming[open] > summary .study-upcoming-chevron,
+.study-upcoming-more[open] > summary .study-upcoming-chevron { transform: rotate(180deg); }
+.study-upcoming-panel {
+  max-height: min(35dvh, 300px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 4px 28px 0;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.study-upcoming-panel ul { list-style: none; margin: 0; padding: 0; }
+.study-upcoming-panel li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.study-upcoming-panel li b { font-size: 13px; font-weight: 600; }
+.study-upcoming-panel li span { font-size: 12px; color: var(--muted); }
+.study-upcoming-more > summary,
+.study-upcoming-panel > a {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  color: var(--green);
+  font-size: 12px;
+  cursor: pointer;
+}
+.study-upcoming-more > summary span:nth-child(2),
+.study-upcoming-more[open] > summary span:first-child { display: none; }
+.study-upcoming-more[open] > summary span:nth-child(2) { display: inline; }
+.study-upcoming-more[open] > summary { border-bottom: 1px solid var(--line); width: auto; }
+@media (max-width: 900px) {
+  .study-upcoming-panel { margin-inline: 16px; padding-inline: 12px; }
+}
+@media (max-width: 700px) {
+  .study-upcoming-panel { margin-inline: 12px; }
+}

@@ -1096,6 +1096,9 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 暂无 upcoming deadline|No upcoming deadlines
 添加作业、考试或课程提醒后，这里会显示最近时间。|Add an assignment, exam or reminder to see the next deadline here.
 最近要做|Up next
+展开全部任务|Show all tasks
+收起其余任务|Hide remaining tasks
+前往日程|Open schedule
 后截止|until due
 后开始|until start
 更多|More

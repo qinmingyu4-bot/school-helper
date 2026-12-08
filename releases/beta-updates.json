@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-course-chat-sidebar",
+    "commit": "ca0d987fae98b8e1f95a8c129cac1251376af617",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "学习区课程与聊天侧栏",
+      "Course and chat sidebar"
+    ],
+    "detail": [
+      "进入学习区后，左栏显示课程与历史对话，当前课程的资料与上传入口位于聊天顶部。手机版可从课程目录进入对话并返回。",
+      "Study opens a course and conversation directory with materials and upload controls in the course header. On phones, open a conversation from the directory and return to it from chat."
+    ]
+  },
+  {
     "id": "release-acceptance-marks",
     "betaDate": "2026-12-08",
     "area": [

@@ -8,13 +8,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: studybridge-private-beta-deploy
-  cancel-in-progress: false
-
 jobs:
   verify:
     if: startsWith(github.event.head_commit.message, 'Deploy private beta:')
+    concurrency:
+      group: studybridge-private-beta-deploy
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +25,7 @@ jobs:
       - run: npm run check
       - run: bash -n scripts/deploy-private-beta.sh
       - run: npm test
+        timeout-minutes: 10
       - run: npm install --prefix "$RUNNER_TEMP/office-test" --no-save --ignore-scripts playwright@1.62.1
       - run: node "$RUNNER_TEMP/office-test/node_modules/playwright/cli.js" install --with-deps chromium
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/office-collaboration.cjs
@@ -33,6 +33,9 @@ jobs:
 
   deploy:
     needs: verify
+    concurrency:
+      group: studybridge-private-beta-activation
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

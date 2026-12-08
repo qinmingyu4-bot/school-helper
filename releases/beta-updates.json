@@ -1,5 +1,13 @@
 [
   {
+    "id": "sheets-zip-dependency-security",
+    "commit": "1d7d8f8aebcdeeeb8c97725b0f26363e32c780a9",
+    "betaDate": "2026-12-08",
+    "area": ["工具", "Tools"],
+    "title": ["SB Sheets 依赖安全更新", "SB Sheets dependency security update"],
+    "detail": ["更新 Excel 文件处理依赖，修复 CVE-2026-59972。", "Update the Excel file processing dependency to address CVE-2026-59972."]
+  },
+  {
     "id": "admin-users-before-invites",
     "commit": "16b47f98cc7beb843ed31e342ded13d056506ea7",
     "betaDate": "2026-12-04",

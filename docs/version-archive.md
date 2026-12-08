@@ -1,5 +1,10 @@
 # StudyBridge Version Archive
 
+## 1.28.1 — 2026-12-08 — Study document figures
+
+- PATCH from 1.28.0 (`cdd9857`). Repair missing embedded image evidence in Study chat uploads, saved materials and follow-up questions. New Office uploads retain source-labelled figures. Earlier text-only uploads can be uploaded again to supply their images.
+- Apply the ExcelJS unzipper dependency correction already tested on beta for the production dependency audit.
+
 ## 1.28.0 — 2026-12-04
 
 - MINOR from 1.27.0 (`d20b77e`). Grant Co-admins read-only access to pending beta updates from their console, including manual refresh.

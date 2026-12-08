@@ -1,10 +1,8 @@
 {
-  "previousCommit": "d20b77edf919a61f09dee3344a64a870120f4202",
-  "previousVersion": "1.27.0",
-  "version": "1.28.0",
-  "level": "minor",
-  "reason": "Extend the release comparison feature to a new account role.",
-  "features": [
-    "Grant Co-admins read-only access to pending beta updates from their console, including manual refresh."
-  ]
+  "previousCommit": "cdd9857312f9d6a6962abdc548636f9d825d1fe0",
+  "previousVersion": "1.28.0",
+  "version": "1.28.1",
+  "level": "patch",
+  "reason": "Repair missing image evidence in existing study document upload and question-answering paths and apply the Excel reader dependency correction.",
+  "features": []
 }

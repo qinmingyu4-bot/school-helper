@@ -326,3 +326,32 @@ test("review allowance exhaustion withholds unverified answers and retry retains
   await waitFor(() => service.get("alice", "math", job.id), (job) => job.status === "completed");
   assert.equal(f.calls.get("q1"), 2); assert.equal(f.calls.get("q6"), 1);
 });
+
+test("a Word problem set keeps the text and both labelled figures through planning, solving and review", async (t) => {
+  const figures = [1, 2].map(n => ({ label: `Document body, image ${n}`, dataUrl: "data:image/png;base64," + Buffer.from("image" + n).toString("base64") }));
+  const paper = { name: "figures.docx", kind: "docx", text: "1. Using the graph, find the slope.", figureCount: 2, figures };
+  const check = images => {
+    assert.deepEqual(images.map(image => image.dataUrl), figures.map(image => image.dataUrl));
+    assert(images.every(image => image.name.startsWith(paper.name)));
+  };
+  const f = await fixture(t, {
+    loadVisual: async () => paper,
+    plan(messages, images) {
+      check(images);
+      const request = JSON.parse(messages[1].content);
+      assert.equal(request.sources[0].text, paper.text);
+      return JSON.stringify({ sourceChecks: [{ sourceId: request.sources[0].id, status: "complete" }],
+        questions: [{ id: "q1", number: "1", text: paper.text, parts: ["answer"], sourceId: request.sources[0].id }] });
+    },
+    inspectAnswer: (_request, images) => check(images),
+    verify(messages, images) {
+      check(images);
+      return JSON.stringify({ checks: JSON.parse(messages[1].content).proposedAnswers.map(q => ({ id: q.id, valid: true })) });
+    }
+  });
+  const jobs = f.service(), context = { ...f.context, attachments: [paper] };
+  const detected = detectSet({ message: context.message, sources: [{ ...paper, id: "upload:0" }] });
+  const job = await jobs.create(context, detected, "word-figures-001");
+  const result = await waitFor(() => jobs.get("alice", "math", job.id), state => ["completed", "failed"].includes(state.status));
+  assert.equal((await jobs.publicJob(result)).completed, 1, result.error);
+});

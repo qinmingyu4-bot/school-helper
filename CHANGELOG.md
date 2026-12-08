@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study course directory design (private beta)
+
+- Separate Main chat from My courses, group each course with its conversation history in a rounded outline, and move secondary management actions into labeled disclosures.
+
 ## Unreleased — Study workspace navigation (private beta)
 
 - Enter Study to browse courses and their conversations in the sidebar. Open or upload the current course’s materials from the chat header. On phones, select a conversation from the course directory and return to it from chat.

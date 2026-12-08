@@ -129,6 +129,34 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     const login=await request("/api/auth/login",credentials("plain@example.test"));assert.equal(login.data.user.id,plain.data.user.id);assert.equal(login.data.user.membershipTier,"standard");
     const raw=JSON.parse(await fs.readFile(file,"utf8"));assert.equal(raw.users[plain.data.user.id].membershipTier,"standard");
   });
+  await t.test("Co-admin acceptance is visible to developers and tied to the pending revision", async () => {
+    const route = "/api/admin/release-queue";
+    const reviewer = "sb_session=legacy-admin-session";
+    const read = async cookie => (await request(route, undefined, cookie)).data;
+    const report = await read(reviewer);
+    assert.equal(report.pending[0].accepted, false);
+    const headers = { "x-csrf-token": report.csrfToken };
+    const mark = { id: pending.id, revision: report.pending[0].revision, accepted: true };
+    const put = (value, cookie = reviewer, proof = headers) => request(route, value, cookie, "PUT", proof);
+    assert.equal((await put(mark, plain.cookie)).status, 403);
+    assert.equal((await put(mark, reviewer, {})).status, 403);
+    assert.equal((await put(mark, reviewer, { ...headers, origin: "https://elsewhere.test" })).status, 403);
+    assert.equal((await put({ ...mark, accepted: "yes" })).status, 400);
+    assert.equal((await put(mark)).status, 200);
+    assert.equal((await put(mark)).status, 200);
+    const developer = await read(admin.cookie);
+    assert.equal(developer.pending[0].accepted, true);
+    assert.equal((await put({ ...mark, accepted: false }, admin.cookie, { "x-csrf-token": developer.csrfToken })).status, 200);
+    assert.equal((await read(reviewer)).pending[0].accepted, false);
+    await put(mark);
+    await fs.writeFile(releaseCatalog, JSON.stringify([{ ...pending, detail: ["第二版", "Second revision"] }]));
+    assert.equal((await read(admin.cookie)).pending[0].accepted, false);
+    assert.equal((await put(mark)).status, 409);
+    await fs.writeFile(releaseCatalog, "[]");
+    assert.deepEqual((await read(admin.cookie)).pending, []);
+    assert.equal((await put(mark)).status, 409);
+    await fs.writeFile(releaseCatalog, JSON.stringify([pending]));
+  });
   await t.test("Co-admin sessions can read pending releases, see their own Plus invitations and cannot use creator-only APIs", async () => {
     const route = "/api/admin/invites";
     const ownerInvite = await makeInvite();

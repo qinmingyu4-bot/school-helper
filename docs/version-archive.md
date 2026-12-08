@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.33.0 — 2026-12-08 — Pending update acceptance
+
+- MINOR from 1.32.0. Co-admins and developers can mark or clear acceptance for individual pending updates in their shared site console. A changed release entry requires fresh acceptance.
+
 ## 1.32.0 — 2026-12-08 — Office file deletion and AI thinking effort
 
 - MINOR from 1.31.3 (`398f7dd`). Owners can delete files in SB Docs, Sheets and Slides. The confirmation names the file, and deletion revokes its shared link.

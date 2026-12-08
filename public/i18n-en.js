@@ -50,6 +50,9 @@ Plus 学期卡|Plus semester pass
 套餐预览中的付款为模拟操作。正式购买请前往订阅与账单。|Payments in the plan preview are simulated. Open Billing to purchase a pass.
 测试服体验 · 拟定价格 · 所有付款均为模拟|Beta preview · Proposed prices · All payments are simulated
 正在确认付款|Confirming payment
+已验收|Accepted
+正在保存验收标记…|Saving acceptance…
+验收标记未确认，请重新核对。|Could not confirm the mark. Refresh to check its status.
 待发布更新|Pending releases
 首次上测试服|First on beta
 今天进入测试|On beta today

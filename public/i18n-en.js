@@ -5,6 +5,32 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+使用微信继续|Continue with WeChat
+首次使用微信会创建账号。已有账号请先按原方式登录，再到设置绑定微信。|New to StudyBridge? WeChat creates your account. Already a member? Sign in as usual and link WeChat in Settings.
+管理账号的登录方式和密码。|Manage your sign-in methods and password.
+管理登录方式 ›|Manage sign-in methods ›
+微信登录|WeChat sign-in
+绑定微信|Link WeChat
+重新验证微信|Verify WeChat again
+绑定后可使用微信登录当前账号。|Link WeChat to sign in to this account.
+微信已绑定。|WeChat is linked.
+微信验证成功。|WeChat verified.
+可在绑定邮箱时设置密码。|Set a password when you link your email.
+尚未绑定登录邮箱|No sign-in email linked
+建议绑定邮箱，方便在微信不可用时登录或找回账号。|Linking an email is optional. It lets you sign in or recover access when WeChat is unavailable.
+验证并绑定邮箱|Verify and link email
+邮箱已绑定，可使用邮箱和密码登录。|Email linked. You can now sign in with your email and password.
+验证码已发送，请查看邮箱。|Code sent. Check your inbox.
+微信授权已过期，请重新开始。|Your WeChat authorization expired. Please start again.
+微信授权未完成，请重试。|WeChat authorization did not complete. Please try again.
+微信暂未返回跨端账号标识，请联系管理员。|WeChat could not identify this account across devices. Contact support.
+当前浏览器的微信登录尚未配置。|WeChat sign-in is unavailable in this browser.
+请使用当前账号绑定的微信。|Use the WeChat identity linked to this account.
+请先使用内测账号登录并绑定微信。|Sign in with your beta account first and link WeChat in Settings.
+微信已绑定账号，请使用原登录方式。|This WeChat identity is already linked. Use your original sign-in method.
+邮箱已绑定账号，请使用其他邮箱。|This email is already linked to an account. Choose another address.
+请先重新验证微信。|Verify your WeChat identity again first.
+请填写有效邮箱。|Enter a valid email address.
 查看套餐|View plans
 查看 Plus 套餐|View Plus plans
 选择你的学习方案|Choose your study plan

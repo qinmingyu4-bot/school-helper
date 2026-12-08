@@ -16,6 +16,14 @@
     "detail": ["学习对话可读取新上传的 Word、PPT 和 Excel 中支持的内嵌图片，并在后续提问中引用。", "Study chat can read supported embedded figures in new Word, PowerPoint and Excel uploads and use them in follow-up questions."]
   },
   {
+    "id": "wechat-web-signin",
+    "commit": "3a05b6811827df4b2dbdbd9cd890d6b41fed663e",
+    "betaDate": "2026-12-08",
+    "area": ["账号", "Account"],
+    "title": ["微信网页登录与账号绑定", "WeChat web sign-in and account linking"],
+    "detail": ["在微信内打开测试服，可绑定已有内测账号，再用微信登录。", "Link an eligible beta account inside WeChat and sign in with WeChat on subsequent visits."]
+  },
+  {
     "id": "study-composer-layout",
     "commit": "eea5cd31e37d91d4eddc0b6b2353c2da27722085",
     "betaDate": "2026-12-08",

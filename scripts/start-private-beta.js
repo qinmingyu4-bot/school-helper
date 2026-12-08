@@ -6,6 +6,11 @@ const { parseEnv } = require("node:util");
 const root = path.resolve(__dirname, "..");
 const file = process.env.BETA_CONFIG_FILE || path.join(root, ".env.beta");
 const config = fs.existsSync(file) ? parseEnv(fs.readFileSync(file, "utf8")) : {};
+const wechatFile = path.join(path.dirname(file), "wechat.env");
+if (fs.existsSync(wechatFile)) {
+  const wechat = parseEnv(fs.readFileSync(wechatFile, "utf8"));
+  for (const key of ["WECHAT_OA_APP_ID", "WECHAT_OA_APP_SECRET"]) config[key] = wechat[key];
+}
 const origin = new URL(config.APP_BASE_URL || "http://127.0.0.1:4361");
 const preview = origin.protocol === "http:" && origin.hostname === "127.0.0.1";
 if (origin.href !== origin.origin + "/" || origin.username || origin.password ||

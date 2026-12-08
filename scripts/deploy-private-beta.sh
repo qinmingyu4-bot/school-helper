@@ -6,6 +6,11 @@ target="${1:?Expected beta commit}"
 archive="${2:?Expected beta archive}"
 [[ "$target" =~ ^[a-f0-9]{40}$ && -f "$archive" ]]
 
+wechat_file="${3:-}"
+if [[ -n "$wechat_file" ]]; then
+  [[ "$wechat_file" =~ ^/tmp/studybridge-beta-wx\.[[:alnum:]]{8}$ && -f "$wechat_file" && ! -L "$wechat_file" ]]
+fi
+
 root=/opt/studybridge-beta
 current="$root/current"
 service=studybridge-beta
@@ -92,6 +97,15 @@ check().catch(error => { console.error(error.message); process.exitCode = 1; });
 NODE
 )
 
+# Only the beta service account may read the credentials. Atomic replacement
+# leaves the main site and its configuration untouched.
+if [[ -n "$wechat_file" ]]; then
+  next_config="$(sudo -n mktemp /etc/studybridge-beta/wechat.env.XXXXXXXX)"
+  sudo -n install -o root -g studybridge-beta -m 0640 -- "$wechat_file" "$next_config"
+  sudo -n mv -Tf "$next_config" /etc/studybridge-beta/wechat.env
+  rm -f -- "$wechat_file"
+fi
+
 link="$release.current"
 sudo -n ln -s "$release" "$link"
 if [[ ! -L "$current" ]]; then
@@ -111,6 +125,24 @@ health="$("${probe[@]}" "$local_origin/api/health")"
 [[ "$health" == 403 ]] || { echo "Anonymous beta API probe returned HTTP $health; expected 403." >&2; exit 1; }
 public_status="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$domain/beta/signed-out")"
 [[ "$public_status" == 200 ]] || { echo "Public beta sign-out probe returned HTTP $public_status." >&2; exit 1; }
+# A real beta process with its loaded configuration must produce a WeChat
+# authorize redirect. Do not follow it or log identifiers or state.
+if sudo -n test -s /etc/studybridge-beta/wechat.env; then
+  curl --fail --silent --show-error --max-time 15 -A 'MicroMessenger beta-readiness' -D - -o /dev/null "$domain/beta/wechat/start" |
+    /usr/bin/node -e '
+      let headers = "";
+      process.stdin.on("data", chunk => headers += chunk);
+      process.stdin.on("end", () => {
+        const value = /^location: ([^\r\n]+)/im.exec(headers)?.[1];
+        const u = value && new URL(value);
+        if (!u || u.origin !== "https://open.weixin.qq.com" || u.pathname !== "/connect/oauth2/authorize" ||
+            u.searchParams.get("redirect_uri") !== "https://beta.studybridge.ink/api/auth/wechat/callback" ||
+            u.searchParams.get("scope") !== "snsapi_base") process.exitCode = 1;
+      });'
+  echo "Verified beta WeChat authorization redirect."
+else
+  echo "WeChat test credentials are not configured."
+fi
 pid="$(systemctl show "$service" -p MainPID --value)"
 test "$(sudo -n readlink -f "/proc/$pid/cwd")" = "$release"
 test "$(sudo -n cat "$current/.release-commit")" = "$target"

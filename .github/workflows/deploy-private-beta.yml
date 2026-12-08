@@ -40,6 +40,8 @@ jobs:
           LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
           LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
           LIGHTSAIL_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
+          WECHAT_OA_APP_ID: ${{ secrets.BETA_WECHAT_OA_APP_ID }}
+          WECHAT_OA_APP_SECRET: ${{ secrets.BETA_WECHAT_OA_APP_SECRET }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -49,12 +51,16 @@ jobs:
           test "$latest" = "$GITHUB_SHA"
           work="$(mktemp -d)"
           archive=""
+          wechat_file=""
           host="$LIGHTSAIL_USER@$LIGHTSAIL_HOST"
           key="$work/key"
           ssh_args=(-o BatchMode=yes -o ConnectTimeout=20 -o IdentitiesOnly=yes -o "UserKnownHostsFile=$work/hosts" -i "$key")
           cleanup() {
             if [[ -n "$archive" ]]; then
               ssh "${ssh_args[@]}" "$host" rm -f -- "$archive" || true
+            fi
+            if [[ -n "$wechat_file" ]]; then
+              ssh "${ssh_args[@]}" "$host" rm -f -- "$wechat_file" || true
             fi
             rm -rf -- "$work"
           }
@@ -69,4 +75,15 @@ jobs:
           [[ "$remote_archive" =~ ^/tmp/studybridge-beta\.[[:alnum:]]{8}\.tar\.gz$ ]]
           archive="$remote_archive"
           scp "${ssh_args[@]}" "$work/release.tar.gz" "$host:$archive"
-          ssh "${ssh_args[@]}" "$host" bash -s -- "$GITHUB_SHA" "$archive" < scripts/deploy-private-beta.sh
+          if [[ -n "$WECHAT_OA_APP_ID" || -n "$WECHAT_OA_APP_SECRET" ]]; then
+            if ! [[ "$WECHAT_OA_APP_ID" =~ ^wx[[:alnum:]]{16}$ && "$WECHAT_OA_APP_SECRET" =~ ^[[:alnum:]]{32}$ ]]; then
+              echo "Check the beta WeChat AppID and AppSecret repository secrets." >&2
+              exit 1
+            fi
+            candidate="$(ssh "${ssh_args[@]}" "$host" 'mktemp /tmp/studybridge-beta-wx.XXXXXXXX')"
+            [[ "$candidate" =~ ^/tmp/studybridge-beta-wx\.[[:alnum:]]{8}$ ]]
+            wechat_file="$candidate"
+            printf 'WECHAT_OA_APP_ID=%s\nWECHAT_OA_APP_SECRET=%s\n' "$WECHAT_OA_APP_ID" "$WECHAT_OA_APP_SECRET" |
+              ssh "${ssh_args[@]}" "$host" "cat > '$wechat_file'"
+          fi
+          ssh "${ssh_args[@]}" "$host" bash -s -- "$GITHUB_SHA" "$archive" "$wechat_file" < scripts/deploy-private-beta.sh

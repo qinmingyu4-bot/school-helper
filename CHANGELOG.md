@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Document images in Study chat
+
+- Preserve supported embedded images from new Word, PowerPoint and Excel uploads. Study chat receives labelled, high-detail images alongside the extracted text, including when revisiting a saved course material or referencing a numbered chat file.
+
 ## Unreleased — SB Sheets dependency security
 
 - Update the ZIP library used by ExcelJS to resolve CVE-2026-59972 in the SB Sheets dependency tree.

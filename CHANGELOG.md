@@ -10,6 +10,8 @@
 
 ## Unreleased — Private beta
 
+- Classroom file imports preserve the downloadable original and prepare fixed PDF pages in the background. Students can keep writing and open the new item when ready.
+
 - Classroom notes show the selected course above its active item and group the course picker’s files into notes and course materials.
 
 - Classroom notes can import PowerPoint, Word, PDF and image pages, insert and annotate pictures and editable mind maps, browse numbered previews, and append pages to blank notebooks.

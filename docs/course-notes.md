@@ -143,3 +143,9 @@ Model tests cover eraser hit geometry and inverse PDF transforms; HTTP tests
 cover authenticated whole-document note reads, persistence and deletion.
 
 Release 1.9.0 validation: 715 tests passed, with one Linux-only Nginx check skipped on macOS; 364-file source/assets/version checks, 12 release-policy tests, dependency audit (zero vulnerabilities) and deployment script syntax checks passed. The merged release preview renders the PDF with the production asset bundler.
+
+### Importing a course handout
+
+Upload DOC/DOCX, PPT/PPTX, PDF, JPG or PNG once. The server keeps the original and prepares fixed pages separately from per-page annotations. Direct PDF imports use the same stored bytes for viewing and downloading. **More → Download original** retrieves the submitted file. PDF export includes annotations. Older converted files can still be annotated, but the original Office bytes cannot be recovered from those PDFs.
+
+The private disk queue processes one file at a time. Uploads and processing leave the current notebook open. A unique course match files the item automatically. Otherwise choose the destination once processing finishes. Select **Open** when ready. Unresolved jobs and temporary files expire after 24 hours; filed course documents persist.

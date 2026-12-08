@@ -218,3 +218,9 @@ body:has(.note-focus){overflow:hidden}
 .note-pages-work nav button[aria-current]{border-color:var(--green);color:var(--ink)}
 .note-pages-work nav canvas{display:block;width:100%;height:42px;object-fit:contain;margin-bottom:3px}
 @media(max-width:700px){.note-pages-work nav{flex-basis:56px;padding:3px}.note-pages-work nav canvas{height:28px}}
+
+.note-import-list{padding:4px 0;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+.note-import-list>div{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap}
+.note-import-list strong{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.course-notes .note-import-list button,.note-navigation [data-download-original]{color:var(--green);font:inherit}
+.note-navigation [data-download-original]{display:inline-block;padding:6px 8px;font-size:12px}

@@ -6,6 +6,9 @@ on:
       - '.github/workflows/class-notes-import.yml'
       - 'public/course-notes*'
       - 'lib/note-import.js'
+      - 'lib/note-import-pages.js'
+      - 'lib/class-note-imports.js'
+      - 'tests/browser/notes-background-import.cjs'
       - 'scripts/install-notes-converter.sh'
       - 'scripts/notes-office-worker.py'
       - 'scripts/desktop-notes-preview.cjs'
@@ -31,6 +34,9 @@ jobs:
             sudo journalctl --no-pager --since "5 minutes ago" -u 'studybridge-notes-beta@*' | tail -80
             exit 1
           }
+      - run: npm install --prefix "$RUNNER_TEMP/notes-test" --no-save --ignore-scripts playwright@1.62.1
+      - name: Check concurrent imports while writing on another page
+        run: STUDYBRIDGE_NOTE_CONVERTER_SOCKET=/run/studybridge-notes-beta.sock NOTES_PLAYWRIGHT_MODULE="$RUNNER_TEMP/notes-test/node_modules/playwright" node tests/browser/notes-background-import.cjs
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10

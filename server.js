@@ -235,6 +235,15 @@ const learningLoop = createLearningLoop({ db,
 const billing = createBillingService({ db });
 const alipay = createAlipayService({ db });
 const storageQuota = createStorageQuota({ db, entitlement: id => alipay.entitlement(id) });
+const classNoteImports = require("./lib/class-note-imports").createClassNoteImports({
+  db, quota: storageQuota,
+  root: path.join(path.dirname(db.local.file), "class-note-imports"),
+  socket: process.env.STUDYBRIDGE_NOTE_CONVERTER_SOCKET || (privateBeta ? "/run/studybridge-notes-beta.sock" : "/run/studybridge-notes-main.sock"),
+  entitlement: id => hostedBeta ? null : alipay.entitlement(id),
+  afterFiling(document) {
+    setImmediate(() => void studyIndex.prepare(document.userId,document.courseId,{id:`doc:${document.id}`,name:document.title,text:document.text,sourcePages:document.sourcePages}).catch(()=>{}));
+  }
+});
 const admitStudyUpload = ({ user, attachments }, work) => storageQuota.withUpload(user, attachments.length ? storedBytes(attachments) : 0, work);
 async function studySources({ userId, courseId, conversationId }, sourceId) {
   const [documents, groups] = await Promise.all([
@@ -3737,6 +3746,30 @@ if (directMessageMatch && method === "POST") {
     return sendJson(res, 201, { course });
   }
 
+  if (url.pathname==="/api/note-imports" && method==="GET") {
+    const user=await requireUser(req,res); if(!user)return;
+    res.setHeader("Cache-Control","private, no-store");
+    return sendJson(res,200,{imports:await classNoteImports.list(user.id)});
+  }
+  const importMatch = url.pathname.match(/^\/api\/note-imports\/([0-9a-f-]{36})$/i);
+  if (importMatch) {
+    const user=await requireUser(req,res);
+    if (!user) return;
+    const id=importMatch[1];
+    res.setHeader("Cache-Control","private, no-store");
+    if(method==="POST") {
+      if(req.headers["content-type"]!=="application/octet-stream") return sendError(res,415,"Expected a file.");
+      const name=cleanAttachmentName(url.searchParams.get("name"));
+      return sendJson(res,202,await classNoteImports.submit(user,id,name,req,Number(req.headers["content-length"])));
+    }
+    if(method==="GET") return sendJson(res,200,await classNoteImports.status(user.id,id));
+    if(method==="PATCH") {
+      const {courseId}=await readJson(req,4096);
+      return sendJson(res,202,await classNoteImports.choose(user.id,id,courseId));
+    }
+    if(method==="DELETE") {await classNoteImports.dismiss(user.id,id);return sendJson(res,200,{removed:true});}
+    return sendError(res,405,"Method not allowed.");
+  }
   if (url.pathname === "/api/note-import" && method === "POST") {
     if (!await requireUser(req,res)) return;
     const input = normalizeUploadBody(await readJson(req,uploadLimits.courseRequestBytes));
@@ -3790,10 +3823,22 @@ if (directMessageMatch && method === "POST") {
       return sendJson(res, 201, { document });
     }
 
+    if(child==="note-original" && childId && method==="GET") {
+      const document=await db.getDocumentHeader(user.id,courseId,childId);
+      if(!document?.originalFileName) return sendError(res,404,"Original file unavailable.");
+      const stored=await db.readMaterial(user.id,courseId,`DOCFILE#${childId}#${document.originalIsPdf?'PDF':'ORIGINAL'}`);
+      if(!stored) return sendError(res,404,"Original file unavailable.");
+      const bytes=document.originalIsPdf?decodeBase64Data(stored.dataUrl):Buffer.from(stored.data,"base64");
+      const name=document.originalFileName;
+      res.writeHead(200,{"Content-Type":stored.mime,"Content-Length":bytes.length,"Cache-Control":"private, no-store",
+        "Content-Disposition":`attachment; filename="original.${path.extname(name).slice(1).toLowerCase()}"; filename*=UTF-8''${encodeURIComponent(name).replace(/'/g,"%27")}`});
+      return res.end(bytes);
+    }
+
     if (["note-source", "notes"].includes(child) && childId) {
       res.setHeader("Cache-Control", "private, no-store");
       const courseNotes = require("./lib/course-notes");
-      const document = (await db.listDocuments(user.id, courseId)).find(item => item.id === childId);
+      const document = await db.getDocumentHeader(user.id, courseId, childId);
       if (!courseNotes.isNoteSource(document)) return sendError(res, 404, "Note source not found.");
       if (child === "note-source" && method === "GET") {
         let bytes;
@@ -3958,11 +4003,11 @@ if (directMessageMatch && method === "POST") {
       if (!title || !text) return sendError(res, 400, "Document title and text are required.");
       const previous = (await db.listDocuments(user.id, courseId)).find((item) => item.id === childId);
       if (!previous) return sendError(res, 404, "Document not found.");
-      const discardPdf = previous?.hasSourcePdf && previous.text !== text;
+      const discardPdf = previous?.hasSourcePdf && !previous.originalFileName && previous.text !== text;
       const patch = {
         title,
         text,
-        ...(discardPdf ? { hasSourcePdf: false, sourcePages: [] } : {}),
+        ...(discardPdf ? { hasSourcePdf: false, sourcePages: [] } : previous.originalFileName && previous.text !== text ? {sourcePages:[]} : {}),
         uploadedMaterial: previous.uploadedMaterial ?? (previous.hasSourcePdf || documentBytes(previous) > 0),
         type: String(body.type || "Note").slice(0, 60)
       };
@@ -4177,6 +4222,7 @@ async function handleRequest(res, respond) {
 staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
   console.log(`StudyBridge cloud app running on http://localhost:${server.address().port}`);
   if (hostedBeta) void refreshBetaAccounts().catch(() => console.warn("Beta role refresh deferred until access."));
+  void classNoteImports.start().catch(() => console.warn("Classroom import recovery deferred."));
   scheduleLocalDatabaseBackups();
   void usage.started().catch(() => console.warn("Usage analytics initialization deferred."));
   mailbox.start();

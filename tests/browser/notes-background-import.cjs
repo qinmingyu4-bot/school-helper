@@ -1,0 +1,114 @@
+'use strict';
+const assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+const {spawn} = require('node:child_process');
+const {once} = require('node:events');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const {setTimeout: wait} = require('node:timers/promises');
+const {chromium} = require(process.env.NOTES_PLAYWRIGHT_MODULE || 'playwright');
+const Presentation = require('pptxgenjs');
+const {Document,Packer,Paragraph} = require('docx');
+const {PDFDocument} = require('pdf-lib');
+
+async function run(){
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'sb-notes-concurrent-'));
+  const server=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:'0',NODE_ENV:'test',
+    LOCAL_DB_FILE:path.join(dir,'db.json'),STUDYBRIDGE_DB:'local',LOCAL_DB_BACKUP_DISABLED:'true',
+    REQUIRE_INVITE_CODE:'false',REQUIRE_EMAIL_VERIFICATION:'false',SESSION_SECRET:'notes-integration-sample',
+    OPENAI_API_KEY:'',SMTP_HOST:'',SMTP_USER:'',SMTP_PASS:''},stdio:['ignore','pipe','inherit']});
+  let browser;
+  try{
+    const base=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('Server did not start')),15000);
+      let out='';server.stdout.on('data',b=>{out+=b;const m=/http:\/\/localhost:(\d+)/.exec(out);if(m){clearTimeout(timer);resolve('http://127.0.0.1:'+m[1]);}});
+    });
+    browser=await chromium.launch({channel:'chrome',args:['--no-sandbox']});
+    async function learner(id){
+      const context=await browser.newContext({baseURL:base,viewport:{width:1280,height:900}});
+      const r=context.request, password='Class-Notes-2026!';
+      const signed=await r.post('/api/auth/register',{data:{name:id,email:id+'@example.test',password,passwordConfirm:password}});
+      assert.equal(signed.status(),201,await signed.text());
+      const response=await r.post('/api/courses',{data:{name:'MEMS301 Sensors'}});
+      assert.equal(response.status(),201,await response.text());
+      return {context,r,course:(await response.json()).course};
+    }
+    const first=await learner('notes-a'), second=await learner('notes-b');
+    const page=await first.context.newPage();
+    // Mount the shipped editor against the real HTTP session and static PDF.js assets.
+    await page.route('**/notes-integration',r=>r.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/course-notes.css"><div id="courseNotesSlot"></div><script src="/course-notes-model.js"></script><script src="/course-notes.js"></script>'}));
+    await page.goto(base+'/notes-integration');
+    await page.evaluate(async course=>{
+      window.StudyBridgeI18n={getLanguage:()=>'en'};
+      const api=async(url,options={})=>{
+        const res=await fetch(url,{method:options.method,headers:{'Content-Type':'application/json'},body:JSON.stringify(options.body)});
+        const data=await res.json();if(!res.ok)throw Error(data.error);return data;
+      };
+      await window.StudyBridgeCourseNotes.mount({courseId:course.id,courses:[course],userId:course.userId,api});
+    },first.course);
+    await page.locator('[data-note=new-blank]').click();
+    await page.locator('[data-note=add-page]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-page]').value==='2' && !document.querySelector('[data-note=prev]').disabled);
+    const blankId=await page.locator('[data-document]').inputValue();
+    const slides=new Presentation();
+    for(let n=0;n<80;n++)slides.addSlide().addText('MEMS301 / Lecture '+(n+1),{x:1,y:1,w:6,h:1});
+    const deck=await slides.write({outputType:'nodebuffer'});
+    const word=await Packer.toBuffer(new Document({sections:[{children:Array.from({length:30},(_,n)=>new Paragraph({pageBreakBefore:n>0,text:'MEMS301 / Syllabus '+(n+1)}))}]}));
+    const wordId=randomUUID();
+    const start=performance.now();
+    const [accepted]=await Promise.all([
+      second.r.post('/api/note-imports/'+wordId+'?name=MEMS301-outline.docx',{data:word,headers:{'content-type':'application/octet-stream'}}),
+      page.locator('[data-upload]').setInputFiles({name:'MEMS301-slides.pptx',mimeType:'application/octet-stream',buffer:deck})
+    ]);
+    assert.equal(accepted.status(),202,await accepted.text());
+    await page.locator('[data-note=prev]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-page]').value==='1' && !document.querySelector('[data-note=save]').disabled);
+    const ink=page.locator('svg.note-ink');await ink.scrollIntoViewIfNeeded();
+    const point=await ink.evaluate(el=>{const r=el.getBoundingClientRect(), panel=el.closest('.note-scroll').getBoundingClientRect();return {x:Math.max(0,panel.x,r.x)+80,y:Math.max(0,panel.y,r.y)+40};});
+    await page.mouse.move(point.x,point.y);await page.mouse.down();await page.mouse.move(point.x+60,point.y+10,{steps:5});await page.mouse.up();
+    await page.locator('[data-note=save]').click();
+    const blank='/api/courses/'+first.course.id+'/notes/'+blankId+'?page=1';
+    const durations=[];
+    for(let n=0;n<450;n++){
+      const tick=performance.now();const response=await first.r.get(blank);
+      const saved=await response.json();durations.push(performance.now()-tick);
+      if(saved.items.length && await page.locator('[data-import-action=open]').count())break;
+      await wait(100);
+    }
+    assert.ok((await (await first.r.get(blank)).json()).items.some(item=>item.type==='pen'),'Original blank notebook retained the stroke');
+    assert.equal(await page.locator('[data-document]').inputValue(),blankId);
+    const open=page.locator('[data-import-action=open]'), slideId=await open.getAttribute('data-import-id');
+    await open.click();
+    await page.waitForFunction(()=>document.querySelector('[data-total]').textContent.includes('80') && !document.querySelector('[data-note=save]').disabled);
+    const firstWritable=Math.round(performance.now()-start);
+    assert.ok(await page.locator('[data-download-original]').getAttribute('href'));
+    async function verify(account,id,source,count){
+      const root='/api/courses/'+account.course.id, doc='doc_'+id;
+      const original=await account.r.get(root+'/note-original/'+doc);
+      assert.equal(original.status(),200);
+      assert.deepEqual(await original.body(),source);
+      const pdf=await account.r.get(root+'/note-source/'+doc);
+      assert.equal((await PDFDocument.load(await pdf.body())).getPageCount(),count);
+      const notes=root+'/notes/'+doc+'?page='+count;
+      const items=[{type:'text',x:.2,y:.3,width:.02,color:'#112233',text:'Review'}];
+      assert.equal((await account.r.put(notes,{data:{version:0,items}})).status(),200);
+      assert.deepEqual((await (await account.r.get(notes)).json()).items,items);
+      assert.equal((await (account===first?second:first).r.get(root+'/note-original/'+doc)).status(),404);
+    }
+    await verify(first,slideId,deck,80);
+    for(let n=0;n<450;n++){
+      const job=await (await second.r.get('/api/note-imports/'+wordId)).json();
+      assert.notEqual(job.state,'failed',JSON.stringify(job));if(job.state==='ready')break;await wait(100);
+    }
+    await verify(second,wordId,word,30);
+    durations.sort((a,b)=>a-b);
+    console.log(JSON.stringify({pptxBytes:deck.length,docxBytes:word.length,pptxPages:80,docxPages:30,selectToWritableMs:firstWritable,
+      noteReads:durations.length,noteReadP95Ms:Math.round(durations[Math.ceil(.95*durations.length)-1])}));
+  }finally{
+    await browser?.close();
+    if(server.exitCode===null){const stopped=once(server,'exit');server.kill();await stopped;}
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

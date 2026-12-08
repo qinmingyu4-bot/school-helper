@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-main-chat-entry",
+    "commit": "8d546f2925dd13afa4dcf2ddb26af59bff014d76",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "进入学习区直接打开主聊天",
+      "Open Main chat on Study entry"
+    ],
+    "detail": [
+      "桌面和手机从主菜单进入学习区都会直接打开主聊天。点击课程仍可回到上次查看的课程对话。",
+      "Study opens Main chat on desktop and mobile. Selecting a course restores its previously viewed conversation."
+    ]
+  },
+  {
     "id": "study-course-directory-design",
     "commit": "78f5acdcd9010eec1fab39ac00b93186c7eb5ad2",
     "betaDate": "2026-12-08",

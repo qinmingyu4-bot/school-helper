@@ -284,14 +284,34 @@ async function run(){
     const download=page.waitForEvent('download');
     await page.locator('[data-note=pdf]').click();
     const file=await download;
-    const exported=await PDFDocument.load(await fs.readFile(await file.path()));
-    assert.equal(exported.getPageCount(),2);
+    const paperPdf=await PDFDocument.load(await fs.readFile(await file.path()));
+    assert.equal(paperPdf.getPageCount(),2);
     const {PDFName}=require('pdf-lib');
-    assert.ok(exported.getPage(0).node.Resources().lookup(PDFName.of('XObject')).keys().length>=1);
-    assert.ok(exported.getPage(1).node.Resources().lookup(PDFName.of('XObject')).keys().length>=2);
+    assert.ok(paperPdf.getPage(0).node.Resources().lookup(PDFName.of('XObject')).keys().length>=1);
+    assert.ok(paperPdf.getPage(1).node.Resources().lookup(PDFName.of('XObject')).keys().length>=2);
     await page.locator('[data-note=new-blank]').click();
     await page.waitForFunction(id=>document.querySelector('[data-document]').value!==id &&
       document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='grid',gridId);
+    // Reopen using a fresh document summary and confirm the PNG contains the paper itself.
+    await page.reload(); await mountEditor(); await chooseCourse(otherCourse.id);
+    await page.locator('[data-picker-toggle=document]').click();
+    await page.locator('[data-picker-option=document][data-value="'+gridId+'"]').click();
+    await page.waitForFunction(()=>!document.querySelector('.note-work').hidden &&
+      document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='cornell');
+    assert.ok(await hasRules());
+    await page.locator('.note-navigation summary').click();
+    const imageDownload=page.waitForEvent('download');
+    await page.locator('[data-note=image]').click();
+    const bitmap=await imageDownload;
+    const encoded=(await fs.readFile(await bitmap.path())).toString('base64');
+    assert.ok(await page.evaluate(async png=>{
+      const image=await createImageBitmap(await (await fetch('data:image/png;base64,'+png)).blob());
+      const canvas=document.createElement('canvas');
+      canvas.width=image.width;canvas.height=image.height;
+      const g=canvas.getContext('2d');g.drawImage(image,0,0);
+      // Page one has no handwriting. Visible guides must come from its paper.
+      return g.getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=>i%4===0 && v<248);
+    },encoded));
     durations.sort((a,b)=>a-b);
     console.log(JSON.stringify({pptxBytes:deck.length,docxBytes:word.length,pptxPages:80,docxPages:30,selectToWritableMs:firstWritable,
       noteReads:durations.length,noteReadP95Ms:Math.round(durations[Math.ceil(.95*durations.length)-1])}));

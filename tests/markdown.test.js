@@ -14,6 +14,20 @@ test("AI replies render headings, paragraphs, lists, quotes and code as semantic
   assert.ok(html.includes("&lt;tag&gt;"));
 });
 
+test("Chinese bold labels render beside adjacent text in saved and streaming answers", () => {
+  for (const colon of ["：", ":"]) {
+    for (const gap of ["", " ", "　"]) {
+      const source = `**整体提示${colon}${gap}**感情里可以保持期待。`;
+      const expected = `<p><strong>整体提示${colon}</strong>${gap}感情里可以保持期待。</p>\n`;
+      assert.equal(markdown.render(source), expected);
+      assert.equal(markdown.renderBlocks(source).join(""), expected);
+    }
+  }
+  assert.equal(markdown.render("**整体提示："), "<p>**整体提示：</p>\n");
+  assert.equal(markdown.render("`**整体提示：**`"), "<p><code>**整体提示：**</code></p>\n");
+  assert.equal(markdown.render("\\*\\*整体提示：\\*\\*"), "<p>**整体提示：**</p>\n");
+});
+
 test("Markdown source links and raw URLs render once without corrupting anchor attributes", () => {
   const url = "https://www.bankofchina.com/ca/en/pbservice/PerRMBSrv/202504/t20250429_25338780.html";
   const html = markdown.render(`[bankofchina.com](${url})\n\n${url}`);
@@ -60,7 +74,7 @@ test("self-hosted browser bundle matches the pinned package and renderer output"
   vm.runInNewContext(fs.readFileSync(require.resolve("../public/math"), "utf8"), browser);
   vm.runInNewContext(fs.readFileSync(require.resolve("../public/study-source-links"), "utf8"), browser);
   vm.runInNewContext(fs.readFileSync(require.resolve("../public/markdown"), "utf8"), browser);
-  const source = '### 中文标题\n\n1. English terms\n2. **重点**\n\n> 引用\n\n[来源](https://example.test/a)\n\n\\[P=2+\\int_1^2\\sqrt{1+\\frac{1}{9(x-1)^{4/3}}}\\,dx\\]\n\n旧公式：sqrt(1 + 1/[9(x − 1)^(4/3)])';
+  const source = '### 中文标题\n\n1. English terms\n2. **重点：**继续\n\n> 引用\n\n[来源](https://example.test/a)\n\n\\[P=2+\\int_1^2\\sqrt{1+\\frac{1}{9(x-1)^{4/3}}}\\,dx\\]\n\n旧公式：sqrt(1 + 1/[9(x − 1)^(4/3)])';
   assert.equal(browser.StudyBridgeMarkdown.render(source), markdown.render(source));
   assert.ok(fs.readFileSync(path.join(__dirname, "../public/vendor/markdown-it-LICENSE.txt"), "utf8").includes("Redistribution and use"));
 });

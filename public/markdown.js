@@ -6,6 +6,25 @@
 
   const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
   math.install(markdown);
+
+  // A colon next to Chinese body text can stop CommonMark from closing **.
+  // Recognize plain Chinese labels inline so escapes, code and math retain their own syntax.
+  const boldLabel = /\*\*(\p{Script=Han}[\p{L}\p{N} ·、（）()\-]*[:：])([ \t\u3000]*)\*\*(?!\*)/uy;
+  markdown.inline.ruler.before("emphasis", "chinese_bold_label", (state, silent) => {
+    const start = state.pos;
+    if (!state.src.startsWith("**", start) || state.src[start - 1] === "*") return false;
+    boldLabel.lastIndex = start;
+    const match = boldLabel.exec(state.src);
+    if (!match || boldLabel.lastIndex > state.posMax) return false;
+    if (!silent) {
+      state.push("strong_open", "strong", 1);
+      state.push("text", "", 0).content = match[1];
+      state.push("strong_close", "strong", -1);
+      state.pending += match[2];
+    }
+    state.pos = start + match[0].length;
+    return true;
+  });
   markdown.validateLink = (href) => /^(https?:\/\/|mailto:)/i.test(href) || sourceLinks?.accepts(href) === true;
   markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
     const token = tokens[index];

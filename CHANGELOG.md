@@ -2,6 +2,8 @@
 
 ## Unreleased — Study chat answer detail
 
+- Render Chinese bold labels such as “整体提示：” cleanly in streaming replies and chat history.
+
 - Adapt explanations to the selected thinking effort and the conversation. Deep develops substantive answers while simple confirmations and explicit requests for brevity stay concise.
 
 ## Unreleased — Classroom notes in private beta

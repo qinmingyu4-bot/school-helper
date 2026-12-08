@@ -95,6 +95,13 @@ async function backup(action, key, value) {
       action === "get" ? "readonly" : "readwrite",
     );
     const store = tx.objectStore("drafts");
+    if (action === "deleteMatching") {
+      const read = store.get(key);
+      read.onsuccess = () => { if (read.result?.id === value) store.delete(key); };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      return;
+    }
     const req =
       action === "get"
         ? store.get(key)
@@ -358,6 +365,7 @@ export class Workspace {
     this.backupTimer = setTimeout(() => void this.storeBackup(current), 700);
   }
   async storeBackup(current) {
+    if (this.removingId === current.id) return;
     try {
       await backup("put", this.recoveryKey(current), {
         ...meta(current),
@@ -371,6 +379,7 @@ export class Workspace {
     }
   }
   async save() {
+    if (this.current && this.removingId === this.current.id) return;
     if (this.collaboration) {
       const session = this.collaboration;
       await session.inProgress;
@@ -1893,6 +1902,48 @@ export async function attach(host, ctx) {
 export function pendingDraft(ctx) {
   const workspace = sessions.get(ctx.userId + ":" + ctx.tool), p = workspace?.current;
   return p?.dirty ? { id: p.id, name: p.name, kind: ctx.tool, updatedAt: p.updatedAt } : null;
+}
+export async function removeDocument(ctx, id, { draft }) {
+  const key = `${ctx.userId}:docs`;
+  const workspace = sessions.get(key);
+  const current = workspace?.current?.id === id ? workspace.current : null;
+  if (current) {
+    workspace.removingId = id;
+    clearTimeout(workspace.saveTimer);
+    clearTimeout(workspace.backupTimer);
+    clearTimeout(workspace.collaboration?.timer);
+  }
+  try {
+    await current?.saving;
+    if (current) await workspace.collaboration?.inProgress;
+    try {
+      await ctx.api("/api/office/" + encodeURIComponent(id), { method: "DELETE", body: { ownerId: ctx.userId } });
+    } catch (error) {
+      if (!draft || error.status !== 404) throw error;
+    }
+    if (current) {
+      workspace.collaboration?.stop();
+      clearTimeout(workspace.saveTimer);
+      clearTimeout(workspace.backupTimer);
+      workspace.detach();
+      workspace.editor?.destroy();
+      sessions.delete(key);
+      if (mounted === workspace) mounted = null;
+    } else if (workspace) {
+      workspace.projects = workspace.projects.filter((project) => project.id !== id);
+    }
+    await backup("deleteMatching", key, id).catch(() => {});
+    await backup("deleteMatching", `${key}:${ctx.userId}:${id}`, id).catch(() => {});
+    try {
+      const last = `office.last.${ctx.userId}.docs`;
+      if (localStorage.getItem(last) === id) localStorage.removeItem(last);
+    } catch { /* Storage can be disabled. */ }
+  } finally {
+    if (current && sessions.get(key) === workspace) {
+      workspace.removingId = null;
+      if (current.dirty && !current.conflict) workspace.schedule();
+    }
+  }
 }
 export async function flush() {
   const workspace = mounted;

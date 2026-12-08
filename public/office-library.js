@@ -98,7 +98,7 @@
   function use(ctx) {
     if (owner !== ctx.userId) {
       owner = ctx.userId;
-      state = { projects: [], jobs: [], drafts: {}, queries: {}, sources: {}, loadedAt: 0, loaded: false, errors: [], previews: new Map(), previewPending: new Set(), previewQueue: [] };
+      state = { projects: [], jobs: [], drafts: {}, queries: {}, sources: {}, loadedAt: 0, loaded: false, errors: [], previews: new Map(), previewPending: new Set(), previewQueue: [], deletedFiles: new Set() };
     }
     return state;
   }
@@ -126,7 +126,9 @@
       const key = previewKey(row), cached = s.previews.get(key);
       const thumbnail = row.preview ? `${placeholder(row)}<img src="${fileURL({ id: row.id, file: row.preview })}?inline=1" alt="" loading="lazy" decoding="async">` : row.source === "editor" && cached ? cached : placeholder(row, cached === "");
       const download = row.source === "ai" && row.status === "ready" && row.file;
-      return `<li class="office-library-card office-library-file${download ? " office-card-downloadable" : ""}" data-library-key="${esc(row.source + ':' + row.id)}"><button class="office-card-open" data-action="${action}" data-id="${esc(row.id)}" aria-label="${esc(row.name)}" title="${esc(row.name)}"><span class="office-card-preview office-preview-${ctx.tool}" ${row.source === "editor" ? `data-preview-key="${esc(key)}"` : ""} aria-hidden="true">${thumbnail}</span><span class="office-card-details"><strong>${esc(row.name)}</strong><span class="office-card-meta"><span class="office-file-icon" aria-hidden="true">${esc(row.format.toUpperCase())}</span><time datetime="${esc(row.updatedAt || "")}" title="${ui.text("更新时间")}">${esc(date(row.updatedAt))}</time></span><span class="office-card-source">${ui.text(source)}${status ? ` · ${status}` : ""}</span></span></button>${download ? `<a class="office-card-download" href="${fileURL(row)}" aria-label="${esc(ui.message`下载 ${row.name}`)}" title="${ui.text("下载")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></a>` : ""}</li>`;
+      const deletable = ctx.tool === "docs" && (row.source !== "ai" || ["ready", "failed", "canceled"].includes(row.status));
+      const remove = deletable ? `<button type="button" class="office-card-delete" data-library-delete="${esc(row.source + ':' + row.id)}" aria-label="${esc(ui.message`删除文档 ${row.name}`)}">${ui.text("删除")}</button>` : "";
+      return `<li class="office-library-card office-library-file${download ? " office-card-downloadable" : ""}" data-library-key="${esc(row.source + ':' + row.id)}"><button class="office-card-open" data-action="${action}" data-id="${esc(row.id)}" aria-label="${esc(row.name)}" title="${esc(row.name)}"><span class="office-card-preview office-preview-${ctx.tool}" ${row.source === "editor" ? `data-preview-key="${esc(key)}"` : ""} aria-hidden="true">${thumbnail}</span><span class="office-card-details"><strong>${esc(row.name)}</strong><span class="office-card-meta"><span class="office-file-icon" aria-hidden="true">${esc(row.format.toUpperCase())}</span><time datetime="${esc(row.updatedAt || "")}" title="${ui.text("更新时间")}">${esc(date(row.updatedAt))}</time></span><span class="office-card-source">${ui.text(source)}${status ? ` · ${status}` : ""}</span></span></button>${download ? `<a class="office-card-download" href="${fileURL(row)}" aria-label="${esc(ui.message`下载 ${row.name}`)}" title="${ui.text("下载")}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg></a>` : ""}${remove}</li>`;
     }).join("");
     const message = !s.loaded ? "正在加载文件…" : rows.length ? "" : s.queries[ctx.tool] || (s.sources[ctx.tool] && s.sources[ctx.tool] !== "all") ? "没有匹配的文件" : s.errors.length ? "暂时无法显示全部文件，请重试。" : "还没有文件，从新建空白文件开始。";
     return errors + `<ul class="office-library-grid" aria-label="${ui.text("文件库")}">${blank}${cards}</ul>${message ? `<p class="office-library-empty" role="status">${ui.text(message)}</p>` : ""}`;
@@ -233,16 +235,41 @@
       const results = await Promise.allSettled([window.StudyBridgeOffice.list(ctx, force), ctx.api("/api/creative")]);
       if (s !== state) return;
       s.errors = [];
-      if (results[0].status === "fulfilled") s.projects = results[0].value.projects || [];
+      if (results[0].status === "fulfilled") s.projects = (results[0].value.projects || []).filter(project => !s.deletedFiles.has(project.id));
       else s.errors.push("可编辑文件暂时无法加载，请刷新重试。");
       const keys = new Set(s.projects.map(previewKey));
       for (const key of s.previews.keys()) if (!keys.has(key)) s.previews.delete(key);
-      if (results[1].status === "fulfilled") s.jobs = results[1].value.jobs || [];
+      if (results[1].status === "fulfilled") s.jobs = (results[1].value.jobs || []).filter(job => !s.deletedFiles.has(job.id));
       else s.errors.push("AI 生成文件暂时无法加载，请刷新重试。");
       s.loaded = true; s.loadedAt = Date.now();
     })().finally(() => { s.pending = null; if (s === state) drawRows(); });
     drawRows();
     return s.pending;
+  }
+  async function removeDocument(ctx, s, key) {
+    const row = items("docs", s.projects, s.jobs, s.drafts.docs).find(item => item.source + ":" + item.id === key);
+    if (!row || !ctx.isCurrent()) return;
+    const removed = await ctx.confirmDocumentDelete(row.name, async () => {
+      if (!ctx.isCurrent()) throw Error(ui.text("登录账号已更改，请重新打开作品。"));
+      if (row.source === "ai") {
+        await ctx.api(`/api/creative/${encodeURIComponent(row.id)}`, { method: "DELETE" });
+      } else {
+        await window.StudyBridgeOffice.removeDocument(ctx, row.id, { draft: row.source === "draft" });
+        window.StudyBridgeOffice.invalidate(ctx.userId);
+      }
+      s.deletedFiles.add(row.id);
+      if (row.source === "ai") s.jobs = s.jobs.filter(job => job.id !== row.id);
+      else {
+        s.projects = s.projects.filter(project => project.id !== row.id);
+        if (s.drafts.docs?.id === row.id) s.drafts.docs = null;
+        for (const key of s.previews.keys()) if (key.startsWith(row.id + ":")) s.previews.delete(key);
+      }
+      if (s === state) drawRows();
+      return true;
+    });
+    if (removed && s === state && host?.isConnected && context?.tool === "docs") {
+      host.querySelector("[data-library-search]")?.focus({ preventScroll: true });
+    }
   }
   function mount(ctx) {
     const next = document.getElementById("officeLibraryHost"), s = use(ctx);
@@ -253,8 +280,12 @@
     host.querySelector("[data-library-search]").oninput = e => { s.queries[ctx.tool] = e.target.value; drawRows(); };
     host.querySelector("[data-library-source]").onchange = e => { s.sources[ctx.tool] = e.target.value; drawRows(); };
     host.querySelector("[data-library-refresh]").onclick = () => void load(ctx, true);
+    host.onclick = event => {
+      const button = event.target.closest("[data-library-delete]");
+      if (button && ctx.tool === "docs") void removeDocument(ctx, s, button.dataset.libraryDelete);
+    };
     drawRows();
-    void draft(ctx).then(value => { if (s === state) { s.drafts[ctx.tool] = value; drawRows(); } });
+    void draft(ctx).then(value => { if (s === state) { s.drafts[ctx.tool] = s.deletedFiles.has(value?.id) ? null : value; drawRows(); } });
     if (!s.loaded || Date.now() - s.loadedAt >= 30000) void load(ctx);
   }
   window.StudyBridgeOfficeLibrary = { html, mount, invalidate: userId => { if (owner === userId) state.loadedAt = 0; } };

@@ -77,6 +77,39 @@ async function openProject(page, base, kind) {
   await page.locator('[data-office="share"]').waitFor();
 }
 
+async function checkDocumentDeletion(page, owner, base, ownerId) {
+  const keepId = "office_browser_keep";
+  const kept = await owner.request.put(base + "/api/office/" + keepId, {
+    data: { ownerId, kind: "docs", name: "Keep this document", version: 0, model: Model.fresh("docs") },
+  });
+  assert.equal(kept.status(), 200);
+  await page.goto(base + "/app?page=tools");
+  await page.locator('[data-tool="docs"]').click();
+  const remove = page.locator('[data-library-delete="editor:office_browser_docs"]');
+  const dialog = page.locator("dialog.study-course-dialog");
+  await remove.click();
+  assert.match(await dialog.locator("h2").innerText(), /Collaboration docs/);
+  await dialog.locator("[data-study-dialog-cancel]").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal((await owner.request.get(base + routeFor("docs"))).status(), 200);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  try {
+    await remove.click();
+    const deleted = page.waitForResponse(response =>
+      new URL(response.url()).pathname === routeFor("docs") && response.request().method() === "DELETE");
+    await dialog.locator('button[type="submit"]').click();
+    assert.equal((await deleted).status(), 200);
+    await remove.waitFor({ state: "detached" });
+    await page.reload();
+    await page.locator(`[data-action="office-library-open"][data-id="${keepId}"]`).waitFor();
+    assert.equal(await remove.count(), 0);
+  } finally {
+    await page.setViewportSize({ width: 1360, height: 1000 });
+  }
+  console.log("Docs: deletion can be canceled and mobile confirmation persists after reload");
+}
+
 async function expectValue(page, selector, value) {
   await page.waitForFunction(({ selector, value }) => document.querySelector(selector)?.value === value, { selector, value });
 }
@@ -428,6 +461,7 @@ async function main() {
     await checkHeavyCourse(first, owner, base);
     await checkProfileStartup(first, owner, base);
     await checkMobileNavigation(browser, base);
+    await checkDocumentDeletion(first, owner, base, ownerUser.id);
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

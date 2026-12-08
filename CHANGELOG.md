@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — SB Docs document deletion
+
+- Add a Delete action to the SB Docs file library for editable documents, local drafts and finished AI-generated files. Confirm the named file before deleting it and revoke access through any existing share link.
+
 ## 1.28.0 — 2026-12-04
 
 - MINOR from 1.27.0 (`d20b77e`). Grant Co-admins read-only access to pending beta updates from their console, including manual refresh.

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Direct merchant Alipay
+
+- Recognize direct-merchant Alipay using a verified, immediately expired CAD Checkout Session when the account capability does not reflect the Dashboard setting.
+
+
 ## Unreleased — Pending update acceptance
 
 - Co-admins and developers can mark or clear acceptance of individual pending updates and see the saved marks in their shared console.

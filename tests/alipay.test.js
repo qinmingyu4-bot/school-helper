@@ -140,3 +140,12 @@ test("new card and Alipay passes share prices, entitlements and verified dispute
   await f.checkout("month");
   assert.deepEqual([...f.provider.sessions.values()].at(-1).payment_method_types, ["card"]);
 });
+
+test("direct merchant can offer Checkout-verified Alipay until its capability changes", async t => {
+  const f = await fixture(t, "local", { STRIPE_PLUS_ALIPAY_VERIFIED_CAPABILITY: "absent" });
+  delete f.provider.account.capabilities.alipay_payments;
+  await f.checkout();
+  assert.deepEqual([...f.provider.sessions.values()][0].payment_method_types, ["alipay"]);
+  f.provider.account.capabilities.alipay_payments = "pending";
+  await assert.rejects(f.checkout(), { statusCode: 503 });
+});

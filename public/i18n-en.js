@@ -5,6 +5,9 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+课程与聊天|Courses and chats
+‹ 课程与聊天|‹ Courses and chats
+上传资料|Upload materials
 使用微信继续|Continue with WeChat
 首次使用微信会创建账号。已有账号请先按原方式登录，再到设置绑定微信。|New to StudyBridge? WeChat creates your account. Already a member? Sign in as usual and link WeChat in Settings.
 管理账号的登录方式和密码。|Manage your sign-in methods and password.

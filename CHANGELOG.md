@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study workspace navigation (private beta)
+
+- Enter Study to browse courses and their conversations in the sidebar. Open or upload the current course’s materials from the chat header. On phones, select a conversation from the course directory and return to it from chat.
+
 ## Unreleased — Stripe Checkout API compatibility
 
 - Use the current Checkout Session payment method parameter for membership payments and verify the eligible methods returned by Stripe.

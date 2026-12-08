@@ -636,13 +636,14 @@
         </div>`
       : "";
     return ui.html`
-      <aside class="sidebar${mobileOnly ? " mobile-chat-menu" : ""}" data-sidebar-context="${esc(`${state.user.id}:${state.mode}`)}" data-sidebar-page="${esc(state.page)}">
-        <header class="mobile-study-bar"><button type="button" data-mobile-action="close-panel">‹ 返回学习</button><strong>课程与资料</strong></header>
+      <aside class="sidebar${mobileOnly ? " mobile-chat-menu" : ""}" data-sidebar-context="${esc(`${state.user.id}:${state.mode}`)}" data-sidebar-page="${esc(state.page)}" data-study-directory="${state.mode === "student" && state.page === "study" && !state.studyMainMenu}">
+        <header class="mobile-study-bar"><button type="button" data-mobile-action="menu">‹ 主菜单</button><strong>课程与聊天</strong><button type="button" data-mobile-action="close-panel">返回学习</button></header>
         <header class="side-head">
           <div class="brand-mark">${brandMarkHtml()}</div>
           <div><strong>StudyBridge</strong><span>${esc(state.user.name)} | ${esc(state.user.email)}</span></div>
           <button data-action="settings" aria-haspopup="dialog" title="Settings">设置</button>
         </header>
+        ${state.mode === "student" && state.page === "study" ? ui.html`<button type="button" class="study-directory-back" data-action="show-main-menu">‹ 主菜单</button>` : ""}
         ${state.mode === "student" ? `
           <button class="profile-card ${state.page === "profile" ? "active" : ""}" data-page="profile">
             <div class="cover" style="${p.backgroundUrl ? `background-image:url('${esc(p.backgroundUrl)}')` : ""}">
@@ -743,7 +744,9 @@
   function updateStudyMaterials() {
     const section = root.querySelector(".study-materials");
     if (!section) return;
-    section.querySelector(".section-title span").textContent = courseMaterials().length;
+    const count = courseMaterials().length;
+    for (const badge of root.querySelectorAll("[data-material-count]")) badge.textContent = count;
+    section.querySelector(".section-title span").textContent = count;
     section.querySelector(".study-material-list").innerHTML = studyMaterialListHtml();
   }
   function updateStudySchedule() {
@@ -751,21 +754,9 @@
     if (banner) banner.outerHTML = upcomingBanner();
   }
 
-  function studySidebarHtml() {
-    const courses = courseChats.visibleCourses(state.courses);
-    const materials = courseMaterials();
-    return ui.html`
-      <section class="side-section study-course-directory" data-doc-dropzone="true">
-        <div class="section-title"><b>对话与课程</b><button data-action="add-course">新增</button></div>
-        <div class="course-list">
-          <button class="course-item ${isGeneralChat() ? "active" : ""}" data-action="select-course" data-id="${chatSpaces.general.id}">
-            <b>${ui.text(chatSpaces.general.name)}</b><small>${ui.text(chatSpaces.general.term)}</small>
-          </button>
-          ${courses.length ? courses.map(courseFolderHtml).join("") : ui.html`<p class="muted">还没有课程。导入课表可自动添加，也可点击新增。</p>`}
-        </div>
-      </section>
-      ${isGeneralChat() ? "" : ui.html`<section class="side-section study-materials">
-        <div class="section-title"><b>课程资料</b><span>${materials.length}</span></div>
+  function studyMaterialsDialogHtml() {
+    return ui.html`<dialog id="courseMaterials" closedby="any" class="side-section study-materials" aria-labelledby="courseMaterialsLabel" data-owner="${esc(state.user.id)}" data-course="${esc(state.activeCourseId)}" data-lang="${ui.getLanguage()}">
+        <div class="section-title"><b id="courseMaterialsLabel">课程资料</b><span>${courseMaterials().length}</span><button type="button" data-action="close-course-materials">关闭</button></div>
         <textarea id="docText" aria-label="课程资料内容" rows="3" placeholder="粘贴课程大纲、笔记或作业要求"></textarea>
         <div class="study-material-row">
           <input id="docTitle" aria-label="资料标题" placeholder="资料标题（选填）">
@@ -778,9 +769,22 @@
         <div class="study-material-list">${studyMaterialListHtml()}</div>
         <p class="muted">课程资料每个文件最多 50 MB，多文件逐个上传。较大 PDF 优先使用提取文字；扫描件建议拆分或先做文字识别。</p>
         <p id="courseUploadStatus" class="muted" role="status" aria-live="polite"></p>
-      </section>`}
-      <section class="side-section study-preferences">
-        <div class="section-title"><b>学习偏好</b><span data-learning-style-status role="status">${learningStyleStatus()}</span></div>
+      </dialog>`;
+  }
+
+  function studySidebarHtml() {
+    const courses = courseChats.visibleCourses(state.courses);
+    return ui.html`
+      <section class="side-section study-course-directory" data-doc-dropzone="true">
+        <div class="section-title"><b>课程与聊天</b><button data-action="add-course">新增</button></div>
+        <div class="course-list">
+          <button class="course-item ${isGeneralChat() ? "active" : ""}" data-action="select-course" data-id="${chatSpaces.general.id}">
+            <b>${ui.text(chatSpaces.general.name)}</b><small>${ui.text(chatSpaces.general.term)}</small>
+          </button>
+          ${courses.length ? courses.map(courseFolderHtml).join("") : ui.html`<p class="muted">还没有课程。导入课表可自动添加，也可点击新增。</p>`}
+        </div>
+      </section>
+      <details class="side-section study-preferences"><summary class="section-title"><b>学习偏好</b><span data-learning-style-status role="status">${learningStyleStatus()}</span></summary>
         <p class="study-preference-scope">用于课程学习、作业和考试；日常问题按提问语言自然回答。</p>
         <div class="study-preference-options">
           ${prefBox("englishTerms", ui.text("保留英文术语"))}
@@ -791,7 +795,7 @@
         <label class="study-instruction-label" for="customInstruction">自定义要求<span>选填</span></label>
         <textarea id="customInstruction" maxlength="500" rows="3" placeholder="例如：先给英文答案，再用中文解释">${esc(getLearningStyleEditor().saver.snapshot().draft.customInstruction)}</textarea>
         <div class="study-preference-footer"><small class="muted">本次提问的要求优先</small><button class="study-side-icon" data-action="save-prefs" title="保存偏好" aria-label="保存偏好"><svg aria-hidden="true"><use href="/classmates-icons.svg#save"></use></svg></button></div>
-      </section>
+      </details>
     `;
   }
 
@@ -929,7 +933,7 @@
       <div class="app-shell${fullChat ? " classmate-chat-shell" : ""}${admin ? " admin-shell" : ""}">
         ${sidebarHtml(fullChat)}
         <main class="workspace${state.mode !== "admin" && state.page === "study" ? " study-workspace" : state.page === "grades" ? " grades-workspace" : ""}${state.mode !== "admin" && state.page === "classmates" ? " classmates-workspace" : ""}${fullChat ? " classmate-chat-workspace" : ""}${admin ? " admin-workspace" : ""}" id="workspace" data-course-id="${esc(state.activeCourseId)}" data-conversation-id="${esc(state.activeConversationId)}">
-          <header class="mobile-page-bar"><button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong>${state.page === "study" ? ui.markup('<button type="button" data-mobile-action="study-panel" aria-expanded="false">课程与资料</button>') : "<span></span>"}</header>
+          <header class="mobile-page-bar">${!admin && state.page === "study" ? ui.html`<button type="button" data-mobile-action="study-panel" aria-expanded="false">‹ 课程与聊天</button><strong>学习</strong>${!isGeneralChat() && state.activeCourseId ? ui.html`<button type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料</button>` : "<span></span>"}` : `<button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong><span></span>`}</header>
           ${content}
         </main>
       </div>
@@ -1026,7 +1030,7 @@
       : ui.html`<button type="button" data-action="add-course">新增</button>`;
     const tasks = [
       { label: "建立课程", done: hasCourse, action: courseAction },
-      { label: "上传一份讲义或课程大纲", done: hasDocs, action: ui.html`<button type="button" data-action="onboard-material" data-mobile-action="study-panel">课程与资料</button>` },
+      { label: "上传一份讲义或课程大纲", done: hasDocs, action: ui.html`<button type="button" data-action="onboard-material">课程与资料</button>` },
       { label: "开始一个问题或练习", done: false, action: ui.html`<button type="button" data-action="learning-open">学习清单 · 练习</button>` }
     ];
     const completed = tasks.filter((task) => task.done).length;
@@ -1118,7 +1122,7 @@
           ${dailyChecklist.entry(course?.id)}
         </div>
         ${course ? ui.html`<div class="course-chat-actions">
-          ${!isGeneralChat() ? ui.html`<button data-action="learning-open">学习清单 · 练习</button><button data-action="open-course-notes" data-id="${esc(course.id)}">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>${courseHistoryPicker(course.id)}` : ""}
+          ${!isGeneralChat() ? ui.html`<button class="desktop-course-materials" type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料 <span data-material-count>${courseMaterials().length}</span></button><button type="button" data-action="pick-course-file" aria-haspopup="dialog">上传资料</button><button data-action="learning-open">学习清单 · 练习</button><button data-action="open-course-notes" data-id="${esc(course.id)}">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>${courseHistoryPicker(course.id)}` : ""}
           <button type="button" data-action="summarize-study-chat" title="总结当前聊天并存入 SB Docs" aria-live="polite" aria-busy="${summary.pending}" ${summary.disabled ? "disabled" : ""}>${summary.label}</button>
         </div>` : ""}
       </header>
@@ -1129,6 +1133,7 @@
         </div>
       </section>
       ${composerHtml()}
+      ${course && !isGeneralChat() ? studyMaterialsDialogHtml() : ""}
     `;
   }
 
@@ -3470,6 +3475,8 @@
     if (!selectedFiles.length) throw new Error(ui.text("请先选择要上传的文件。"));
     selectedFiles.forEach((file) => validateUploadFile(file, MAX_COURSE_UPLOAD_BYTES));
     const courseId = state.activeCourseId;
+    const owner = state.user.id;
+    const viewingCourse = () => state.user?.id === owner && state.mode === "student" && state.page === "study" && state.activeCourseId === courseId;
     let uploaded = 0;
     courseUploadPending = true;
     root.querySelectorAll('[data-action="upload-doc"], [data-action="save-doc"]').forEach((button) => { button.disabled = true; });
@@ -3477,18 +3484,19 @@
       for (const selected of selectedFiles) {
         try {
           const status = $("courseUploadStatus");
-          if (status && state.activeCourseId === courseId) status.textContent = ui.message`正在上传 ${uploaded + 1}/${selectedFiles.length}：${selected.name}`;
+          if (status && viewingCourse()) status.textContent = ui.message`正在上传 ${uploaded + 1}/${selectedFiles.length}：${selected.name}`;
           const [file] = await readFiles([selected], MAX_COURSE_UPLOAD_BYTES);
           await api(`/api/courses/${courseId}/documents`, { method: "POST", body: { title: file.fileName, ...file } });
           uploaded += 1;
         } catch (error) {
-          if (state.activeCourseId === courseId) await loadPage("study").catch(() => {});
+          if (viewingCourse()) await loadPage("study").catch(() => {});
           throw new Error(ui.message`已成功上传 ${uploaded}/${selectedFiles.length} 个文件；${selected.name} 上传失败：${error.message}。已成功上传的资料已保留。`);
         }
       }
+      if (viewingCourse() && $("docFile")) $("docFile").value = "";
       setToast(ui.message`已上传 ${uploaded} 个文件。`);
-      if (state.activeCourseId === courseId) await loadPage("study");
-      if (state.activeCourseId === courseId) { await learningLoop.refresh(); learningLoop.offer("upload"); }
+      if (viewingCourse()) await loadPage("study");
+      if (viewingCourse()) { await learningLoop.refresh(); learningLoop.offer("upload"); }
     } finally {
       courseUploadPending = false;
       root.querySelectorAll('[data-action="upload-doc"], [data-action="save-doc"]').forEach((button) => { button.disabled = false; });
@@ -3547,8 +3555,28 @@
         if (state.user?.id === userId && state.page === "tools" && state.tool === "notes") await window.StudyBridgeCourseNotes.openCourse(courseId);
         return;
       }
-      if (action === "onboard-material") {
-        if (!mobileNavigation.snapshot().active) $("docText")?.focus();
+      if (action === "show-main-menu") {
+        const sidebar = button.closest(".sidebar");
+        state.studyMainMenu = true;
+        state.directoryScroll = sidebar.scrollTop;
+        sidebar.dataset.studyDirectory = "false";
+        sidebar.scrollTop = state.mainMenuScroll || 0;
+        sidebar.querySelector('[data-page="study"]')?.focus({ preventScroll: true });
+        return;
+      }
+      if (action === "close-course-materials") { $("courseMaterials")?.close(); return; }
+      if (["show-course-materials", "pick-course-file", "onboard-material"].includes(action)) {
+        const dialog = $("courseMaterials");
+        if (!dialog) {
+          if (action === "onboard-material") {
+            if (mobileNavigation.snapshot().active) root.querySelector('[data-mobile-action="study-panel"]')?.click();
+            else root.querySelector('.study-course-directory [data-action="add-course"]')?.focus();
+          }
+          return;
+        }
+        if (!dialog.open) dialog.showModal();
+        if (action === "pick-course-file") $("docFile")?.click();
+        if (action === "onboard-material") $("docText")?.focus();
         return;
       }
       if (action === "learning-start") {
@@ -3866,7 +3894,11 @@
         }
         const docText = $("docText")?.value || "";
         if (!docText.trim()) throw new Error(ui.text("请先粘贴资料文字，或选择 PDF / Word / PPT / Excel 文件上传。"));
-        await api(`/api/courses/${state.activeCourseId}/documents`, { method: "POST", body: { title: $("docTitle")?.value || "Course note", text: docText, type: "Note" } });
+        const courseId = state.activeCourseId;
+        await api(`/api/courses/${courseId}/documents`, { method: "POST", body: { title: $("docTitle")?.value || "Course note", text: docText, type: "Note" } });
+        if (state.page !== "study" || state.activeCourseId !== courseId) return;
+        if ($("docText")) $("docText").value = "";
+        if ($("docTitle")) $("docTitle").value = "";
         await loadPage("study");
         await learningLoop.refresh(); learningLoop.offer("upload");
         return;
@@ -4544,6 +4576,9 @@
     void learningLoop.sync();
     officeTools.capture();
     creativeTools.capture();
+    const oldMaterials = $("courseMaterials");
+    const reopenMaterials = oldMaterials?.open;
+    const preferencesOpen = root.querySelector(".study-preferences")?.open;
     const previousGrades = root.querySelector("#grade-module");
     const keepGrades = previousGrades && state.user?.id === previousGrades.dataset.userId && state.page === "grades";
     const gradeDialog = previousGrades?.shadowRoot?.getElementById("grade-dialog");
@@ -4604,6 +4639,16 @@
         `)
         : ui.html`<main class="auth-shell"><section class="auth-card"><h1>StudyBridge</h1><p class="notice">${message}</p><button onclick="location.reload()">刷新</button></section></main>`;
     }
+    const materials = $("courseMaterials");
+    if (materials && oldMaterials && materials.dataset.owner === oldMaterials.dataset.owner
+      && materials.dataset.course === oldMaterials.dataset.course && materials.dataset.lang === oldMaterials.dataset.lang) {
+      for (const id of ["docText", "docTitle", "docFile"]) $(id).replaceWith(oldMaterials.querySelector("#" + id));
+      if (reopenMaterials) materials.showModal();
+    }
+    if (preferencesOpen && previousSidebar?.dataset.sidebarContext === root.querySelector(".sidebar")?.dataset.sidebarContext) {
+      const prefs = root.querySelector(".study-preferences");
+      if (prefs) prefs.open = true;
+    }
     if (keepGrades && root.querySelector("#grade-module")) {
       root.querySelector("#grade-module").replaceWith(previousGrades);
       if (gradeDialogOpen) { gradeDialog.close(); gradeDialog.showModal(); }
@@ -4633,7 +4678,8 @@
     const samePage = sameSidebar && sidebar.dataset.sidebarPage === previousSidebar.dataset.sidebarPage;
     const mobile = mobileNavigation.snapshot().active;
     if (sameSidebar && (!mobile || samePage)) {
-      sidebar.scrollTop = previousSidebarScroll;
+      const intoDirectory = !mobile && sidebar.dataset.studyDirectory === "true" && previousSidebar.dataset.studyDirectory !== "true";
+      sidebar.scrollTop = intoDirectory ? state.directoryScroll || 0 : previousSidebarScroll;
     }
     if (samePage) {
       if (sidebarUsesPageScroll) window.scrollTo(previousPageScroll.x, previousPageScroll.y);
@@ -4808,7 +4854,18 @@
   }
 
   async function selectSidebarPage(page) {
-    const entered = mobileNavigation.enter(page);
+    if (page === "study" && !mobileNavigation.snapshot().active && state.mode === "student") {
+      const sidebar = root.querySelector(".sidebar");
+      state.mainMenuScroll = sidebar?.scrollTop || 0;
+      state.studyMainMenu = false;
+      if (state.page === "study" && sidebar) {
+        sidebar.dataset.studyDirectory = "true";
+        sidebar.scrollTop = state.directoryScroll || 0;
+        sidebar.querySelector(".study-directory-back")?.focus({ preventScroll: true });
+        return;
+      }
+    }
+    const entered = mobileNavigation.enter(page, { directory: page === "study" });
     if (entered === null) return;
     if (entered) {
       if (page === "schedule" && state.dailyView === "today") {

@@ -34,7 +34,7 @@
       if (shell.dataset.mobilePanel !== panelState) shell.dataset.mobilePanel = panelState;
       if (sidebar) {
         sidebar.inert = enabled && view === "page" && !panel;
-        if (enabled && panel) sidebar.setAttribute("aria-label", ui.text("课程与资料"));
+        if (enabled && panel) sidebar.setAttribute("aria-label", ui.text("课程与聊天"));
         else sidebar.removeAttribute("aria-label");
       }
       if (workspace) workspace.inert = enabled && (view === "menu" || panel);
@@ -61,7 +61,7 @@
         hasMenuEntry = saved?.userId === userId && Boolean(saved.hasMenuEntry);
         initialized = true;
       } else if (page && page !== context.page) {
-        view = "page"; panel = false;
+        view = "page"; panel = Boolean(panel && entering === "study" && context.page === "study");
       }
       page = context.page;
       if (page !== "study") panel = false;
@@ -69,21 +69,24 @@
       apply();
       if (active() && entering === page) {
         entering = "";
-        root.querySelector('[data-mobile-action="menu"]')?.focus({ preventScroll: true });
+        if (panel) {
+          root.querySelector(".sidebar").scrollTop = 0;
+          root.querySelector('.mobile-study-bar [data-mobile-action="menu"]')?.focus({ preventScroll: true });
+        } else root.querySelector('.mobile-page-bar button')?.focus({ preventScroll: true });
       }
     }
-    function enter(destination) {
+    function enter(destination, { directory = false } = {}) {
       if (!active()) return false;
       if (returning) { queuedPage = destination; return null; }
       const same = page === destination;
       if (!same) entering = destination;
       if (view === "menu") {
         menuScroll = root.querySelector(".sidebar")?.scrollTop || 0;
-        view = "page"; hasMenuEntry = true; returnPage = destination; panel = false;
+        view = "page"; hasMenuEntry = true; returnPage = destination; panel = directory && destination === "study";
         const next = marker(); next.sbMobile.page = destination;
         win.history.pushState(next, "", `/app?page=${encodeURIComponent(destination)}`);
       } else { view = "page"; panel = false; }
-      if (same) { apply(true); onWorkspaceShown(); }
+      if (same) { apply(true); if (panel) root.querySelector(".sidebar").scrollTop = 0; else onWorkspaceShown(); }
       return same;
     }
     function showMenu() {

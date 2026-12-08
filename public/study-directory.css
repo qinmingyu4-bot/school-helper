@@ -1,0 +1,24 @@
+.study-directory-back { display: none; }
+.study-preferences > summary { cursor: pointer; }
+.study-preferences > summary b::after { content: " ▸"; color: var(--muted); }
+.study-preferences[open] > summary b::after { content: " ▾"; }
+#courseMaterials {
+  position: fixed; inset: 72px 24px auto auto; margin: 0;
+  box-sizing: border-box; width: min(390px, calc(100vw - 24px)); max-height: calc(100dvh - 90px);
+  overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 10px;
+  color: var(--ink); background: var(--panel); box-shadow: var(--shadow);
+}
+#courseMaterials:not([open]) { display: none; }
+#courseMaterials[open] { display: grid; }
+#courseMaterials::backdrop { background: rgb(16 32 44 / 8%); }
+#courseMaterials .section-title { display: flex; align-items: center; gap: 8px; }
+#courseMaterials .section-title > button { margin-inline-start: auto; }
+@media (min-width: 901px) {
+  .sidebar[data-study-directory="true"] > :not(.side-head, .study-directory-back, .study-course-directory, .study-preferences) { display: none; }
+  .sidebar[data-study-directory="true"] > .study-directory-back { display: block; width: fit-content; margin: 4px 0 12px; }
+  .sidebar[data-study-directory="false"] > :is(.study-course-directory, .study-preferences) { display: none; }
+}
+@media (max-width: 900px) {
+  .study-workspace .desktop-course-materials { display: none; }
+  #courseMaterials { inset: max(64px, env(safe-area-inset-top)) 12px auto auto; }
+}

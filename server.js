@@ -3527,7 +3527,7 @@ if (directMessageMatch && method === "POST") {
   if (url.pathname === "/api/schedule/items" && method === "GET") {
     const user = await requireUser(req, res);
     if (!user) return;
-    const courses = await db.listCourses(user.id);
+    const courses = (await db.listCourses(user.id)).filter(course => !course.sampleDocumentIds);
     const documents = (await Promise.all(courses.map((course) => db.listDocuments(user.id, course.id)))).flat();
     return sendJson(res, 200, { courses: courses.filter((course) => !course.archivedAt), items: scheduleBatch.storedItems(courses, documents, user.id) });
   }

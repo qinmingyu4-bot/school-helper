@@ -19,6 +19,10 @@ test("each student gets their own editable readings, stable file references and 
   await Promise.all(["alice","alice","bob"].map(id=>ensureSampleCourses(db,id)));
   const [a,b] = await Promise.all(["alice","bob"].map(id=>db.listCourses(id)));
   assert.equal(a.length,2);assert.equal(b.length,2);
+  assert.deepEqual(await db.getUser("alice"),{id:"alice"});
+  const scheduled = require("../lib/import-courses").prepareCourses("alice",["ECON101"],a);
+  assert.equal(scheduled.createdCourses.length,1);
+  assert.ok(!a.some(sample=>sample.id===scheduled.createdCourses[0].id));
   for (const course of a) {
     assert.ok(!b.some(other=>other.id===course.id));
     const docs = await sampleChatFiles(db,"alice",course);

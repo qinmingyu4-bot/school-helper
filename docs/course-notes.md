@@ -58,7 +58,11 @@ page storage limit. Note text chooses dark/light ink for background contrast.
 Sticky notes save with the page and appear in PDF and page-image exports; selection
 outlines and resize handles are omitted from exported files.
 
-Focus expands the workspace on tablets; Exit focus restores navigation.
+On wide tablets the regular sidebar stays visible in Tools. Focus expands the editor on request.
+Choose **Lasso**, circle entire pen or highlighter strokes, and drag the selection to move it.
+**Duplicate selected ink** copies the group on the same page. Undo and redo apply to each group operation.
+A new blank sheet accepts ink before cloud confirmation. Pending ink is stored on this device.
+The active page retries synchronization when connectivity returns.
 Keyboard controls with a note page open:
 
 | Action | macOS | Windows |

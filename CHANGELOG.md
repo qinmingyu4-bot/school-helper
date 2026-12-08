@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Classroom notes
+
+- Circle pen and highlighter strokes with the lasso to move or duplicate them together. Undo and redo work on the whole selection.
+- Entering Tools keeps the regular sidebar on wide tablets. Focus mode remains available for full-width writing.
+- Retry synchronization of the active blank notebook and local ink when the connection returns.
+
 ## Unreleased — Classroom notes in private beta
 
 - Make new blank notebook pages writable before cloud creation completes, and recover pending notebooks and ink after a lost response.

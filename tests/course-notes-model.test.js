@@ -65,3 +65,17 @@ test('sticky resize handles move only their edges and keep the opposite edges an
     }
   }
 });
+
+test('freehand lasso selects enclosed ink, clamps the whole group and keeps copies independent',()=>{
+  const polygon=[[.1,.1],[.9,.1],[.9,.7],[.4,.7],[.4,.9],[.1,.9]];
+  const dot={...pen,type:'highlight',points:[[.2,.8]]};
+  const outside={...pen,points:[[.7,.8]]};
+  assert.deepEqual(model.lassoInk([pen,model.sticky([.1,.1]),outside,dot],polygon),[pen,dot]);
+  assert.deepEqual(model.lassoInk([pen],polygon.slice(0,2)),[]);
+  const selected=[pen,dot], bounds=model.inkBounds(selected);
+  const moved=selected.map(item=>model.shiftInk(item,model.inkDelta(bounds,1,1)));
+  assert.deepEqual(moved[0].points,[[.4,.7],[1,.7]]);
+  assert.deepEqual(moved[1].points,[[.4,1]]);
+  assert.deepEqual(pen.points,[[.2,.5],[.8,.5]]);
+  assert.deepEqual(model.validate({version:0,items:moved}),moved);
+});

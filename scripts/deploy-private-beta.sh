@@ -74,11 +74,15 @@ activation=1
 sudo -n mv -Tf "$link" "$current"
 sudo -n systemctl restart "$service"
 
-# The private beta gates every API. Verify its sign-out route and expected denial.
-curl -fsS --retry 12 --retry-connrefused --retry-delay 1 --max-time 10 \
-  "http://127.0.0.1:$port/beta/signed-out" -o /dev/null
-test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/health")" = 403
-test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$domain/beta/signed-out")" = 200
+# Send the same Host header as the beta proxy so the app checks its own routes.
+probe=(curl -sS -H "Host: ${domain#https://}" --max-time 10 -o /dev/null -w '%{http_code}')
+local_origin="http://127.0.0.1:$port"
+signed_out="$("${probe[@]}" --retry 12 --retry-connrefused --retry-delay 1 "$local_origin/beta/signed-out")"
+[[ "$signed_out" == 200 ]] || { echo "Beta sign-out probe returned HTTP $signed_out." >&2; exit 1; }
+health="$("${probe[@]}" "$local_origin/api/health")"
+[[ "$health" == 403 ]] || { echo "Anonymous beta API probe returned HTTP $health; expected 403." >&2; exit 1; }
+public_status="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$domain/beta/signed-out")"
+[[ "$public_status" == 200 ]] || { echo "Public beta sign-out probe returned HTTP $public_status." >&2; exit 1; }
 pid="$(systemctl show "$service" -p MainPID --value)"
 test "$(sudo -n readlink -f "/proc/$pid/cwd")" = "$release"
 test "$(sudo -n cat "$current/.release-commit")" = "$target"

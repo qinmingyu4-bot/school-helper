@@ -3,7 +3,7 @@ name: Deploy StudyBridge private beta
 on:
   push:
     branches: [codex/private-beta]
-    paths: [releases/beta-updates.json, .github/workflows/deploy-private-beta.yml]
+    paths: [releases/beta-updates.json, scripts/deploy-private-beta.sh, .github/workflows/deploy-private-beta.yml]
 
 permissions:
   contents: read

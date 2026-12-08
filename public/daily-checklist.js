@@ -25,8 +25,9 @@
     return { today, tasks: current, overdue, events, done: current.filter(item => item.completedAt).length };
   }
   const target = item => `data-doc="${e(item.docId)}" data-course="${e(item.courseId)}"`;
-  function entry(courseId = "") {
-    return `<button type="button" class="daily-entry" data-action="daily-open" data-course="${e(courseId)}">${t("今日清单", "Today's checklist")}</button>`;
+  function entry(courseId = "", { preview = false } = {}) {
+    const action = preview ? "preview-daily-checklist" : "daily-open";
+    return `<button type="button" class="daily-entry" data-action="${action}" data-course="${e(courseId)}"${preview ? ' aria-haspopup="dialog"' : ""}>${t("今日清单", "Today's checklist")}</button>`;
   }
   function row(item, m, courses, backlog = false) {
     const task = isTask(item), done = Boolean(item.completedAt);

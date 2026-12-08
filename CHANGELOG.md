@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study tool previews (private beta)
+
+- Preview today's checklist and the current course's notes from Study. Confirm to open the full checklist or the course's notes workspace.
+
 ## Unreleased — Course materials button (private beta)
 
 - Keep the course material count beside its label so the button matches the height of neighboring Study controls.

@@ -90,3 +90,42 @@
   .study-source-info { padding-inline: 20px; }
   .study-source-dialog .dialog-heading > button { inline-size: 44px; block-size: 44px; }
 }
+
+.study-tool-preview {
+  box-sizing: border-box;
+  width: min(400px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.study-tool-preview[open] { display: flex; flex-direction: column; }
+.study-tool-preview::backdrop { background: rgb(0 0 0 / .30); }
+.study-tool-preview .dialog-heading { padding-block: 15px; }
+.study-tool-preview h2 { font-size: 17px; }
+.study-tool-preview .dialog-body { padding-block: 16px; font-size: 13px; overflow-wrap: anywhere; }
+.study-tool-preview .dialog-body p { margin: 0; color: var(--muted); line-height: 1.6; }
+.study-tool-preview .dialog-body strong + p { margin-block-start: 6px; }
+.study-tool-preview ul { margin: 10px 0 0; padding-inline-start: 18px; }
+.study-tool-preview li {
+  display: list-item;
+  max-height: 3.2em;
+  overflow: hidden;
+  line-height: 1.6;
+}
+.study-tool-preview .dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding-block: 12px;
+}
+.study-tool-preview button { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+@media (pointer: coarse) {
+  .study-tool-preview button { min-height: 44px; }
+}

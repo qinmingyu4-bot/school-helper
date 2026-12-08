@@ -1822,6 +1822,11 @@ Quiz / 小测|Quiz
 今天|Today
 月历|Calendar
 今日清单|Today's checklist
+待完成 {0} 项 · 今日活动 {1} 项|Open tasks ({0}) · Today's events ({1})
+查看今天的待办和活动。|View today's tasks and events.
+打开本课程的笔记，或新建笔记、批注资料。|Open this course's notes, start a notebook, or annotate course materials.
+打开今日清单|Open today's checklist
+进入课堂笔记|Open class notes
 返回月历|Back to calendar
 上个月|Previous month
 当前查看：{0}年{1}月|Viewing: {0}-{1}

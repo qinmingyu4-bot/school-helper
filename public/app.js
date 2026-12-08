@@ -1127,6 +1127,52 @@
     }
   }
 
+  function isStudyToolPreviewCurrent(dialog) {
+    return state.user && state.page === "study" && state.mode === "student"
+      && dialog.dataset.studyContext === studyReplyKey();
+  }
+
+  function openStudyToolPreview(button) {
+    if (!state.user || state.page !== "study" || state.mode !== "student" || $("studyToolPreview")) return;
+    const checklist = button.dataset.action === "preview-daily-checklist";
+    const course = state.courses.find((item) => item.id === button.dataset.id);
+    if (!checklist && (!course || course.id !== state.activeCourseId)) return;
+
+    const dialog = document.createElement("dialog");
+    dialog.id = "studyToolPreview";
+    dialog.className = "study-tool-preview";
+    dialog.dataset.studyContext = studyReplyKey();
+    dialog.setAttribute("aria-labelledby", "studyToolPreviewTitle");
+    dialog.setAttribute("aria-describedby", "studyToolPreviewDescription");
+
+    const { tasks, events, done } = checklist ? dailyChecklist.model(state.scheduleItems) : {};
+    const summary = checklist
+      ? tasks.length || events.length
+        ? ui.message`待完成 ${tasks.length - done} 项 · 今日活动 ${events.length} 项`
+        : ui.text("查看今天的待办和活动。")
+      : ui.text("打开本课程的笔记，或新建笔记、批注资料。");
+    const rows = checklist ? tasks.filter((item) => !item.completedAt).slice(0, 3) : [];
+    dialog.innerHTML = ui.html`
+      <header class="dialog-heading">
+        <h2 id="studyToolPreviewTitle">${ui.text(checklist ? "今日清单" : "课堂笔记")}</h2>
+      </header>
+      <div class="dialog-body">
+        ${course ? `<strong>${esc(course.name)}</strong>` : ""}
+        <p id="studyToolPreviewDescription">${esc(summary)}</p>
+        ${rows.length ? `<ul>${rows.map((item) => `<li>${esc(item.title)}</li>`).join("")}</ul>` : ""}
+      </div>
+      <form class="dialog-footer" method="dialog">
+        <button type="submit" value="cancel" autofocus>取消</button>
+        ${checklist
+          ? ui.html`<button type="button" class="primary" data-action="daily-open" data-course="${esc(button.dataset.course || "")}">打开今日清单</button>`
+          : ui.html`<button type="button" class="primary" data-action="open-course-notes" data-id="${esc(course.id)}">进入课堂笔记</button>`}
+      </form>
+    `;
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   function studyPage() {
     const course = isGeneralChat() ? chatSpaces.general : state.courses.find((item) => item.id === state.activeCourseId);
     const conversation = state.courseConversations[state.activeCourseId]?.find((item) => item.id === state.activeConversationId);
@@ -1136,10 +1182,10 @@
       <header class="page-header">
         <div class="study-heading-row">
           <div class="course-chat-heading"><small>${esc(courseName || ui.text("请选择课程"))}${!isGeneralChat() ? ui.text(" · 课程资料共享") : ""}</small><h1 title="${esc(conversation?.title || courseName || ui.text("请选择课程"))}">${esc(conversation?.title || courseName || ui.text("请选择课程"))}</h1></div>
-          ${dailyChecklist.entry(course?.id)}
+          ${dailyChecklist.entry(course?.id, { preview: true })}
         </div>
         ${course ? ui.html`<div class="course-chat-actions">
-          ${!isGeneralChat() ? ui.html`<button class="desktop-course-materials" type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料 <span data-material-count>${courseMaterials().length}</span></button><button type="button" data-action="pick-course-file" aria-haspopup="dialog">上传资料</button><button data-action="learning-open">学习清单 · 练习</button><button data-action="open-course-notes" data-id="${esc(course.id)}">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>${courseHistoryPicker(course.id)}` : ""}
+          ${!isGeneralChat() ? ui.html`<button class="desktop-course-materials" type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料 <span data-material-count>${courseMaterials().length}</span></button><button type="button" data-action="pick-course-file" aria-haspopup="dialog">上传资料</button><button data-action="learning-open">学习清单 · 练习</button><button data-action="preview-course-notes" data-id="${esc(course.id)}" aria-haspopup="dialog">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>${courseHistoryPicker(course.id)}` : ""}
           <button type="button" data-action="summarize-study-chat" title="总结当前聊天并存入 SB Docs" aria-live="polite" aria-busy="${summary.pending}" ${summary.disabled ? "disabled" : ""}>${summary.label}</button>
         </div>` : ""}
       </header>
@@ -3531,6 +3577,15 @@
     const authSubmission = action === "register" || action === "login" || action === "logout";
     if (authSubmission) button.disabled = true;
     try {
+      const preview = button.closest("#studyToolPreview");
+      if (preview) {
+        if (!preview.open || !isStudyToolPreviewCurrent(preview)) return;
+        preview.close();
+      }
+      if (action === "preview-daily-checklist" || action === "preview-course-notes") {
+        openStudyToolPreview(button);
+        return;
+      }
       if (action === "daily-back") {
         state.dailyView = "calendar";
         render();
@@ -4602,6 +4657,8 @@
   root.addEventListener("change", () => queueMicrotask(saveScheduleDraft));
 
   function render() {
+    const studyToolPreview = $("studyToolPreview");
+    if (studyToolPreview?.open && !isStudyToolPreviewCurrent(studyToolPreview)) studyToolPreview.close();
     window.StudyBridgeStudySource?.sync(state.user && state.page === "study" ? studyReplyKey() : null);
     syncScheduleDraft();
     void syncScheduleTimeZone();

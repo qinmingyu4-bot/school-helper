@@ -28,7 +28,7 @@
   }
 
   function createView({ document: doc = document, themes, logos, version, getUser, getContext, getAppearance, flushAppearance,
-    learning, saveProfile, loadMembership, redeemMembershipInvite, loadSecurity, savePassword, requestPasswordReset, loadMailboxes, changeMailbox, openPlusPlans, billingRequest, pushRequest, courseRequest, onCoursesChanged, navigate, logout }) {
+    learning, saveProfile, loadMembership, redeemMembershipInvite, loadSecurity, wechatAccount, savePassword, requestPasswordReset, loadMailboxes, changeMailbox, openPlusPlans, billingRequest, pushRequest, courseRequest, onCoursesChanged, navigate, logout }) {
     const dialog = doc.createElement("dialog");
     dialog.className = "settings-dialog";
     dialog.setAttribute("aria-labelledby", "settings-title");
@@ -49,12 +49,21 @@
           <div class="settings-block"><h4>账号类型</h4><div class="settings-row"><div><strong class="settings-membership-name"></strong><small>${ui.text(coAdmin ? "不限每周 AI 额度" : "AI 额度每 7 天恢复，Plus 享有 4 倍额度。")}</small></div></div>
             <form class="settings-invite-form"><fieldset class="settings-invite-fields" disabled><label>补填邀请码<input name="inviteCode" autocomplete="off" maxlength="128" required placeholder="输入有效邀请码，升级为 Plus"></label><p class="settings-caption">注册时没填邀请码，也可以在这里兑换。账号资料、课程和登录方式会保留。</p><div class="settings-form-actions"><span class="settings-invite-status" role="status" aria-live="polite"></span><button type="submit" class="settings-primary">兑换邀请码</button></div></fieldset></form><p class="settings-membership-status settings-caption" role="status" aria-live="polite"></p><button type="button" class="settings-membership-retry" hidden>重新读取账号类型</button>
           </div>
-          <div class="settings-block"><h4>登录与资料</h4><div class="settings-row"><div><strong>登录邮箱</strong><small class="settings-login-email"></small></div><span class="settings-static-value">当前账号</span></div><div class="settings-row"><div><strong>头像与封面</strong><small>在个人资料页上传或替换图片。</small></div><button type="button" data-settings-route="profile">管理图片 ↗</button></div><div class="settings-row"><div><strong>网站密码</strong><small>在「账号安全」中设置或修改密码。</small></div><button type="button" data-settings-open="security">管理密码 ›</button></div></div>
+          <div class="settings-block"><h4>登录与资料</h4><div class="settings-row"><div><strong>登录邮箱</strong><small class="settings-login-email"></small></div><span class="settings-static-value">当前账号</span></div><div class="settings-row"><div><strong>头像与封面</strong><small>在个人资料页上传或替换图片。</small></div><button type="button" data-settings-route="profile">管理图片 ↗</button></div><div class="settings-row"><div><strong>网站密码</strong><small>在「账号安全」中设置或修改密码。</small></div><button type="button" data-settings-open="security">管理登录方式 ›</button></div></div>
         </section>
         <section id="settings-panel-usage" class="settings-panel" aria-labelledby="settings-usage-heading" hidden>${heading("usage", coAdmin ? "" : ui.text("额度每 7 天恢复，未用完的额度不结转。"))}<div data-ai-usage></div></section>
         <section id="settings-panel-billing" class="settings-panel" aria-labelledby="settings-billing-heading" hidden>${heading("billing", ui.text("查看会员卡、订阅状态与账单。付款前会显示金额及续费方式。"))}<button type="button" data-open-plus-plans>查看会员套餐</button><div class="settings-billing"></div></section>
-        <section id="settings-panel-security" class="settings-panel" aria-labelledby="settings-security-heading" hidden>${heading("security", ui.text("管理网站密码；Google 与邮箱密码登录使用同一个账号。"))}
+        <section id="settings-panel-security" class="settings-panel" aria-labelledby="settings-security-heading" hidden>${heading("security", ui.text("管理账号的登录方式和密码。"))}
           <div class="settings-block"><h4>登录方式</h4><div class="settings-row"><div><strong>登录邮箱</strong><small class="settings-security-email"></small></div><span class="settings-static-value">同一个账号</span></div><div class="settings-row"><div><strong>Google 登录</strong><small class="settings-google-status">正在读取…</small></div></div><div class="settings-row"><div><strong>网站密码</strong><small class="settings-password-state">正在读取…</small></div></div></div>
+          <div class="settings-block settings-wechat-block" hidden>
+            <div class="settings-row"><div><strong>微信登录</strong><small class="settings-wechat-state"></small></div><button type="button" class="settings-link-wechat">绑定微信</button></div>
+            <form class="settings-link-email" hidden><p class="settings-caption">建议绑定邮箱，方便在微信不可用时登录或找回账号。</p>
+              <fieldset class="settings-fields"><label>登录邮箱<input type="email" name="email" autocomplete="email" maxlength="254" required></label><button type="button" class="settings-link-code">发送邮箱验证码</button>
+              <label>邮箱验证码<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+              <label>设置网站密码<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+              <button type="submit">验证并绑定邮箱</button></fieldset></form>
+            <p class="settings-wechat-feedback settings-caption" role="status" aria-live="polite"></p>
+          </div>
           <div class="settings-block"><h4 class="settings-password-title">网站密码</h4><p class="settings-security-status settings-caption" role="status" aria-live="polite"></p><button type="button" class="settings-security-retry" hidden>重新读取</button><a class="settings-google-reauth" href="/api/auth/google/start" hidden>重新用 Google 验证</a>
             <form class="settings-password-form"><input name="username" type="email" autocomplete="username" readonly hidden><fieldset class="settings-password-fields" disabled><label class="settings-current-password" hidden>当前密码<input name="currentPassword" type="password" autocomplete="current-password" maxlength="1024"></label><label>新密码<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="settings-password-help"></label><label>确认新密码<input name="passwordConfirm" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label><p id="settings-password-help" class="settings-caption">使用 8–128 个字符。这是 StudyBridge 的网站密码，与 Google 密码分开管理。</p><p class="settings-caption">保存后当前设备保持登录，其他设备需重新登录。账号资料、课程和 Google 登录保持不变。</p><div class="settings-form-actions"><span class="settings-password-save-status" role="status" aria-live="polite"></span><button type="submit" class="settings-primary">设置密码</button></div></fieldset></form>
           </div><div class="settings-block"><h4>忘记网站密码？</h4><p class="settings-caption">已有密码但忘记时，可以提交重置申请，联系创作者获取临时密码。</p><button type="button" class="settings-password-reset">申请重置</button><p class="settings-password-status settings-caption" role="status"></p></div>
@@ -117,9 +126,9 @@
     function refreshUser() {
       const user = getUser(), p = user.profile || {};
       dialog.querySelector(".settings-account-name").textContent = user.name;
-      dialog.querySelector(".settings-account-email").textContent = user.email;
+      dialog.querySelector(".settings-account-email").textContent = user.email || ui.text("尚未绑定登录邮箱");
       dialog.querySelector(".settings-account-avatar").textContent = String(user.name || "S").slice(0, 1);
-      dialog.querySelector(".settings-login-email").textContent = user.email;
+      dialog.querySelector(".settings-login-email").textContent = user.email || ui.text("尚未绑定登录邮箱");
       dialog.querySelector(".settings-membership-name").textContent = ui.membershipLabel(user.membershipTier);
       if (!profileDirty) for (const key of ["name", "school", "major", "sbId"]) form.elements[key].value = key === "name" ? user.name : p[key] || "";
       dialog.querySelector(".settings-course-count").textContent = ui.message`当前账号有 ${getContext().courseCount} 门课程；在「学习」中管理资料和对话。`;
@@ -169,19 +178,59 @@
     dialog.addEventListener("close", () => inviteForm.reset());
     const passwordForm = dialog.querySelector(".settings-password-form");
     const passwordFields = dialog.querySelector(".settings-password-fields");
+    const wechatBlock = dialog.querySelector(".settings-wechat-block");
+    const wechatButton = dialog.querySelector(".settings-link-wechat");
+    const emailForm = dialog.querySelector(".settings-link-email");
+    let wechatPending = false;
+    async function accountAction(path, values) {
+      if (!active() || !security || wechatPending) return;
+      wechatPending = true;
+      renderSecurity();
+      try {
+        const result = await wechatAccount(path, { ...values, userId: currentUserId }, security.csrfToken);
+        if (!active()) return;
+        if (result.location) doc.defaultView.location.assign(result.location);
+        else if (result.email) {
+          emailForm.reset(); refreshUser(); await readSecurity();
+          setStatus(".settings-wechat-feedback", ui.text("邮箱已绑定，可使用邮箱和密码登录。"));
+        } else setStatus(".settings-wechat-feedback", ui.text("验证码已发送，请查看邮箱。"));
+      } catch (error) {
+        setStatus(".settings-wechat-feedback", ui.text(error.message), true);
+        if (error.status === 403) await readSecurity();
+      } finally { wechatPending = false; if (active()) renderSecurity(); }
+    }
+    wechatButton.addEventListener("click", () => accountAction("/api/auth/wechat/start", { mode: security?.wechatLinked ? "reauth" : "bind" }));
+    dialog.querySelector(".settings-link-code").addEventListener("click", () => {
+      if (emailForm.elements.email.reportValidity()) void accountAction("/api/me/wechat/email-code", { email: emailForm.elements.email.value });
+    });
+    emailForm.addEventListener("submit", event => {
+      event.preventDefault();
+      void accountAction("/api/me/wechat/email", Object.fromEntries(new FormData(emailForm)));
+    });
+    dialog.addEventListener("close", () => emailForm.reset());
     function clearPasswords() { for (const key of ["currentPassword", "password", "passwordConfirm"]) passwordForm.elements[key].value = ""; }
     function renderSecurity() {
       if (!active()) return;
+      const needsEmail = Boolean(security?.wechatLinked && !getUser().email);
+      wechatBlock.hidden = !security?.wechatEnabled && !security?.wechatLinked;
+      wechatButton.hidden = !security?.wechatEnabled || (security.wechatLinked && (!needsEmail || security.recentWechat));
+      wechatButton.disabled = wechatPending;
+      wechatButton.textContent = ui.text(security?.wechatLinked ? "重新验证微信" : "绑定微信");
+      dialog.querySelector(".settings-wechat-state").textContent = ui.text(security?.wechatLinked ? "微信已绑定。" : "绑定后可使用微信登录当前账号。");
+      emailForm.hidden = !needsEmail;
+      emailForm.querySelector("fieldset").disabled = wechatPending || !security?.recentWechat;
+      dialog.querySelector(".settings-password-title").closest(".settings-block").hidden = needsEmail;
+      dialog.querySelector(".settings-password-reset").closest(".settings-block").hidden = needsEmail;
       passwordForm.elements.username.value = getUser().email;
-      dialog.querySelector(".settings-security-email").textContent = getUser().email;
-      dialog.querySelector(".settings-google-status").textContent = security ? security.googleLinked ? ui.text("已绑定，可继续使用 Google 登录。") : ui.text("尚未绑定；可以使用与注册邮箱相同的 Google 账号登录。") : ui.text("正在读取…");
-      dialog.querySelector(".settings-password-state").textContent = security ? security.hasPassword ? ui.text("已设置，可使用邮箱和网站密码登录。") : ui.text("尚未设置，目前使用 Google 登录。") : ui.text("正在读取…");
+      dialog.querySelector(".settings-security-email").textContent = getUser().email || ui.text("尚未绑定登录邮箱");
+      dialog.querySelector(".settings-google-status").textContent = security ? security.googleLinked ? ui.text("已绑定，可继续使用 Google 登录。") : !getUser().email ? ui.text("尚未绑定") : ui.text("尚未绑定；可以使用与注册邮箱相同的 Google 账号登录。") : ui.text("正在读取…");
+      dialog.querySelector(".settings-password-state").textContent = security ? security.hasPassword ? ui.text("已设置，可使用邮箱和网站密码登录。") : needsEmail ? ui.text("可在绑定邮箱时设置密码。") : ui.text("尚未设置，目前使用 Google 登录。") : ui.text("正在读取…");
       dialog.querySelector(".settings-password-title").textContent = security?.hasPassword ? ui.text("修改网站密码") : ui.text("设置网站密码");
       dialog.querySelector(".settings-current-password").hidden = !security?.hasPassword;
       passwordForm.elements.currentPassword.required = Boolean(security?.hasPassword);
       passwordForm.querySelector('button[type="submit"]').textContent = passwordPending ? ui.text("正在保存…") : security?.hasPassword ? ui.text("修改密码") : ui.text("设置密码");
       passwordFields.disabled = passwordPending || !security || security.needsGoogleReauth;
-      dialog.querySelector(".settings-google-reauth").hidden = !security?.needsGoogleReauth;
+      dialog.querySelector(".settings-google-reauth").hidden = needsEmail || !security?.needsGoogleReauth;
     }
     async function readSecurity() {
       const generation = ++securityGeneration;
@@ -213,7 +262,7 @@
       try {
         const result = await savePassword(values, security.csrfToken);
         if (!active()) return;
-        security = result; clearPasswords();
+        security = { ...security, ...result }; clearPasswords();
         setStatus(".settings-password-save-status", changing ? ui.text("密码已修改。请在下次邮箱登录时使用新密码。") : ui.text("密码已设置，现在可以使用邮箱和网站密码登录同一个账号。"));
       } catch (error) {
         if (!active()) return;

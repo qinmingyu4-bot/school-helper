@@ -52,7 +52,7 @@
   },
   {
     "id": "stripe-plus-pass-checkout",
-    "commit": "34cdcf88efcf0b737d3c0b1d87c697de1168803c",
+    "commit": "551296f29bf4c1d56edbb37798de9c823da93bb9",
     "betaDate": "2026-12-08",
     "area": [
       "会员与账单",

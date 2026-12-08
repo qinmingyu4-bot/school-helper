@@ -14,6 +14,15 @@
 #courseMaterials .section-title { display: flex; align-items: center; gap: 8px; }
 #courseMaterials .section-title > button { margin-inline-start: auto; }
 @media (min-width: 901px) {
+  .study-workspace .desktop-course-materials {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .desktop-course-materials > [data-material-count] {
+    line-height: inherit;
+    font-variant-numeric: tabular-nums;
+  }
   .sidebar[data-study-directory="true"] > :not(.side-head, .study-directory-back, .study-course-directory, .study-preferences) { display: none; }
   .sidebar[data-study-directory="true"] > .study-directory-back { display: block; width: fit-content; margin: 4px 0 12px; }
   .sidebar[data-study-directory="false"] > :is(.study-course-directory, .study-preferences) { display: none; }

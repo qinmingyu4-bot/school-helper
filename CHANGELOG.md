@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Course materials button (private beta)
+
+- Keep the course material count beside its label so the button matches the height of neighboring Study controls.
+
 ## Unreleased — Main chat on Study entry (private beta)
 
 - Open Main chat immediately when entering Study on desktop or mobile. Choosing a course still restores its conversation.

@@ -1,8 +1,12 @@
 {
-  "previousCommit": "cdd9857312f9d6a6962abdc548636f9d825d1fe0",
-  "previousVersion": "1.28.0",
-  "version": "1.28.1",
-  "level": "patch",
-  "reason": "Repair missing image evidence in existing study document upload and question-answering paths and apply the Excel reader dependency correction.",
-  "features": []
+  "previousCommit": "d23e6d289a637bbd98c0a0a71b252cda054363b0",
+  "previousVersion": "1.28.1",
+  "version": "1.29.0",
+  "level": "minor",
+  "reason": "Introduce the Pro account identity, Plus plan comparison and editable sample courses on the main site.",
+  "features": [
+    "Creator-managed Pro classification",
+    "Plus plans with 5 GiB of base storage",
+    "Personal economics and statistics sample courses with conversation readings"
+  ]
 }

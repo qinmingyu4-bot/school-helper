@@ -1,4 +1,4 @@
-window.StudyBridgeSampleContent = {
+const studyBridgeSampleContent = {
   materials: {
     lecture: {
       title: ["微观经济学讲义", "Microeconomics lecture notes"],
@@ -116,3 +116,6 @@ window.StudyBridgeSampleContent = {
     }
   ]
 };
+
+if (typeof module === "object" && module.exports) module.exports = studyBridgeSampleContent;
+else window.StudyBridgeSampleContent = studyBridgeSampleContent;

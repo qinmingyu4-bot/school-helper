@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.29.0 — 2026-12-08 — Membership plans and sample courses
+
+- MINOR from 1.28.1 (`d23e6d2`). Add creator-managed Pro, compare Plus passes with 5 GiB of base uploads, and seed two editable sample courses per account. Each course includes three readings available in its conversations.
+
 ## 1.28.1 — 2026-12-08 — Study document figures
 
 - PATCH from 1.28.0 (`cdd9857`). Repair missing embedded image evidence in Study chat uploads, saved materials and follow-up questions. New Office uploads retain source-labelled figures. Earlier text-only uploads can be uploaded again to supply their images.

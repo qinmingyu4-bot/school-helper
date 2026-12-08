@@ -72,11 +72,14 @@ test("parallel accepts cannot overshoot a quota and the creator can see warning,
 });
 
 test("active Plus and creator grants expand quota, and extra storage requests cannot be double granted", async t => {
-  const { quota, paid, clock } = await fixture(t);
+  const { quota, paid, clock } = await fixture(t, capacities);
   const expires = new Date(clock.time + 60000).toISOString();
   paid.set("alice", expires);
   const upgraded = { ...alice, paidMembershipExpiresAt: expires };
-  assert.equal((await quota.current(upgraded)).quota.limitBytes, 200);
+  assert.equal((await quota.current(upgraded)).quota.limitBytes, 5 * 1024 ** 3);
+  assert.equal((await quota.current({ ...bob, membershipTier: "plus" })).quota.limitBytes, 5 * 1024 ** 3);
+  await quota.withUpload(upgraded, 5 * 1024 ** 3, () => true);
+  await assert.rejects(quota.withUpload(upgraded, 5 * 1024 ** 3 + 1, () => true), { code: "UPLOAD_STORAGE_LIMIT" });
   const start = await quota.requestExtra(upgraded);
   const again = await quota.requestExtra(upgraded);
   assert.equal(start.requestId, again.requestId);
@@ -84,10 +87,11 @@ test("active Plus and creator grants expand quota, and extra storage requests ca
   await assert.rejects(quota.grantExtra(alice, "wrong"), { statusCode: 409 });
   const grants = await Promise.allSettled([quota.grantExtra(alice, start.requestId), quota.grantExtra(alice, start.requestId)]);
   assert.equal(grants.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal((await quota.current(upgraded)).quota.limitBytes, 6 * 1024 ** 3);
   clock.time += 60001;
   const expired = (await quota.current(upgraded)).quota;
   assert.equal(expired.tier, "standard");
-  assert.equal(expired.limitBytes, 100 + 1024 ** 3);
+  assert.equal(expired.limitBytes, 512 * 1024 ** 2 + 1024 ** 3);
   assert.equal(expired.requestId, null);
-  assert.equal((await quota.current(bob)).quota.limitBytes, 100);
+  assert.equal((await quota.current(bob)).quota.limitBytes, 512 * 1024 ** 2);
 });

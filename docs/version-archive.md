@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.31.3 — 2026-12-08 — Course chat history
+
+- PATCH from 1.31.2 (d5e2c0f). Course chat history is available next to New chat, including on mobile. Delayed directory responses preserve the newest list.
+
 ## 1.31.2 — 2026-12-08 — Chinese chat list formatting
 
 - PATCH from 1.31.1 (d65e9ed). Fix exposed bold markers in Chinese chat lists, including punctuated labels and unfinished streaming text.

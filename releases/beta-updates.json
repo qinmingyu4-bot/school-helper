@@ -1,5 +1,22 @@
 [
   {
+    "id": "course-chat-history",
+    "commit": "eb54ee516fe83248607315e6164af604bbc46835",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "课程历史对话",
+      "Course chat history"
+    ],
+    "detail": [
+      "在「新对话」旁打开「历史对话」即可回到同一门课的旧聊天。",
+      "Open Chat history next to New chat to return to earlier conversations in this course."
+    ]
+  },
+  {
     "id": "chat-bold-list-rendering",
     "commit": "5c8fa7b3df12a903662a4ba694aa984c6aca0215",
     "betaDate": "2026-12-08",

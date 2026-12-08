@@ -262,7 +262,7 @@
       try {
         const result = await savePassword(values, security.csrfToken);
         if (!active()) return;
-        security = result; clearPasswords();
+        security = { ...security, ...result }; clearPasswords();
         setStatus(".settings-password-save-status", changing ? ui.text("密码已修改。请在下次邮箱登录时使用新密码。") : ui.text("密码已设置，现在可以使用邮箱和网站密码登录同一个账号。"));
       } catch (error) {
         if (!active()) return;

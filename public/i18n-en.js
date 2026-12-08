@@ -1028,6 +1028,8 @@ Google 可直接进入，首次使用将自动创建普通账号。|Continue wit
 Plus 用户|Plus member
 Pro 用户|Pro member
 StudyBridge 会员|StudyBridge Membership
+付款与订单|Payments and orders
+暂无付款记录|No payment history
 查看会员套餐|View membership plans
 请选择普通用户、Plus、Pro 或 Co-admin。|Choose Standard, Plus, Pro, or Co-admin.
 Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through the developer console.

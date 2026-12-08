@@ -63,3 +63,25 @@ test("wallet checkout discards late redirects after closing settings or switchin
     pending.resolve({ url: "https://checkout.stripe.com/c/pay/wallet" }); await work; assert.equal(redirects.length, 0);
   }
 });
+
+test("billing details hide unconfigured offers while retaining orders and subscriptions", async () => {
+  const { mount } = require("../public/billing");
+  const container = { ownerDocument: {}, addEventListener() {}, innerHTML: "" };
+  const billing = { userId: "alice", configured: false, subscription: { status: "none" }, passes: {} };
+  const alipay = { userId: "alice", visible: true, canCheckout: false, passes: {} };
+  const view = mount({ container, getUser: () => ({ id: "alice" }), request: async () => ({ billing, alipay }) });
+  try {
+    await view.activate();
+    assert.match(container.innerHTML, /暂无付款记录|No payment history/);
+    assert.doesNotMatch(container.innerHTML, /billing-alipay|billing-pass-plans|billing-plan"/);
+    alipay.passes.latest = { plan: "month", status: "refunded" };
+    billing.subscription.status = "canceled";
+    await view.activate();
+    assert.match(container.innerHTML, /已退款|Refunded/);
+    assert.match(container.innerHTML, /测试订阅已结束|Test subscription ended/);
+    assert.doesNotMatch(container.innerHTML, /billing-wallet/);
+    billing.passes.pending = { plan: "month", status: "open", canCancel: true };
+    await view.activate();
+    assert.match(container.innerHTML, /data-billing-action="pass-cancel"/);
+  } finally { view.dispose(); }
+});

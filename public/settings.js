@@ -52,7 +52,10 @@
           <div class="settings-block"><h4>登录与资料</h4><div class="settings-row"><div><strong>登录邮箱</strong><small class="settings-login-email"></small></div><span class="settings-static-value">当前账号</span></div><div class="settings-row"><div><strong>头像与封面</strong><small>在个人资料页上传或替换图片。</small></div><button type="button" data-settings-route="profile">管理图片 ↗</button></div><div class="settings-row"><div><strong>网站密码</strong><small>在「账号安全」中设置或修改密码。</small></div><button type="button" data-settings-open="security">管理登录方式 ›</button></div></div>
         </section>
         <section id="settings-panel-usage" class="settings-panel" aria-labelledby="settings-usage-heading" hidden>${heading("usage", coAdmin ? "" : ui.text("额度每 7 天恢复，未用完的额度不结转。"))}<div data-ai-usage></div></section>
-        <section id="settings-panel-billing" class="settings-panel" aria-labelledby="settings-billing-heading" hidden>${heading("billing", ui.text("查看会员卡、订阅状态与账单。付款前会显示金额及续费方式。"))}<button type="button" data-open-plus-plans>查看会员套餐</button><div class="settings-billing"></div></section>
+        <section id="settings-panel-billing" class="settings-panel" aria-labelledby="settings-billing-heading" hidden>${heading("billing")}
+          <div class="settings-row billing-membership"><div><small>当前方案</small><strong data-billing-tier></strong></div><button type="button" class="settings-primary" data-open-plus-plans>查看会员套餐</button></div>
+          <details class="billing-details"><summary>付款与订单</summary><div class="settings-billing"></div></details>
+        </section>
         <section id="settings-panel-security" class="settings-panel" aria-labelledby="settings-security-heading" hidden>${heading("security", ui.text("管理账号的登录方式和密码。"))}
           <div class="settings-block"><h4>登录方式</h4><div class="settings-row"><div><strong>登录邮箱</strong><small class="settings-security-email"></small></div><span class="settings-static-value">同一个账号</span></div><div class="settings-row"><div><strong>Google 登录</strong><small class="settings-google-status">正在读取…</small></div></div><div class="settings-row"><div><strong>网站密码</strong><small class="settings-password-state">正在读取…</small></div></div></div>
           <div class="settings-block settings-wechat-block" hidden>
@@ -104,9 +107,18 @@
     });
     dialog.querySelector("[data-open-plus-plans]").addEventListener("click", () => openPlusPlans?.());
     const billingPanel = globalThis.StudyBridgeBilling?.mount({ container: dialog.querySelector(".settings-billing"), request: billingRequest, getUser });
-    dialog.addEventListener("close", () => billingPanel?.suspend());
-    dialog.addEventListener("cancel", () => billingPanel?.suspend());
-    dialog.querySelector(".settings-close").addEventListener("click", () => billingPanel?.suspend());
+    const billingDetails = dialog.querySelector(".billing-details");
+    function closeBilling() {
+      billingDetails.open = false;
+      billingPanel?.suspend();
+    }
+    billingDetails.addEventListener("toggle", () => {
+      if (billingDetails.open && dialog.open && !billingDetails.closest("section").hidden) void billingPanel?.activate();
+      else billingPanel?.suspend();
+    });
+    dialog.addEventListener("close", closeBilling);
+    dialog.addEventListener("cancel", closeBilling);
+    dialog.querySelector(".settings-close").addEventListener("click", closeBilling);
     let mailboxData = null, mailboxGeneration = 0, mailboxPending = false;
     function renderMailboxes() {
       if (!active()) return;
@@ -130,6 +142,7 @@
       dialog.querySelector(".settings-account-avatar").textContent = String(user.name || "S").slice(0, 1);
       dialog.querySelector(".settings-login-email").textContent = user.email || ui.text("尚未绑定登录邮箱");
       dialog.querySelector(".settings-membership-name").textContent = ui.membershipLabel(user.membershipTier);
+      dialog.querySelector("[data-billing-tier]").textContent = ui.membershipLabel(user.membershipTier);
       if (!profileDirty) for (const key of ["name", "school", "major", "sbId"]) form.elements[key].value = key === "name" ? user.name : p[key] || "";
       dialog.querySelector(".settings-course-count").textContent = ui.message`当前账号有 ${getContext().courseCount} 门课程；在「学习」中管理资料和对话。`;
     }
@@ -138,6 +151,7 @@
       if (!active()) return;
       const tier = membership?.tier || getUser().membershipTier;
       dialog.querySelector(".settings-membership-name").textContent = ui.membershipLabel(tier);
+      dialog.querySelector("[data-billing-tier]").textContent = ui.membershipLabel(tier);
       inviteForm.hidden = tier !== "standard";
       inviteForm.querySelector("fieldset").disabled = invitePending || !membership;
       inviteForm.querySelector('button[type="submit"]').textContent = invitePending ? ui.text("正在兑换…") : ui.text("兑换邀请码");
@@ -330,7 +344,7 @@
     const pushPanel = pushRequest && globalThis.StudyBridgePush?.createPanel({ root: dialog.querySelector(".settings-push"), api: pushRequest, getUser, win: doc.defaultView, ui });
     dialog.querySelector("[data-push-refresh]").addEventListener("click", () => void pushPanel?.activate());
     dialog.querySelectorAll("[data-settings-section]").forEach((button) => button.addEventListener("click", () => {
-      billingPanel?.suspend();
+      closeBilling();
       clearPasswords(); setStatus(".settings-password-save-status", "");
       dialog.querySelectorAll("[data-settings-section]").forEach((item) => { if (item === button) item.setAttribute("aria-current", "page"); else item.removeAttribute("aria-current"); });
       dialog.querySelectorAll(".settings-panel").forEach((panel) => { panel.hidden = panel.id !== button.getAttribute("aria-controls"); });
@@ -340,10 +354,9 @@
       if (button.dataset.settingsSection === "account") { if (!invitePending) void readMembership(); void archivePanel?.activate(); }
       if (button.dataset.settingsSection === "mailbox" && !mailboxPending) void readMailboxes();
       if (button.dataset.settingsSection === "reminders") void pushPanel?.activate();
-      if (button.dataset.settingsSection === "billing") void billingPanel?.activate();
     }));
     dialog.querySelectorAll("[data-settings-open]").forEach((button) => button.addEventListener("click", () => dialog.querySelector(`[data-settings-section="${button.dataset.settingsOpen}"]`).click()));
-    dialog.querySelector(".settings-back").addEventListener("click", () => { billingPanel?.suspend(); clearPasswords(); delete dialog.dataset.detail; dialog.querySelector('[aria-current="page"]').focus(); });
+    dialog.querySelector(".settings-back").addEventListener("click", () => { closeBilling(); clearPasswords(); delete dialog.dataset.detail; dialog.querySelector('[aria-current="page"]').focus(); });
     dialog.querySelector(".settings-mailbox-retry").addEventListener("click", () => { if (!mailboxPending) void readMailboxes(); });
     dialog.querySelector(".settings-mailbox-list").addEventListener("click", async (event) => {
       const button = event.target.closest("[data-mailbox-connect], [data-mailbox-unlink], [data-mailbox-analysis]");
@@ -375,7 +388,7 @@
       setTimeout(() => doc.defaultView.URL.revokeObjectURL(url), 1000);
       setStatus(".settings-export-status", ui.text("已导出当前选择的偏好副本。"));
     });
-    dialog.refreshSettings = () => { refreshUser(); refreshLearning(); void archivePanel?.activate(); if (dialog.querySelector('[data-settings-section="account"]').hasAttribute("aria-current") && !invitePending) void readMembership(); if (dialog.querySelector('[data-settings-section="security"]').hasAttribute("aria-current") && !passwordPending) void readSecurity(); if (dialog.querySelector('[data-settings-section="billing"]').hasAttribute("aria-current")) void billingPanel?.activate(); };
+    dialog.refreshSettings = () => { refreshUser(); refreshLearning(); void archivePanel?.activate(); if (dialog.querySelector('[data-settings-section="account"]').hasAttribute("aria-current") && !invitePending) void readMembership(); if (dialog.querySelector('[data-settings-section="security"]').hasAttribute("aria-current") && !passwordPending) void readSecurity(); if (dialog.open && billingDetails.open) void billingPanel?.activate(); };
     dialog.refreshMembership = (tier) => {
       if (!active()) return;
       if (membership) membership = { ...membership, tier };

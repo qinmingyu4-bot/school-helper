@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Billing settings
+
+- Show the current membership and plan chooser first. Open payments and orders on demand, showing available channels and existing records. Checkout returns open order details directly.
+
 ## Unreleased — Study chat answer detail
 
 - Render Chinese bold labels such as “整体提示：” cleanly in streaming replies and chat history.

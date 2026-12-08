@@ -4724,7 +4724,10 @@
       }
       if (["return", "cancelled"].includes(billingResult)) {
         appearanceController.open();
-        document.querySelector('[data-settings-section="billing"]')?.click();
+        const settings = document.querySelector(".settings-dialog[open]");
+        settings?.querySelector('[data-settings-section="billing"]')?.click();
+        const details = settings?.querySelector(".billing-details");
+        if (details) details.open = true;
         const clean = new URL(location.href); clean.searchParams.delete("billing"); history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
       }
     } catch (error) {

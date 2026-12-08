@@ -54,6 +54,9 @@
       suspend() { visible = false; ++generation; busy = false; data = null; error = status = ""; },
       dispose() { disposed = true; visible = false; ++generation; data = null; } };
   }
+  function hasPassRecord(passes) {
+    return Boolean(passes?.pending || passes?.latest || passes?.expiresAt || ["active", "expired"].includes(passes?.status));
+  }
   function alipayMarkup({ data, busy, error, status }, consent) {
     if (!data?.visible) return "";
     const pending = data.passes?.pending;
@@ -83,10 +86,27 @@
       <div class="billing-pass-plans">${(passes?.plans || [{ id: "month", days: 30, amount: 1999 }, { id: "semester", days: 120, amount: 6999 }]).map((p) => `<div class="billing-pass-plan"><strong>${ui.text(p.id === "month" ? "月卡 · 30 天" : "学期卡 · 120 天")}</strong><p class="billing-pass-price">${esc(new Intl.NumberFormat(ui.locale(), { style: "currency", currency: "CAD" }).format(p.amount / 100))} CAD</p><button type="button" class="settings-primary" data-billing-action="pass-checkout" data-pass-plan="${esc(p.id)}" ${!passes?.configured || busy || pending && (pending.plan !== p.id || pending.status === "processing") ? "disabled" : ""}>${ui.text(pending?.plan === p.id ? "继续测试付款" : "微信／支付宝测试购买")}</button></div>`).join("")}</div>
       <label class="billing-consent"><input type="checkbox" data-pass-consent ${passConsent ? "checked" : ""} ${!passes?.configured || busy ? "disabled" : ""}><span>${ui.text("我确认所选会员卡的测试价格与天数，到期手动续费；此次不会真实扣款。")}</span></label>
       ${!passes?.configured ? `<p class="settings-caption">${ui.text("微信和支付宝测试付款尚未配置，请联系管理员。")}</p>` : ""}${pending ? `<p class="settings-caption">${esc(ui.text(orderLabels[pending.status]))}</p><div class="billing-actions"><button type="button" data-billing-action="pass-cancel" ${!pending.canCancel || busy ? "disabled" : ""}>${ui.text("关闭待付款会员卡订单")}</button></div>` : ""}<p class="settings-caption">${ui.text("会员卡价格仅供测试，付款确认后记录测试有效期，暂不改变账号功能权限。")}</p></div>`;
-      container.innerHTML = `${alipayMarkup(alipay.snapshot(), alipayConsent)}<div class="billing-actions billing-toolbar"><button type="button" data-billing-action="refresh" ${busy ? "disabled" : ""}>${ui.text("刷新订阅状态")}</button></div><p class="settings-caption billing-status${error ? " is-error" : ""}" role="status" aria-live="polite">${esc(error || status)}</p>${wallet}<div class="settings-block billing-plan"><p class="billing-test-label">${ui.text("测试付款 · 不会真实扣款")}</p><h4>${esc(plan.name)} · ${ui.text("银行卡按月自动续订")}</h4><p class="billing-price">${esc(amount)} <span>CAD / ${ui.text("月")}</span></p><p class="settings-caption">${esc(ui.text(data?.message || "正在读取订阅状态…"))}</p><p class="settings-caption">${ui.text("月费为测试价格；测试订阅与邀请码、现有 Plus 分类分开保存，暂不改变功能权限。")}</p></div>
+      const subscription = `<div class="settings-block billing-plan"><p class="billing-test-label">${ui.text("测试付款 · 不会真实扣款")}</p><h4>${esc(plan.name)} · ${ui.text("银行卡按月自动续订")}</h4><p class="billing-price">${esc(amount)} <span>CAD / ${ui.text("月")}</span></p><p class="settings-caption">${esc(ui.text(data?.message || "正在读取订阅状态…"))}</p><p class="settings-caption">${ui.text("月费为测试价格；测试订阅与邀请码、现有 Plus 分类分开保存，暂不改变功能权限。")}</p></div>
       <div class="settings-block"><h4>${ui.text("我的测试订阅")}</h4><p class="billing-subscription-state">${esc(ui.text(labels[sub?.status] || "正在读取订阅状态…"))}</p>${end ? `<p class="settings-caption">${ui.text(sub.cancelAtPeriodEnd ? "本期结束日期" : "下次续订日期")}：${esc(end)}</p>` : ""}${sub?.status === "active" ? `<p class="settings-caption">${ui.text(sub.paid ? "测试账单已付款。" : "测试账单付款仍待确认。")}</p>` : ""}
       <label class="billing-consent" ${!data?.canCheckout ? "hidden" : ""}><input type="checkbox" data-billing-consent ${consent ? "checked" : ""} ${busy ? "disabled" : ""}><span>${ui.text("我确认以上测试价格，按月自动续订，可在下次续订前取消；此次不会真实扣款。")}</span></label>
       <div class="billing-actions"><button type="button" class="settings-primary" data-billing-action="checkout" ${!data?.canCheckout || busy ? "disabled" : ""}>${ui.text("开通测试订阅")}</button><button type="button" data-billing-action="portal" ${!data?.configured || !data?.hasCustomer || busy ? "disabled" : ""}>${ui.text("管理测试账单与付款方式")}</button>${renewal ? `<button type="button" data-billing-action="${sub.cancelAtPeriodEnd ? "resume" : "cancel"}" ${busy ? "disabled" : ""}>${ui.text(sub.cancelAtPeriodEnd ? "恢复测试续订" : "到期取消测试订阅")}</button>` : ""}</div></div>`;
+      const formal = alipay.snapshot();
+      const showAlipay = formal.data?.visible && (formal.data.canCheckout || hasPassRecord(formal.data.passes));
+      const showWallet = passes?.configured || hasPassRecord(passes);
+      const showSubscription = data?.configured || data?.hasCustomer || (sub && sub.status !== "none");
+      const panels = [
+        showAlipay ? alipayMarkup(formal, alipayConsent) : "",
+        showWallet ? wallet : "",
+        showSubscription ? subscription : ""
+      ].join("");
+      const refresh = (attribute, label, disabled) => `<button type="button" ${attribute}="refresh" ${disabled ? "disabled" : ""}>${ui.text(label)}</button>`;
+      const actions = [
+        (showWallet || showSubscription || error) && refresh("data-billing-action", "刷新订阅状态", busy),
+        formal.error && !showAlipay && refresh("data-alipay-action", "刷新付款状态", formal.busy)
+      ].filter(Boolean).join("");
+      const message = error || (!showAlipay && formal.error) || status || (!panels && formal.status) ||
+        (!panels && data && formal.data ? ui.text("暂无付款记录") : "");
+      container.innerHTML = `${panels}<p class="settings-caption billing-status" role="status">${esc(message)}</p>${actions ? `<div class="billing-actions">${actions}</div>` : ""}`;
     }
     container.addEventListener("change", (event) => { if (event.target.matches("[data-billing-consent]")) consent = event.target.checked; if (event.target.matches("[data-alipay-consent]")) alipayConsent = event.target.checked; if (event.target.matches("[data-pass-consent]")) passConsent = event.target.checked; });
     container.addEventListener("click", (event) => {

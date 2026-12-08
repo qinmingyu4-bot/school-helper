@@ -20,8 +20,8 @@ test('Office routes enforce login, actor identity and sharing ownership without 
     await db.createUser({id,name:id,email:id+'@example.test',profile:{},passwordVersion:0});
     await db.createSession({tokenHash:hashToken(id),userId:id,expiresAt:Date.now()+60000,passwordVersion:0});
   }
-  const request=async(url,{who,body,headers={}}={})=>{
-    const req=Readable.from(body?[Buffer.from(JSON.stringify(body))]:[]);req.url=url;req.method=body?'POST':'GET';req.headers={'content-type':'application/json',...(who?{cookie:`${SESSION_COOKIE}=${who}`}:{ }),...headers};
+  const request=async(url,{who,body,headers={},method=body?"POST":"GET"}={})=>{
+    const req=Readable.from(body?[Buffer.from(JSON.stringify(body))]:[]);req.url=url;req.method=method;req.headers={'content-type':'application/json',...(who?{cookie:`${SESSION_COOKIE}=${who}`}:{ }),...headers};
     const result = { headers: {} };
     const res = {
       setHeader(name, value) { result.headers[name.toLowerCase()] = value; },
@@ -43,4 +43,29 @@ test('Office routes enforce login, actor identity and sharing ownership without 
   const joined=await request('/api/office/office_route/sync',{who:'bob',body});assert.equal(joined.status,200);assert.equal(joined.headers['cache-control'],'private, no-store');
   await request('/api/office/office_route/sharing',{who:'alice',body:{actorId:'alice',enabled:false}});
   assert.equal((await request('/api/office/office_route/sync',{who:'bob',body})).status,403);
+
+  for (const kind of ["docs", "sheets", "slides"]) {
+    const id = "office_delete_" + kind;
+    const file = "/api/office/" + id;
+    const draft = { ownerId: "alice", kind, version: 0, model: M.fresh(kind) };
+    assert.equal((await request(file, { who: "alice", method: "PUT", body: draft })).status, 200);
+    const share = await request(file + "/sharing", { who: "alice", body: { actorId: "alice", enabled: true } });
+    assert.equal(share.status, 200);
+    const sync = () => request(file + "/sync", { who: "bob", body: { ...body, token: share.body.token } });
+    assert.equal((await sync()).status, 200);
+
+    const remove = (who, ownerId) => request(file, { who, method: "DELETE", body: { ownerId } });
+    assert.equal((await remove(undefined, "alice")).status, 401);
+    assert.equal((await remove("bob", "alice")).status, 403);
+    assert.equal((await remove("bob", "bob")).status, 404);
+    assert.equal((await remove("alice", "alice")).status, 200);
+    assert.equal((await remove("alice", "alice")).status, 200);
+    assert.equal((await request(file, { who: "alice" })).status, 404);
+    assert.equal((await sync()).status, 403);
+    assert.equal((await request(file, { who: "alice", method: "PUT", body: draft })).status, 409);
+    const { projects } = (await request("/api/office", { who: "alice" })).body;
+    assert.deepEqual(projects.map(project => project.id), ["office_route"]);
+    const state = JSON.parse(await fs.readFile(path.join(directory, "db.json"), "utf8"));
+    assert(!Object.values(state.materials).some(item => item.courseId === "_office" && item.id.startsWith(id + "#")));
+  }
 });

@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.31.2";
+  const VERSION = "1.32.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -162,6 +162,8 @@
   let deferredStudyReply = null, deferredStudyTasks = false;
   const studySummaries = new Set();
   const studyDrafts = new Map();
+  const studyThinkingChoices = { auto: "自动", low: "快速", medium: "标准", high: "深入" };
+  const studyThinkingByAccount = new Map();
   const uploadPreviewUrls = new Map();
   const cheatsheetCourses = new Map();
   let nextStudyReplyId = 0;
@@ -1123,6 +1125,16 @@
   }
 
   const studyModeStorageKey = () => `studybridge.studyMode.${state.user.id}.${state.activeCourseId}${state.activeConversationId === "default" ? "" : `.${state.activeConversationId}`}`;
+  const studyThinkingStorageKey = () => `studybridge.studyThinking.${state.user.id}`;
+
+  function studyThinkingEffort() {
+    const key = studyThinkingStorageKey();
+    let value = studyThinkingByAccount.get(key);
+    if (!value) {
+      try { value = localStorage.getItem(key); } catch { /* Storage may be disabled. */ }
+    }
+    return Object.hasOwn(studyThinkingChoices, value) ? value : "auto";
+  }
 
   function loadStudyMode() {
     if (isGeneralChat()) { state.studyMode = "general"; return; }
@@ -1189,6 +1201,7 @@
   }
 
   function composerHtml() {
+    const thinkingEffort = studyThinkingEffort();
     return ui.html`
       <footer class="composer composer-light" data-chat-dropzone="true">
         <div class="study-toolbar${isGeneralChat() ? " general-toolbar" : ""}">
@@ -1202,6 +1215,9 @@
           <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
           <input id="chatFile" class="hidden" type="file" multiple accept="${SUPPORTED_UPLOAD_ACCEPT},*/*">
           <textarea id="chatInput" rows="1" placeholder="输入问题…" aria-label="问题"></textarea>
+          <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort">
+            ${Object.entries(studyThinkingChoices).map(([effort, label]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""}>${esc(ui.text(label))}</option>`).join("")}
+          </select></label>
           <button class="send" data-action="${activeStudyTask() ? "stop-study-task" : activeStudyReply() ? "stop-chat" : "send-chat"}" ${state.busy ? "disabled" : ""} ${activeStudyReply() || activeStudyTask() ? ui.text('title="正在生成，点击停止" aria-label="停止生成"') : ui.text('aria-label="发送"')}>${sendButtonContent(Boolean(activeStudyReply() || activeStudyTask()))}</button>
         </div>
         ${selectedUploadFilesHtml()}
@@ -1397,6 +1413,7 @@
     });
     const reply = {
       key: studyReplyKey(), userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId, mode: state.studyMode,
+      thinkingEffort: studyThinkingEffort(),
       controller: new AbortController(), frame: 0, started: false,
       user: { role: "user", content: text || ui.text("请分析我上传的文件。"), clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
@@ -1424,6 +1441,7 @@
         method: "POST", credentials: "same-origin", signal: reply.controller.signal,
         headers: { "content-type": "application/json", accept: "text/event-stream" },
         body: JSON.stringify({ conversationId: reply.conversationId, message: text, mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
+          thinkingEffort: reply.thinkingEffort,
           background: Boolean(studyTasks), requestId: crypto.randomUUID() })
       });
       attempt.requestId = response.headers.get("x-request-id");
@@ -2563,6 +2581,12 @@
       : [preferredCourse, state.activeCourseId, state.courses[0]?.id].find((id) => state.courses.some((course) => course.id === id)) || "";
     return { userId, tool, officeEntry: state.officeEntry, courseId, courses: state.courses, api, readFiles, esc, render,
       isCurrent: () => state.user?.id === userId,
+      confirmOfficeDelete: (name, submit) => studyCourseDialog({
+        title: ui.message`删除“${name}”？`,
+        description: ui.text("删除后无法恢复，已有分享链接也会失效。"),
+        submitLabel: ui.text("删除文件"),
+        submit,
+      }),
       confirmDelete: (_job, submit) => studyCourseDialog({ title: ui.text("删除这份作品？"),
         description: ui.text("这份作品及其生成文件将被删除，无法恢复。"), submitLabel: ui.text("删除作品"), submit }),
       openStudyCourse: (id) => selectConversation(id, "default"),
@@ -4838,6 +4862,14 @@
       $("scheduleFileName").textContent = file.name;
       root.querySelector('[data-action="remove-schedule-file"]').hidden = false;
       root.querySelector("#scheduleImportPanel .schedule-import-status")?.remove();
+      return;
+    }
+    if (event.target?.id === "studyThinkingEffort" && state.user) {
+      const effort = event.target.value;
+      if (!Object.hasOwn(studyThinkingChoices, effort)) return;
+      const key = studyThinkingStorageKey();
+      studyThinkingByAccount.set(key, effort);
+      try { localStorage.setItem(key, effort); } catch { /* Keep the selection for this session. */ }
       return;
     }
     if (event.target?.id === "studyMode") {

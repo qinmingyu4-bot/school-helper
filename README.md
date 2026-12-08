@@ -539,6 +539,13 @@ the owner's session and disable caching. Existing retained attachment groups are
 matched to their original message IDs when displaying older history; filename-only
 uploads whose bytes were never saved still require re-upload.
 
+Choose **Thinking effort** beside Send in Study chat. Auto uses the existing
+model defaults. Quick, Standard, and Deep request low, medium, and high
+reasoning effort respectively from the configured Study models (Luna and Sol by
+default). The choice applies to new messages and is remembered per account in
+the current browser. Queued problem-set answers retain the setting from when
+they were sent, including on retry.
+
 Paste a screenshot with Ctrl+V while the Study Area question input is focused
 (including General Chat and every course mode). Clipboard image files become
 pending attachments with thumbnails and remove buttons; they upload only when

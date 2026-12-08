@@ -27,6 +27,15 @@
 .office-preview-blank { align-items: center; background: var(--panel); }
 .office-preview-blank > span { display: flex; justify-content: center; align-items: center; width: 54px; height: 54px; font-size: 44px; font-weight: 300; line-height: 1; color: var(--green); }
 .office-card-details { display: grid; gap: 9px; padding: 16px; }
+:root .app-shell .workspace .office-library .office-card-delete {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 8px;
+  min-width: 50px;
+  background: var(--panel);
+  color: var(--muted);
+}
+:root .app-shell .workspace .office-library .office-card-delete:is(:hover, :focus-visible) { color: var(--danger, var(--ink)); }
 .office-card-details > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; line-height: 1.45; }
 .office-card-meta { display: flex; align-items: center; gap: 8px; min-height: 22px; color: var(--muted); font-size: 11px; }
 .office-file-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 29px; height: 22px; border: 1px solid var(--line); border-radius: 3px; color: var(--green); font-size: 7px; font-weight: 600; }

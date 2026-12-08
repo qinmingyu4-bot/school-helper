@@ -1,5 +1,39 @@
 [
   {
+    "id": "study-thinking-effort",
+    "commit": "428705884685ac08c18aa8177c03cc8e432403c0",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "AI 思考强度",
+      "AI thinking effort"
+    ],
+    "detail": [
+      "输入框右下角可切换自动、快速、标准和深入。普通回复和后台整套题解答采用发送时选择的档位。",
+      "Choose Auto, Quick, Standard, or Deep beside Send. Regular replies and queued problem-set answers use the selected effort at send time."
+    ]
+  },
+  {
+    "id": "office-file-deletion",
+    "commit": "d0847ccec0948cde85c40a22b1308ee3df59ff40",
+    "betaDate": "2026-12-08",
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "SB Docs、Sheets 和 Slides 文件删除",
+      "File deletion in SB Docs, Sheets and Slides"
+    ],
+    "detail": [
+      "三个文件库都可以删除自己的文件。确认框显示文件名，删除后分享链接会失效。",
+      "Delete your files in all three libraries. The confirmation names the file, and existing share links stop working after deletion."
+    ]
+  },
+  {
     "id": "chat-bold-list-rendering",
     "commit": "5c8fa7b3df12a903662a4ba694aa984c6aca0215",
     "betaDate": "2026-12-08",

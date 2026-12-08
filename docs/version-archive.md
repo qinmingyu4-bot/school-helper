@@ -1,5 +1,10 @@
 # StudyBridge Version Archive
 
+## 1.32.0 — 2026-12-08 — Office file deletion and AI thinking effort
+
+- MINOR from 1.31.2 (`d5e2c0f`). Owners can delete files in SB Docs, Sheets and Slides. The confirmation names the file, and deletion revokes its shared link.
+- Study chat offers Auto, Quick, Standard and Deep beside Send. The current browser remembers each account’s choice, and queued problem sets retain the effort selected when sent.
+
 ## 1.31.2 — 2026-12-08 — Chinese chat list formatting
 
 - PATCH from 1.31.1 (d65e9ed). Fix exposed bold markers in Chinese chat lists, including punctuated labels and unfinished streaming text.

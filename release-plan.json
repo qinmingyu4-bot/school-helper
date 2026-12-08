@@ -1,8 +1,11 @@
 {
-  "previousCommit": "d65e9edf4e6617492d056c85e522a91f378034e9",
-  "previousVersion": "1.31.1",
-  "version": "1.31.2",
-  "level": "patch",
-  "reason": "Fix exposed bold markers in Chinese chat lists, including punctuated labels and unfinished streaming text.",
-  "features": []
+  "previousCommit": "d5e2c0f36e1ecd4cc0615278331667afa41a90f1",
+  "previousVersion": "1.31.2",
+  "version": "1.32.0",
+  "level": "minor",
+  "reason": "Release the accepted Office deletion and Study thinking effort controls.",
+  "features": [
+    "study-thinking-effort",
+    "office-file-deletion"
+  ]
 }

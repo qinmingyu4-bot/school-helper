@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta — Chinese chat list formatting
+
+- Fix exposed bold markers in Chinese chat lists, including punctuated labels and unfinished streaming text.
+
 ## Unreleased — Stripe payment setup
 
 - A card verification failure allows an independently verified Alipay channel to open. Deployment now identifies the failed check without disclosing customer or credential data.

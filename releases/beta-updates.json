@@ -1,5 +1,22 @@
 [
   {
+    "id": "chat-bold-list-rendering",
+    "commit": "5c8fa7b3df12a903662a4ba694aa984c6aca0215",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "中文列表加粗修复",
+      "Chinese list formatting"
+    ],
+    "detail": [
+      "中文列表标题正常加粗，逐字回复和历史聊天不再显示多余的双星号。",
+      "Chinese list labels render cleanly while replies stream and when reopening chat history."
+    ]
+  },
+  {
     "id": "course-chat-history",
     "commit": "eb54ee516fe83248607315e6164af604bbc46835",
     "betaDate": "2026-12-08",

@@ -206,15 +206,38 @@
       if (token === epoch) { $('.note-scroll').scrollTop=0; $('.note-scroll').scrollLeft=0; }
     } finally { syncControls(); }
   }
-  async function listDocuments({quiet = false} = {}) {
-    const token = epoch, selectedCourse = course;
-    const data = await ctx.api(`/api/courses/${encodeURIComponent(course)}/documents?summary=1`);
-    if (token !== epoch || selectedCourse !== course) return;
-    const documents = data.documents.filter(d => d.blankNote || d.hasSourcePdf);
+  const courseDocuments = new Map();
+  const loadingDocuments = () => t('正在读取课程笔记与课件…','Loading notes and course materials…');
+  const emptyDocuments = () => t('新建空白笔记或导入课件开始。','Start with a blank note or import a file.');
+  let documentRequest;
+  function showDocuments(documents) {
     $('[data-document]').innerHTML = `<option value="">${documentPlaceholder()}</option>` + documents.map(d => `<option value="${esc(d.id)}"${d.blankNote ? ` data-blank="${d.blankOrientation==='landscape'?'landscape':'portrait'}" data-pages="${Number(d.sourcePageCount)||0}"` : ''}${d.originalFileName ? ' data-original' : ''}>${esc(d.title)}</option>`).join('');
     $('[data-document]').value=doc;
-    if (quiet) {syncPickers();return;}
-    status(documents.length ? '' : t('新建空白笔记或导入课件开始。','Start with a blank note or import a file.'));
+    syncPickers($('#note-document-menu').hidden ? undefined : 'document');
+  }
+  function rememberNotebook(notebook) {
+    const documents=courseDocuments.get(course) || [];
+    courseDocuments.set(course,[notebook,...documents.filter(d=>d.id!==notebook.id)]);
+    documentRequest?.edits.set(notebook.id,notebook);
+  }
+  async function listDocuments({quiet = false} = {}) {
+    const request={edits:new Map()};
+    documentRequest=request;
+    try {
+      const data = await ctx.api(`/api/courses/${encodeURIComponent(course)}/documents?summary=1`,{signal:AbortSignal.timeout(15000)});
+      if (request!==documentRequest) return;
+      const documents=[...request.edits.values(),...data.documents.filter(d=>(d.blankNote || d.hasSourcePdf) && !request.edits.has(d.id))];
+      courseDocuments.set(course,documents);
+      showDocuments(documents);
+      const notice=$('[role=status]').textContent;
+      if (!doc && (notice===loadingDocuments() || (!quiet && (!notice || notice===emptyDocuments())))) {
+        status(documents.length ? '' : emptyDocuments());
+      }
+    } catch (error) {
+      if (request===documentRequest) throw error;
+    } finally {
+      if (request===documentRequest) documentRequest=null;
+    }
   }
   const pendingBlank=new Map();
   async function createBlankNote() {
@@ -242,6 +265,7 @@
     if (token !== epoch) return;
     const notebook=result.document, select=$('[data-document]');
     const option=Array.from(select.options).find(o=>o.value===notebook.id) || new Option(notebook.title,notebook.id);
+    rememberNotebook(notebook);
     option.dataset.blank=notebook.blankOrientation || 'portrait';
     option.dataset.pages=notebook.sourcePageCount || 0;
     if (!option.parentNode) select.add(option,1);
@@ -251,25 +275,37 @@
     try { sessionStorage.removeItem(key); } catch {}
     if (token === epoch) { mode='pen'; $('[data-document]').value=doc; syncPickers(); }
   }
-  async function switchCourse(id) {
+  async function switchCourse(id, {background=false} = {}) {
     const token = epoch;
-    await save(); if (token !== epoch) return;
+    if (dirty || saving) {
+      status(t('正在保存当前笔记…','Saving the current note…'));
+      await save();
+    }
+    if (token !== epoch) return;
+    documentRequest=null;
     selectedSticky=-1; course = id; doc = ''; items = []; dirty = false;
     thumbnailObserver?.disconnect(); thumbnailSource=null;
     const previous = pdf;
     pdf = null;
-    if (previous) await previous.destroy();
-    if (token !== epoch) return;
     $('.note-work').hidden = true;
     $('[data-course]').value=course;
-    $('[data-document]').replaceChildren(new Option(documentPlaceholder(), ''));
-    if (course) await listDocuments();
+    const cached=courseDocuments.get(course);
+    showDocuments(cached || []);
+    const notice=cached ? (cached.length ? '' : emptyDocuments()) : loadingDocuments();
+    status(course ? notice : '');
+    if (previous) Promise.resolve(previous.destroy()).catch(()=>{});
+    if (!course) return;
+    const loading=listDocuments();
+    if (!background) return loading;
+    void loading.catch(()=>{
+      if(token===epoch && course===id && !doc && !busy) status(t('课程列表更新失败，请重新选择这门课程重试。','Could not refresh the list. Select this course again to retry.'));
+    });
   }
   async function openCourse(id) {
     if (!host?.isConnected || busy || course===id || ![...$('[data-course]').options].some(option=>option.value===id)) return;
     const token = epoch;
     busy=true; syncControls();
-    try { await switchCourse(id); }
+    try { await switchCourse(id,{background:true}); }
     catch (error) { if (token===epoch) status(error.message); }
     finally { if (token===epoch) { busy=false; syncControls(); syncPickers(); } }
   }
@@ -605,7 +641,11 @@
           const result=await ctx.api(route('notes'),{method:'POST',body:{expectedPages:pdf.numPages}});
           if (epoch!==operationEpoch) return;
           const option=Array.from($('[data-document]').options).find(o=>o.value===doc);
-          if(option?.hasAttribute('data-blank'))option.dataset.pages=result.page;
+          if(option?.hasAttribute('data-blank')) {
+            option.dataset.pages=result.page;
+            const notebook=courseDocuments.get(course)?.find(d=>d.id===doc);
+            if(notebook)rememberNotebook({...notebook,sourcePageCount:result.page});
+          }
           await openDocument(doc); await loadPage(result.page);
         }
         if (action === 'prev' && page>1) await loadPage(page-1);
@@ -630,7 +670,7 @@
       }
       const operationEpoch=epoch;finishGesture(false); busy=true; syncControls();
       try {
-        if (el.matches('[data-course]')) { try { await switchCourse(el.value); } finally { el.value=course; syncPickers(); } }
+        if (el.matches('[data-course]')) { try { if(el.value!==course || !doc) await switchCourse(el.value,{background:true}); } finally { el.value=course; syncPickers(); } }
         if (el.matches('[data-document]') && el.value) { try { await openDocument(el.value); } finally { el.value=doc; syncPickers(); } }
         if (el.matches('[data-page]')) { const n=Number(el.value); if (Number.isInteger(n) && n>=1 && n<=pdf.numPages) await loadPage(n); else el.value=page; }
         if (el.matches('[data-sticky-color]') && items[selectedSticky]?.type==='sticky') {remember();items[selectedSticky].background=el.value;changed();}
@@ -846,7 +886,7 @@
     host.querySelectorAll('[data-picker-toggle]').forEach(button => button.setAttribute('aria-expanded','false'));
     host.querySelectorAll('.note-picker-menu').forEach(menu => { menu.hidden=true; });
   }
-  function syncPickers() {
+  function syncPickers(opening) {
     if (!host) return;
     for (const key of ['course','document']) {
       const select=$(`[data-${key}]`), trigger=$(`[data-picker-toggle="${key}"]`), menu=$(`#note-${key}-menu`);
@@ -862,7 +902,7 @@
       trigger.disabled=busy || !isCourse && select.options.length<2;
       trigger.setAttribute('aria-label',label+' · '+title);
       trigger.previousElementSibling.textContent=label;
-      if (menu.hidden) {
+      if (key===opening) {
         const entries=Array.from(select.options).filter(option=>option.value);
         const row=option=>`<button type="button" role="option" tabindex="-1" data-picker-option="${key}" data-value="${esc(option.value)}" aria-selected="${option.selected}"><span>${esc(option.textContent)}</span><span class="note-picker-check" aria-hidden="true">${option.selected?'✓':''}</span></button>`;
         const empty=`<p>${t('暂无可选项目','Nothing to select yet')}</p>`;
@@ -880,7 +920,7 @@
     }
   }
   function openPicker(key, focus=false) {
-    closePickers(); syncPickers();
+    closePickers(); syncPickers(key);
     const trigger=$(`[data-picker-toggle="${key}"]`), menu=$(`#note-${key}-menu`);
     if (trigger.disabled) return;
     menu.hidden=false; trigger.setAttribute('aria-expanded','true');
@@ -969,6 +1009,7 @@
     if (owner!==ctx.userId) {
       if(exportJob)exportJob.canceled=true;
       thumbnailObserver?.disconnect(); thumbnailSource=null;
+      courseDocuments.clear();documentRequest=null;
       clearTimeout(importTimer);importList=[];uploads.clear();importSequence++;
       epoch++; saving=null; busy=false; stroke=null;selectedSticky=-1;
       clearTimeout(timer); if(pdf) void pdf.destroy(); host=null; pdf=null; course='';doc=''; dirty=false;owner=ctx.userId;items=[]; undo=[];redo=[];

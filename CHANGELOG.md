@@ -2,6 +2,7 @@
 
 ## Unreleased — Classroom notes in private beta
 
+- Keep the classroom course picker responsive while its material list loads, and show previously visited course lists immediately.
 - Open blank A4 notebooks directly in the editor and reuse the same notebook when a creation response is lost.
 
 ## Production sync — Document images in Study chat

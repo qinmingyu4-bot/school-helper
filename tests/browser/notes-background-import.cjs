@@ -39,14 +39,17 @@ async function run(){
     // Mount the shipped editor against the real HTTP session and static PDF.js assets.
     await page.route('**/notes-integration',r=>r.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/course-notes.css"><div id="courseNotesSlot"></div><script src="/course-notes-model.js"></script><script src="/course-notes.js"></script>'}));
     await page.goto(base+'/notes-integration');
-    await page.evaluate(async course=>{
+    const another=await first.r.post('/api/courses',{data:{name:'Calculus'}});
+    assert.equal(another.status(),201);
+    const otherCourse=(await another.json()).course;
+    await page.evaluate(async ([course,otherCourse])=>{
       window.StudyBridgeI18n={getLanguage:()=>'en'};
       const api=async(url,options={})=>{
         const res=await fetch(url,{method:options.method,headers:{'Content-Type':'application/json'},body:JSON.stringify(options.body)});
         const data=await res.json();if(!res.ok)throw Error(data.error);return data;
       };
-      await window.StudyBridgeCourseNotes.mount({courseId:course.id,courses:[course],userId:course.userId,api});
-    },first.course);
+      await window.StudyBridgeCourseNotes.mount({courseId:course.id,courses:[course,otherCourse],userId:course.userId,api});
+    },[first.course,otherCourse]);
     const pdfRequests=[];
     const blockPdf=async route=>{pdfRequests.push(route.request().url());await route.abort();};
     await page.route('**/vendor/pdfjs/**',blockPdf);
@@ -67,6 +70,37 @@ async function run(){
     console.log('Blank retry and opening page two: '+Math.round(performance.now()-openAt)+' ms');
     await page.unroute('**/vendor/pdfjs/**',blockPdf);
     await page.unroute('**/note-source/**',blockPdf);
+    // Hold both list replies. The second switch and cached notebook must be
+    // usable before either reply is released, even when replies arrive out of order.
+    let releaseOther, releaseFirst;
+    const otherGate=new Promise(resolve=>{releaseOther=resolve;});
+    const firstGate=new Promise(resolve=>{releaseFirst=resolve;});
+    const listUrl=id=>'**/api/courses/'+id+'/documents?summary=1';
+    await page.route(listUrl(otherCourse.id),async route=>{await otherGate;await route.fulfill({json:{documents:[{id:'other-only',title:'Another course',hasSourcePdf:true}]}});},{times:1});
+    await page.route(listUrl(first.course.id),async route=>{await firstGate;await route.continue();},{times:1});
+    async function chooseCourse(id){
+      await page.locator('[data-picker-toggle=course]').click();
+      await page.locator('[data-picker-option=course][data-value="'+id+'"]').click({timeout:4000});
+    }
+    const otherRequest=page.waitForRequest(listUrl(otherCourse.id));
+    await chooseCourse(otherCourse.id);await otherRequest;
+    assert.equal(await page.locator('.note-work').isHidden(),true);
+    assert.equal(await page.locator('[data-picker-toggle=course]').isEnabled(),true);
+    const firstRequest=page.waitForRequest(listUrl(first.course.id));
+    const backAt=performance.now();
+    await chooseCourse(first.course.id);await firstRequest;
+    await page.locator('[data-picker-toggle=document]').click({timeout:4000});
+    await page.locator('[data-picker-option=document][data-value="'+blankId+'"]').click({timeout:4000});
+    await page.waitForFunction(()=>!document.querySelector('.note-work').hidden && !document.querySelector('[data-note=save]').disabled);
+    console.log('Return to cached course and reopen notebook with both list replies held: '+Math.round(performance.now()-backAt)+' ms');
+    const currentFinished=page.waitForEvent('requestfinished',req=>req.url().includes(first.course.id+'/documents?summary'));
+    releaseFirst();await currentFinished;
+    const oldFinished=page.waitForEvent('requestfinished',req=>req.url().includes(otherCourse.id+'/documents?summary'));
+    releaseOther();await oldFinished;
+    assert.equal(await page.locator('[data-document]').inputValue(),blankId);
+    assert.equal(await page.locator('[data-document] option[value="other-only"]').count(),0);
+    await page.locator('[data-note=next]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-page]').value==='2');
     const slides=new Presentation();
     for(let n=0;n<80;n++)slides.addSlide().addText('MEMS301 / Lecture '+(n+1),{x:1,y:1,w:6,h:1});
     const deck=await slides.write({outputType:'nodebuffer'});
@@ -125,6 +159,25 @@ async function run(){
       assert.notEqual(job.state,'failed',JSON.stringify(job));if(job.state==='ready')break;await wait(100);
     }
     await verify(second,wordId,word,30);
+    // A rejected save must leave the annotated page selected and editable.
+    const openedSlide='/api/courses/'+first.course.id+'/notes/doc_'+slideId+'?page=1';
+    await page.route('**'+openedSlide,async route=>{
+      if(route.request().method()==='PUT')await route.fulfill({status:503,json:{error:'Save temporarily unavailable'}});
+      else await route.continue();
+    });
+    await ink.scrollIntoViewIfNeeded();
+    await ink.click({position:{x:40,y:35}});
+    const writePoint=await ink.boundingBox();
+    await page.mouse.move(writePoint.x+45,writePoint.y+45);await page.mouse.down();
+    await page.mouse.move(writePoint.x+75,writePoint.y+60,{steps:4});await page.mouse.up();
+    await chooseCourse(otherCourse.id);
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Save temporarily unavailable'));
+    assert.equal(await page.locator('[data-course]').inputValue(),first.course.id);
+    assert.equal(await page.locator('[data-document]').inputValue(),'doc_'+slideId);
+    await page.unroute('**'+openedSlide);
+    await chooseCourse(otherCourse.id);
+    await page.waitForFunction(()=>document.querySelector('.note-work').hidden);
+    assert.ok((await (await first.r.get(openedSlide)).json()).items.some(item=>item.type==='pen'));
     durations.sort((a,b)=>a-b);
     console.log(JSON.stringify({pptxBytes:deck.length,docxBytes:word.length,pptxPages:80,docxPages:30,selectToWritableMs:firstWritable,
       noteReads:durations.length,noteReadP95Ms:Math.round(durations[Math.ceil(.95*durations.length)-1])}));

@@ -65,8 +65,8 @@ test('empty and populated course pickers always offer localized Add course witho
       nodes[`#note-${key}-menu`] = { hidden: true };
     }
     const c = vm.createContext({ host: {}, busy: false, $: key => nodes[key], t: (zh, en) => english ? en : zh, esc: x => x });
-    vm.runInContext(notes.slice(notes.indexOf('  function syncPickers()'), notes.indexOf('  function openPicker(')), c);
-    c.syncPickers();
+    vm.runInContext(notes.slice(notes.indexOf('  function syncPickers('), notes.indexOf('  function openPicker(')), c);
+    c.syncPickers('course'); c.syncPickers('document');
     const materialMenu=nodes['#note-document-menu'].innerHTML;
     if (populated) {
       const headings=[...materialMenu.matchAll(/role="group" aria-label="([^"]+)"/g)].map(match=>match[1]);

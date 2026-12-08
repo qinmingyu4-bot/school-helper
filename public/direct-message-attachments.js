@@ -22,13 +22,29 @@
     if (next.reduce((sum, file) => sum + file.size, 0) > totalBytes) throw new Error(ui.text("附件合计最大 20 MB，请分次发送。"));
     return next;
   }
-  function render(attachments = []) {
-    if (!Array.isArray(attachments) || !attachments.length) return "";
-    return '<div class="dm-attachments" aria-label="消息附件">' + attachments.filter((item) => isUrl(item.url)).map((item) => {
+  function renderItems(items, pending) {
+    if (!items.length) return "";
+    const photosOnly = items.every(item => item.kind === "image");
+    const contents = items.map(item => {
       const name = escape(item.name || ui.text("附件")), url = escape(item.url);
-      const image = item.kind === "image" ? ui.html`<button type="button" class="dm-image" data-action="view-chat-image" data-image-url="${url}" data-image-name="${name}" aria-label="查看图片：${name}"><img src="${url}" alt="${name}" loading="lazy" decoding="async" width="${Number(item.width) || 240}" height="${Number(item.height) || 180}"></button>` : "";
-      return ui.html`<div class="dm-attachment">${image}<a class="dm-file" href="${url}&amp;download=1" download><span aria-hidden="true">${image ? ui.text("图片") : ui.text("文件")}</span><span><b>${name}</b><small>${escape(sizeLabel(Number(item.size) || 0))} · 下载</small></span></a></div>`;
-    }).join("") + "</div>";
+      if (item.kind === "image") {
+        const image = `<img src="${url}" alt="${name}" loading="lazy" decoding="async" width="${Number(item.width) || 240}" height="${Number(item.height) || 180}">`;
+        if (pending) return `<span class="dm-image">${image}</span>`;
+        return ui.html`<button type="button" class="dm-image" data-action="view-chat-image" data-image-url="${url}" data-image-name="${name}" aria-label="查看图片：${name}">${image}</button>`;
+      }
+      if (pending) return `<span class="dm-pending-name">${name}</span>`;
+      return ui.html`<div class="dm-attachment"><a class="dm-file" href="${url}&amp;download=1" download><span aria-hidden="true">文件</span><span><b>${name}</b><small>${escape(sizeLabel(Number(item.size) || 0))} · 下载</small></span></a></div>`;
+    });
+    return ui.html`<div class="dm-attachments${photosOnly ? " dm-photos" : ""}" aria-label="消息附件">${contents.join("")}</div>`;
+  }
+  function render(attachments = []) {
+    return Array.isArray(attachments) ? renderItems(attachments.filter(item => isUrl(item?.url)), false) : "";
+  }
+  function renderPending(files, preview) {
+    return renderItems(files.map(file => {
+      const url = preview(file);
+      return { name: file.name, kind: url ? "image" : "file", url };
+    }), true);
   }
   function createDrafts({ userId, chatId, createUrl = (file) => URL.createObjectURL(file), revokeUrl = (url) => URL.revokeObjectURL(url), createId = () => globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}` }) {
     const drafts = new Map();
@@ -76,5 +92,5 @@
       }
     };
   }
-  return { fileBytes, totalBytes, maxFiles, requestBytes, isUrl, sizeLabel, addFiles, render, createDrafts };
+  return { fileBytes, totalBytes, maxFiles, requestBytes, isUrl, sizeLabel, addFiles, render, renderPending, createDrafts };
 });

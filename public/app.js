@@ -1268,7 +1268,9 @@
     const dialog = document.createElement("dialog");
     dialog.className = "chat-image-dialog";
     dialog.setAttribute("aria-label", ui.text("图片预览"));
-    dialog.innerHTML = ui.html`<header><strong>${esc(name || ui.text("图片"))}</strong><button type="button" aria-label="关闭图片预览">关闭</button></header><div class="chat-image-body"><img src="${esc(url)}" alt="${esc(name || ui.text("图片"))}"><p role="status"></p></div>`;
+    const download = directAttachments.isUrl(url)
+      ? `<a class="dm-image-download" href="${esc(url)}&amp;download=1" download>${ui.message`下载 ${ui.text("图片")}`}</a>` : "";
+    dialog.innerHTML = ui.html`<header><strong>${esc(name || ui.text("图片"))}</strong>${download}<button type="button" aria-label="关闭图片预览">关闭</button></header><div class="chat-image-body"><img src="${esc(url)}" alt="${esc(name || ui.text("图片"))}"><p role="status"></p></div>`;
     dialog.querySelector("button").addEventListener("click", () => dialog.close());
     dialog.querySelector("img").addEventListener("error", () => { dialog.querySelector("p").textContent = ui.text("图片暂时无法加载，请重新登录或稍后重试。"); });
     dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
@@ -1802,7 +1804,7 @@
             <div class="dm-peer"><h2>${esc(active?.peer?.name || ui.text("请选择一位同学"))}</h2>${active ? `<p>SB ID: ${esc(active.peer?.sbId || "")}${active.peer?.school ? ` · ${esc(active.peer.school)}` : ""}</p>` : ""}</div>
             <button class="dm-icon-button" data-action="refresh-classmates" title="刷新聊天" aria-label="刷新聊天"><svg aria-hidden="true"><use href="/classmates-icons.svg#refresh"></use></svg></button>
           </header>
-          <div class="dm-list" role="log" aria-label="聊天记录">${messages.length ? messages.map((msg) => `<div class="dm-row ${msg.mine ? "mine" : ""}">${!msg.mine && active ? classmateProfileAvatar(active.peer) : ""}<div class="dm ${msg.mine ? "mine" : ""}">${!msg.mine ? `<span class="dm-sender">${esc(active?.peer?.name || ui.text("同学"))}</span>` : ""}<div class="dm-content">${esc(msg.content)}</div>${directAttachments.render(msg.attachments)}<small>${esc(msg.pending ? ui.text("正在发送") : formatDate(msg.createdAt))}</small></div></div>`).join("") : `<p class="empty">${state.busy ? ui.text("正在加载聊天记录…") : active ? ui.text("还没有聊天记录。先打个招呼吧。") : ui.text("选择同学后，这里会显示你们的聊天。")}</p>`}</div>
+          <div class="dm-list" role="log" aria-label="聊天记录">${messages.length ? messages.map((msg) => `<div class="dm-row ${msg.mine ? "mine" : ""}">${!msg.mine && active ? classmateProfileAvatar(active.peer) : ""}<div class="dm ${msg.mine ? "mine" : ""}">${!msg.mine ? `<span class="dm-sender">${esc(active?.peer?.name || ui.text("同学"))}</span>` : ""}<div class="dm-content">${esc(msg.content)}</div>${msg === pending ? pending.attachmentPreview : directAttachments.render(msg.attachments)}<small>${esc(msg.pending ? ui.text("正在发送") : formatDate(msg.createdAt))}</small></div></div>`).join("") : `<p class="empty">${state.busy ? ui.text("正在加载聊天记录…") : active ? ui.text("还没有聊天记录。先打个招呼吧。") : ui.text("选择同学后，这里会显示你们的聊天。")}</p>`}</div>
           <form class="dm-compose" data-dm-dropzone>
             <div class="dm-file-queue" aria-label="待发送附件">${dmAttachments.files().map((file, index) => {
               const preview = dmAttachments.preview(file);
@@ -4076,7 +4078,8 @@
         const sent = dmAttachments.snapshot(draft);
         await runClassmateMutation(button, async (isCurrent, userId) => {
           const key = JSON.stringify([userId, chatId]);
-          const pending = { mine: true, pending: true, content: content || sent.files.map((file) => file.name).join(", ") };
+          const pending = { mine: true, pending: true, content,
+            attachmentPreview: sent.files.length ? directAttachments.renderPending(sent.files, dmAttachments.preview) : "" };
           classmatePendingMessages.set(key, pending);
           let result;
           try {

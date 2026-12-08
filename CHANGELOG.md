@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Classmate chat photos
+
+- Show shared pictures directly in the conversation. Open a photo to view or download the original. Documents, including PDF and PowerPoint, retain their downloadable file cards.
+
 ## Unreleased — SB Sheets dependency security
 
 - Update the ZIP library used by ExcelJS to resolve CVE-2026-59972 in the SB Sheets dependency tree.

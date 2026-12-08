@@ -103,6 +103,11 @@
         settingsProfileSave = operation.then(() => {}, () => {});
         return operation;
       },
+      wechatAccount: async (path, body, csrfToken) => {
+        const result = await api(path, { method: "POST", body, headers: { "x-csrf-token": csrfToken } });
+        if (state.user?.id === body.userId && result.email) state.user.email = result.email;
+        return result;
+      },
       loadSecurity: async () => (await api("/api/me/security")).security,
       openPlusPlans, billingRequest: (path, options) => api(path, options),
       loadMailboxes: () => api("/api/mailbox"),
@@ -525,6 +530,9 @@
             <button data-action="auth-tab" data-tab="login" aria-pressed="${!register}" class="${register ? "" : "active"}">登录</button>
             <button data-action="auth-tab" data-tab="register" aria-pressed="${register}" class="${register ? "active" : ""}">注册</button>
           </div>`}
+          ${!reset && state.authConfig?.wechatEnabled ? ui.html`
+            <button type="button" class="ghost wide" data-action="wechat-login">使用微信继续</button>
+            <p class="auth-code-help">首次使用微信会创建账号。已有账号请先按原方式登录，再到设置绑定微信。</p>` : ""}
           ${register ? ui.html`<label>姓名<input id="authName" placeholder="你的名字"></label>` : ""}
           <label>Email<input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com"></label>
           ${reset ? authCodeHtml(true) : ""}
@@ -3547,6 +3555,16 @@
         }
         return;
       }
+      if (action === "wechat-login") {
+        button.disabled = true;
+        try {
+          const result = await api("/api/auth/wechat/start", { method: "POST", body: {
+            target: Object.fromEntries(new URLSearchParams(location.search)), share: officeTools.sharedLink, inviteCode: $("authInvite")?.value || ""
+          } });
+          location.assign(result.location);
+        } catch (error) { button.disabled = false; throw error; }
+        return;
+      }
       if (action === "google-login") {
         const params = new URLSearchParams({ mode: button.dataset.authMode || "login" });
         if (button.dataset.authMode === "register") params.set("inviteCode", $("authInvite")?.value || "");
@@ -4687,6 +4705,18 @@
       await initialPage;
       window.performance.mark("studybridge:initial-page-settled");
       if (entryUrl.searchParams.has("scheduleItem") || entryUrl.searchParams.has("classmateChat")) await openPushLink(entryUrl);
+      const wechatResult = entryUrl.searchParams.get("wechatSettings");
+      if (["bound", "verified", "error"].includes(wechatResult)) {
+        appearanceController.open();
+        document.querySelector('[data-settings-section="security"]')?.click();
+        const result = document.querySelector(".settings-wechat-feedback");
+        if (result) result.textContent = ui.text(wechatResult === "error" ? entryUrl.searchParams.get("authError") || "微信授权未完成，请重试。" :
+          wechatResult === "bound" ? "微信已绑定。" : "微信验证成功。");
+        const clean = new URL(location.href);
+        clean.searchParams.delete("wechatSettings");
+        clean.searchParams.delete("authError");
+        history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
+      }
       if (["return", "cancelled"].includes(billingResult)) {
         appearanceController.open();
         document.querySelector('[data-settings-section="billing"]')?.click();

@@ -757,11 +757,15 @@ function validatePasswordPair(password, passwordConfirm) {
   if (password !== passwordConfirm) throw new Error("The two passwords do not match.");
 }
 
+const wechatLogin = require("./lib/wechat-login");
+const routeWechat = require("./lib/wechat-routes").wechatRoutes({ db, currentUser, accountSecurity, readJson, sendJson, sendError, sendRedirect,
+  issueEmailCode, verifyEmailCode, hashPassword, validateInvite: validateInviteForRegistration, signupRole });
+
 const accountPasswordAttempts = new Map();
 function accountSecurity(auth) {
   const hasPassword = Boolean(auth.user.passwordHash);
   const age = Date.now() - Date.parse(auth.session.createdAt);
-  return { hasPassword, googleLinked: Boolean(auth.user.googleSub),
+  return { hasPassword, wechatLinked: Boolean(auth.user.wechatKey), recentWechat: auth.session.authMethod === "wechat" && age >= 0 && age <= 600000, googleLinked: Boolean(auth.user.googleSub),
     needsGoogleReauth: !hasPassword && (!auth.user.googleSub || auth.session.authMethod !== "google" || !Number.isFinite(age) || age < 0 || age > 10 * 60 * 1000),
     csrfToken: hashToken(`account-password:${auth.tokenHash}`) };
 }
@@ -2393,8 +2397,12 @@ async function routeApi(req, res) {
     return sendJson(res, health.ok ? 200 : 503, { ...health, schedulePush: schedulePush.health() });
   }
 
+  if (["/api/auth/wechat/start", "/api/auth/wechat/callback", "/api/me/wechat/email-code", "/api/me/wechat/email"].includes(url.pathname)) {
+    return routeWechat(req, res, url);
+  }
+
   if (url.pathname === "/api/auth/config" && method === "GET") {
-    return sendJson(res, 200, { emailVerificationRequired: requireEmailVerification, inviteRequired: false, inviteGrantsPlus: true, resendAfter: verificationPolicy.resendSeconds, expiresIn: verificationPolicy.ttlMs / 1000 });
+    return sendJson(res, 200, { wechatEnabled: Boolean(wechatLogin.configuration(req)), emailVerificationRequired: requireEmailVerification, inviteRequired: false, inviteGrantsPlus: true, resendAfter: verificationPolicy.resendSeconds, expiresIn: verificationPolicy.ttlMs / 1000 });
   }
 
   if (url.pathname === "/api/auth/google/config" && method === "GET") {
@@ -2788,7 +2796,7 @@ async function routeApi(req, res) {
   if (url.pathname === "/api/me/security" && method === "GET") {
     const auth = await currentUser(req);
     if (!auth) return sendError(res, 401, "登录已过期，请重新登录。");
-    return sendJson(res, 200, { security: accountSecurity(auth) }, { "cache-control": "private, no-store" });
+    return sendJson(res, 200, { security: { ...accountSecurity(auth), wechatEnabled: Boolean(wechatLogin.configuration(req)) } }, { "cache-control": "private, no-store" });
   }
 
   if (url.pathname === "/api/me/password" && method === "POST") {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — WeChat web sign-in
+
+- Add WeChat sign-in from shared links and registration, with optional verified email/password setup and WeChat linking in Account security. The authorization round trip preserves the original shared document.
+
 ## Unreleased — SB Sheets dependency security
 
 - Update the ZIP library used by ExcelJS to resolve CVE-2026-59972 in the SB Sheets dependency tree.

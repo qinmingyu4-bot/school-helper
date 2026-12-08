@@ -4113,7 +4113,7 @@ if (directMessageMatch && method === "POST") {
     }
 
     if (child === "conversations") {
-      if (course.chatType === "general") return sendError(res, 400, "自由问答不属于课程对话目录。");
+      if (course.chatType === "general") return sendError(res, 400, "主聊天不属于课程对话目录。");
       if (method === "GET" && !childId) return sendJson(res, 200, { conversations: await db.listConversations(user.id, courseId) });
       if (method === "POST" && !childId) {
         const body = await readJson(req, 4096);

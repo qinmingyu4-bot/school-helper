@@ -1,7 +1,7 @@
 (function () {
   "use strict";
   const ui = window.StudyBridgeI18n;
-  const editorURL = "/vendor/office-editor.min.js?asset=d9acf42a4a2f0072cadfcaaa";
+  const editorURL = "/vendor/office-editor.min.js?asset=0c2d2e781484547e38c8c236";
   let preload = null, account = null, listing = null;
   function warm() {
     const connection = navigator.connection;
@@ -129,6 +129,7 @@
     list: (ctx, force = false) => { if (force && account === ctx.userId) listing = null; return projects(ctx); },
     invalidate,
     pendingDraft: ctx => module?.pendingDraft(ctx),
+    removeProject: async (ctx, id, options) => (await load()).removeProject(ctx, id, options),
     flush: () => module?.flush(),
     capture: () => module?.capture(),
   };

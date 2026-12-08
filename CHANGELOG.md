@@ -2,6 +2,8 @@
 
 ## Unreleased — Private beta
 
+- Add Delete to the SB Docs, SB Sheets and SB Slides file libraries. The confirmation names the file, and deleting a shared file also revokes its link.
+
 - Each conversation in either beta sample course now lists its three course readings in Chat files, including existing workspaces. Readers can select a reading or refer to its file number.
 
 - Beta workspaces include two editable sample courses with bilingual readings, fictional observations and practice questions. Each tester receives a personal copy on first opening the course list.

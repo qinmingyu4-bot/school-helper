@@ -2328,6 +2328,12 @@ async function routeApi(req, res) {
     }
     const match = url.pathname.match(/^\/api\/office\/(office_[\w-]{1,80})$/);
     if (match && method === "GET") return sendJson(res, 200, { project: await office.get(user.id, match[1]) });
+    if (match && method === "DELETE") {
+      const body = await readJson(req);
+      if (body.ownerId !== user.id) return sendError(res, 403, "登录账号已更改，请重新打开作品。");
+      await office.removeProject(user.id, match[1]);
+      return sendJson(res, 200, { ok: true });
+    }
     if (match && method === "PUT") {
       const body = await readJson(req);
       if (body.ownerId && body.ownerId !== user.id) return sendError(res, 403, "登录账号已更改，请重新打开作品。");

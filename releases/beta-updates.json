@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-course-directory-design",
+    "commit": "78f5acdcd9010eec1fab39ac00b93186c7eb5ad2",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "课程与聊天目录布局",
+      "Course and chat directory layout"
+    ],
+    "detail": [
+      "主聊天独立显示，每门课用圆角边框归拢历史对话。课程旁可直接新增对话，更多菜单提供归档、重命名和删除。",
+      "Main chat has its own entry. Each rounded course group contains its chat history, with one-click chat creation and contextual management actions."
+    ]
+  },
+  {
     "id": "study-course-chat-sidebar",
     "commit": "ca0d987fae98b8e1f95a8c129cac1251376af617",
     "betaDate": "2026-12-08",

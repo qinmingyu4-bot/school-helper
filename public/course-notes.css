@@ -213,3 +213,13 @@ body:has(.note-focus){overflow:hidden}
 .note-paper-options [aria-pressed=true] svg { outline:2px solid var(--green); outline-offset:1px; }
 .course-notes [data-note=paper-cancel] { display:block; margin:12px 0 0 auto; }
 @media (pointer:coarse) { .course-notes .note-create-paper button { min-height:44px; } }
+
+@media (max-width:700px) {
+  .note-create-paper .note-paper-value { display:none; }
+  .note-picker-actions {
+    width:100%; gap:8px; flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain;
+  }
+  .note-picker-actions > * { flex-shrink:0; }
+  .course-notes .note-create-paper [data-note=new-blank] { padding-inline:8px; }
+  .course-notes .note-create-paper [data-note=paper-new] { min-width:44px; padding-inline:5px; }
+}

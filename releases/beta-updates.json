@@ -1,5 +1,56 @@
 [
   {
+    "id": "study-upcoming-tasks",
+    "commit": "357219fa34f3d794b12a60ec9a55fe0f9489827e",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "最近任务分段展开",
+      "Expandable upcoming tasks"
+    ],
+    "detail": [
+      "点击最近任务先预览后续最多三项，有更多时可继续展开全部或前往日程。",
+      "Open the next-task card to preview up to three more tasks. Expand any remaining tasks or open Schedule."
+    ]
+  },
+  {
+    "id": "study-course-materials-button-layout",
+    "commit": "cb142e92000e119e94eb46365ca4abca43436ecb",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "课程资料按钮对齐",
+      "Course materials button alignment"
+    ],
+    "detail": [
+      "课程资料标题和数量在同一行，与旁边的操作按钮等高。",
+      "Keep the materials label and count on one line, aligned with neighboring controls."
+    ]
+  },
+  {
+    "id": "study-tool-previews",
+    "commit": "db33533ea2a0601250f1514f693171b53b8adb89",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "今日清单和课堂笔记预览",
+      "Checklist and class notes previews"
+    ],
+    "detail": [
+      "在学习区预览今天的待办或当前课程笔记入口，确认后再进入对应页面，取消可留在聊天。",
+      "Preview the checklist or the current course's notes. Confirm to open the destination, or cancel to stay in chat."
+    ]
+  },
+  {
     "id": "study-main-chat-entry",
     "commit": "8d546f2925dd13afa4dcf2ddb26af59bff014d76",
     "betaDate": "2026-12-08",

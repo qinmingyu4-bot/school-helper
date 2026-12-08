@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Upcoming tasks in Study (private beta)
+
+- Preview the next three upcoming tasks from the Study reminder card, then expand the full list or open Schedule. Preserve the disclosure level during schedule refreshes.
+
 ## Unreleased — Study tool previews (private beta)
 
 - Preview today's checklist and the current course's notes from Study. Confirm to open the full checklist or the course's notes workspace.

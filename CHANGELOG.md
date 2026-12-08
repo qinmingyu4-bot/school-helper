@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study chat thinking effort
+
+- Add Auto, Quick, Standard and Deep thinking effort to signed-in Study chats. Remember the choice per account in the current browser and apply it to ordinary replies and queued problem-set answers.
+
 ## Unreleased — Private beta
 
 - Each conversation in either beta sample course now lists its three course readings in Chat files, including existing workspaces. Readers can select a reading or refer to its file number.

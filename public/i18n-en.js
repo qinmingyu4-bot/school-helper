@@ -1081,6 +1081,11 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 输入问题…|Ask a question…
 问题|Question
 学习模式|Study mode
+思考强度|Thinking effort
+自动|Auto
+快速|Quick
+深入|Deep
+无效的思考强度。|Invalid thinking effort.
 自由问答快捷问题|Quick questions
 学习快捷指令|Study shortcuts
 正在生成，点击停止|Generating; click to stop

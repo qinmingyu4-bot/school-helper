@@ -251,10 +251,10 @@ async function studyVisual(job, source) {
   return Array.isArray(value) ? value[source.attachmentIndex] : value;
 }
 function studyProvider(model) {
-  return (messages, visuals, signal, userId) => aiUsage.runOperation(userId, aiUsage.context.getStore()?.operationId, () => {
+  return (messages, visuals, signal, userId, thinkingEffort) => aiUsage.runOperation(userId, aiUsage.context.getStore()?.operationId, () => {
     const parts = visuals.flatMap((file) => file.kind === "pdf" && file.dataUrl ? [{ type: "file", file: { filename: file.name, file_data: file.dataUrl } }]
       : file.kind === "image" && file.dataUrl ? [{ type: "image_url", image_url: { url: file.dataUrl, detail: "high" } }] : []);
-    return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false });
+    return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false, thinkingEffort });
   });
 }
 const studyJobs = createStudyJobs({ db, index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
@@ -1538,7 +1538,7 @@ async function readAiEvents(response, kind, stream) {
   }
 }
 
-async function callAiWithResponses(messages, model, toolType = "web_search", stream = null) {
+async function callAiWithResponses(messages, model, toolType = "web_search", stream = null, thinkingEffort) {
   const response = await aiUsage.fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
@@ -1559,6 +1559,7 @@ async function callAiWithResponses(messages, model, toolType = "web_search", str
           }
       ],
       store: false,
+      ...(thinkingEffort ? { reasoning: { effort: thinkingEffort } } : {}),
       ...(stream ? { stream: true } : {})
     })
   });
@@ -1579,7 +1580,7 @@ async function callAiWithResponses(messages, model, toolType = "web_search", str
   return extractResponsesText(payload) || "AI \u6ca1\u6709\u8fd4\u56de\u5185\u5bb9\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
 }
 
-async function callAiWithChatCompletions(messages, model, stream = null, { signal, store, maxCompletionTokens, platformFunded = false } = {}) {
+async function callAiWithChatCompletions(messages, model, stream = null, { signal, store, maxCompletionTokens, platformFunded = false, thinkingEffort } = {}) {
   const response = await (platformFunded ? (url, options) => aiCosts.fetch(url, options, { payer: "platform", source: "product-help", action: "help" }) : aiUsage.fetch)("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -1590,6 +1591,7 @@ async function callAiWithChatCompletions(messages, model, stream = null, { signa
     body: JSON.stringify({
       model,
       ...(store === false ? { store: false } : {}),
+      ...(thinkingEffort ? { reasoning_effort: thinkingEffort } : {}),
       ...(maxCompletionTokens ? { max_completion_tokens: maxCompletionTokens } : {}),
       ...(stream ? { stream: true } : {}),
       messages: messages.map((item) => ({
@@ -1612,14 +1614,14 @@ async function callAiWithChatCompletions(messages, model, stream = null, { signa
   return payload.choices?.[0]?.message?.content || "AI \u6ca1\u6709\u8fd4\u56de\u5185\u5bb9\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
 }
 
-async function callAi(messages, model = simpleAiModel, stream = null) {
+async function callAi(messages, model = simpleAiModel, stream = null, thinkingEffort) {
   if (!process.env.OPENAI_API_KEY) {
     return "\u6211\u5df2\u7ecf\u628a\u4f60\u7684\u95ee\u9898\u4fdd\u5b58\u5230\u4e91\u7aef\u4e86\u3002\u73b0\u5728\u670d\u52a1\u5668\u8fd8\u6ca1\u6709\u914d\u7f6e OPENAI_API_KEY\uff0c\u6240\u4ee5\u5148\u7528\u5185\u7f6e\u5b66\u4e60\u52a9\u624b\u56de\u590d\uff1a\u8bf7\u5148\u4e0a\u4f20 syllabus \u6216 lecture notes\uff0c\u6211\u53ef\u4ee5\u6839\u636e\u8bfe\u7a0b\u8d44\u6599\u5e2e\u4f60\u505a\u9884\u4e60\u3001\u590d\u4e60\u3001deadline \u6c47\u603b\u548c\u6a21\u62df\u51fa\u9898\u3002";
   }
 
   if (webSearchEnabled) {
     try {
-      return await callAiWithResponses(messages, model, "web_search", stream);
+      return await callAiWithResponses(messages, model, "web_search", stream, thinkingEffort);
     } catch (error) {
       if (!error.unsupportedTool || error.usageError || stream?.signal.aborted || error.delivered) throw error;
       // A rejected unsupported tool did not execute. Fall back once, without
@@ -1627,7 +1629,7 @@ async function callAi(messages, model = simpleAiModel, stream = null) {
     }
   }
 
-  return callAiWithChatCompletions(messages, model, stream);
+  return callAiWithChatCompletions(messages, model, stream, { thinkingEffort });
 }
 
 async function studyAnswerContext({ user, course, conversationId = courseConversations.DEFAULT_ID, message, mode, attachments, referencedFiles = [], signal, email = false }) {
@@ -1724,7 +1726,7 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
         partial += text;
         send("delta", { text });
       }
-    });
+    }, context.thinkingEffort);
     controller.signal.throwIfAborted();
     // Unconfigured AI uses the existing local fallback, still as stream events.
     if (!partial) send("delta", { text: content });
@@ -4072,6 +4074,9 @@ if (directMessageMatch && method === "POST") {
       const body = await readJson(req);
       const email = course.chatType === "general" && body.mode === "email";
       if (email) usage.feature("mailbox");
+      const requestedEffort = body.thinkingEffort ?? "auto";
+      if (!email && !["auto", "low", "medium", "high"].includes(requestedEffort)) return sendError(res, 400, "无效的思考强度。");
+      const thinkingEffort = email || requestedEffort === "auto" ? undefined : requestedEffort;
       const conversationId = body.conversationId ?? courseConversations.DEFAULT_ID;
       if (typeof conversationId !== "string" || conversationId.length > 100 || course.chatType === "general" && conversationId !== courseConversations.DEFAULT_ID) return sendError(res, 400, "Invalid conversation.");
       if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");
@@ -4086,7 +4091,7 @@ if (directMessageMatch && method === "POST") {
       if (!message) return sendError(res, 400, "Message is required.");
       const effectiveUser = body.learningStyle && typeof body.learningStyle === "object" && !Array.isArray(body.learningStyle)
         ? { ...user, preferences: learningStyle.normalize(body.learningStyle) } : user;
-      const context = { user: effectiveUser, course, conversationId, message, mode, attachments, email, referencedFiles,
+      const context = { user: effectiveUser, course, conversationId, message, mode, attachments, email, referencedFiles, thinkingEffort,
         ...(fileReferences.length ? { fileReferences, displayText: rawMessage } : {}) };
       if (body.background === true && course.chatType !== "general" && process.env.OPENAI_API_KEY) {
         let sources = [...attachments.map((item, index) => ({ ...item, id: `upload:${index}` })), ...referencedFiles];
@@ -4109,7 +4114,7 @@ if (directMessageMatch && method === "POST") {
       const userMessage = await saveChatQuestion(context);
       if (course.chatType !== "general") usage.reached("question");
       const { prompt, model: selectedModel } = await studyAnswerContext(context);
-      const aiContent = await callAi(prompt, selectedModel);
+      const aiContent = await callAi(prompt, selectedModel, null, thinkingEffort);
       const assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId, conversationId, role: "assistant", content: aiContent, mode });
       if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
       else if (!process.env.OPENAI_API_KEY) usage.outcome(204);

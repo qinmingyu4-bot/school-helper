@@ -144,6 +144,8 @@
   let deferredStudyReply = null, deferredStudyTasks = false;
   const studySummaries = new Set();
   const studyDrafts = new Map();
+  const studyThinkingChoices = { auto: "自动", low: "快速", medium: "标准", high: "深入" };
+  const studyThinkingByAccount = new Map();
   const uploadPreviewUrls = new Map();
   const cheatsheetCourses = new Map();
   let nextStudyReplyId = 0;
@@ -1103,6 +1105,16 @@
   }
 
   const studyModeStorageKey = () => `studybridge.studyMode.${state.user.id}.${state.activeCourseId}${state.activeConversationId === "default" ? "" : `.${state.activeConversationId}`}`;
+  const studyThinkingStorageKey = () => `studybridge.studyThinking.${state.user.id}`;
+
+  function studyThinkingEffort() {
+    const key = studyThinkingStorageKey();
+    let value = studyThinkingByAccount.get(key);
+    if (!value) {
+      try { value = localStorage.getItem(key); } catch { /* Storage may be disabled. */ }
+    }
+    return Object.hasOwn(studyThinkingChoices, value) ? value : "auto";
+  }
 
   function loadStudyMode() {
     if (isGeneralChat()) { state.studyMode = "general"; return; }
@@ -1190,12 +1202,16 @@
   }
 
   function composerHtml() {
+    const thinkingEffort = studyThinkingEffort();
     return ui.html`
       <footer class="composer composer-light" data-chat-dropzone="true">
         <div class="study-toolbar${isGeneralChat() ? " general-toolbar" : ""}">
           ${isGeneralChat() ? "" : ui.html`<label class="study-mode-control"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7v14M3 3h3a6 6 0 0 1 6 3 6 6 0 0 1 6-3h3v16h-3a6 6 0 0 0-6 2 6 6 0 0 0-6-2H3z"/></svg><select id="studyMode" aria-label="学习模式" title="学习模式">
             ${Object.entries(studyModes.modes).map(([id, mode]) => `<option value="${id}" ${state.studyMode === id ? "selected" : ""}>${esc(ui.text(mode.label))}</option>`).join("")}
           </select></label>`}
+          <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort">
+            ${Object.entries(studyThinkingChoices).map(([effort, label]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""}>${esc(ui.text(label))}</option>`).join("")}
+          </select></label>
           <div class="quick-prompts" aria-label="${isGeneralChat() ? ui.text("自由问答快捷问题") : ui.text("学习快捷指令")}">${quickPromptsHtml()}</div>
         </div>
         <details class="chat-file-library" data-owner="${esc(state.user?.id)}" data-language="${ui.getLanguage()}"><summary>对话文件库 <small></small></summary><div class="file-library-body"><input type="search" aria-label="搜索对话文件" placeholder="搜索编号、文件名或内容"><div class="file-results" aria-live="polite"></div></div></details>
@@ -1400,6 +1416,7 @@
     });
     const reply = {
       key: studyReplyKey(), userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId, mode: state.studyMode,
+      thinkingEffort: studyThinkingEffort(),
       controller: new AbortController(), frame: 0, started: false,
       user: { role: "user", content: text || (references.length ? "" : ui.text("请分析我上传的文件。")), fileReferences: references, clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
@@ -1428,6 +1445,7 @@
         method: "POST", credentials: "same-origin", signal: reply.controller.signal,
         headers: { "content-type": "application/json", accept: "text/event-stream" },
         body: JSON.stringify({ conversationId: reply.conversationId, message: text, fileNumbers: references.map(file => file.number), mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
+          thinkingEffort: reply.thinkingEffort,
           background: Boolean(studyTasks), requestId: crypto.randomUUID() })
       });
       attempt.requestId = response.headers.get("x-request-id");
@@ -4803,6 +4821,14 @@
       $("scheduleFileName").textContent = file.name;
       root.querySelector('[data-action="remove-schedule-file"]').hidden = false;
       root.querySelector("#scheduleImportPanel .schedule-import-status")?.remove();
+      return;
+    }
+    if (event.target?.id === "studyThinkingEffort" && state.user) {
+      const effort = event.target.value;
+      if (!Object.hasOwn(studyThinkingChoices, effort)) return;
+      const key = studyThinkingStorageKey();
+      studyThinkingByAccount.set(key, effort);
+      try { localStorage.setItem(key, effort); } catch { /* Keep the selection for this session. */ }
       return;
     }
     if (event.target?.id === "studyMode") {

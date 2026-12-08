@@ -48,11 +48,11 @@ async function fixture(t, options = {}) {
         const request = JSON.parse(messages[1].content);
         return JSON.stringify({ checks: request.proposedAnswers.map(({ id }) => ({ id, valid: true })) });
       },
-      answer: async (messages, visuals, signal, userId) => {
+      answer: async (messages, visuals, signal, userId, thinkingEffort) => {
         assert.equal(userId, "alice", "Solving must use the task owner's allowance");
         current++; maximum = Math.max(maximum, current);
         const request = JSON.parse(messages[1].content);
-        options.inspectAnswer?.(request, visuals);
+        options.inspectAnswer?.(request, visuals, thinkingEffort);
         try {
           await delay(options.delay?.(request.questions) ?? 80, undefined, { signal });
           return JSON.stringify({ answers: request.questions.map((question) => {
@@ -93,13 +93,16 @@ test("failed questions retry without re-solving completed questions; repeated ac
   assert.equal((await f.db.listMessages("alice", "math", Infinity, "default")).filter((message) => message.role === "user").length, 1);
 });
 test("restart resumes unfinished groups while preserving completed results, and cancel stops work without losing progress", async (t) => {
-  const f = await fixture(t, { delay: (questions) => questions[0].id === "q1" ? 20 : 500 }), service = f.service();
-  const job = await service.create(f.context, f.detected, "request-00003");
+  const observedEfforts = [];
+  const f = await fixture(t, { delay: (questions) => questions[0].id === "q1" ? 20 : 500,
+    inspectAnswer: (_request, _visuals, effort) => observedEfforts.push(effort) }), service = f.service();
+  const job = await service.create({ ...f.context, thinkingEffort: "high" }, f.detected, "request-00003");
   await waitFor(async () => service.publicJob(await service.get("alice", "math", job.id)), (view) => view.completed >= 5);
   await service.stop();
   const restarted = f.service();
   const finished = await waitFor(() => restarted.get("alice", "math", job.id), (job) => job.status === "completed");
   assert.equal((await restarted.publicJob(finished)).completed, 20); assert.equal(f.calls.get("q1"), 1);
+  assert.deepEqual([...new Set(observedEfforts)], ["high"]);
   const conversation = await f.db.createConversation("alice", "math", "Cancel test");
   const other = await restarted.create({ ...f.context, conversationId: conversation.id }, f.detected, "request-00004");
   const canceled = await restarted.cancel(other); assert.equal(canceled.status, "canceled");

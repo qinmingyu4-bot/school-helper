@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.32.1";
+  const VERSION = "1.33.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -2665,7 +2665,9 @@
     const view = releaseQueueView.owner === state.user?.id ? releaseQueueView : {};
     const data = view.report;
     const en = ui.getLanguage() === "en", lang = en ? 1 : 0;
-    const status = data?.unavailable === "production" ? ui.text("暂时无法核对正式服版本。")
+    const status = view.error ? ui.text("验收标记未确认，请重新核对。")
+      : view.saving ? ui.text("正在保存验收标记…")
+      : data?.unavailable === "production" ? ui.text("暂时无法核对正式服版本。")
       : data?.unavailable === "beta" ? ui.text("暂时无法读取测试服清单。")
       : data?.unavailable ? ui.text("暂时无法读取发布状态。")
       : data ? ui.message`已核对正式版 ${data.version} · ${formatDate(data.checkedAt)}` : ui.text("正在核对发布状态…");
@@ -2673,31 +2675,62 @@
     return ui.html`<section class="admin-management release-queue" id="adminReleaseQueue" aria-labelledby="releaseQueueTitle">
       <div class="admin-section">
         <div class="section-title"><div><h2 id="releaseQueueTitle">待发布更新 ${pending ? `<small>(${pending.length})</small>` : ""}</h2>
-        <small role="status">${esc(status)}</small></div><button type="button" data-action="refresh-release-queue" ${view.loading ? "disabled" : ""}>重新核对</button></div>
+        <small role="status">${esc(status)}</small></div><button type="button" data-action="refresh-release-queue" ${view.loading || view.saving ? "disabled" : ""}>重新核对</button></div>
         ${pending?.length ? `<ul class="release-list">${pending.map(row => ui.html`<li>
           <div class="admin-record-details"><b>${esc(row.title[lang])}</b><p class="admin-record-note">${esc(row.detail[lang])}</p>
           <div class="admin-record-meta"><span>${esc(row.area[lang])}</span>${row.commit ? `<a href="https://github.com/qinmingyu4-bot/school-helper/commit/${esc(row.commit)}" target="_blank" rel="noopener noreferrer">${esc(ui.text("提交"))} ${esc(row.commit.slice(0,7))}</a>` : ""}</div></div>
           <div class="release-timing"><span>${esc(ui.text("首次上测试服"))} <time datetime="${esc(row.betaDate)}">${esc(row.betaDate)}</time></span>
-          <small>${esc(row.days === 0 ? ui.text("今天进入测试") : ui.message`已等待 ${row.days} 天`)}</small></div>
+          <small>${esc(row.days === 0 ? ui.text("今天进入测试") : ui.message`已等待 ${row.days} 天`)}</small>
+          <label class="release-acceptance"><input type="checkbox" data-release-acceptance="${esc(row.id)}"
+            aria-label="${esc(ui.text("已验收") + " · " + row.title[lang])}" ${row.accepted ? "checked" : ""}
+            ${view.loading || view.saving || view.error ? "disabled" : ""}>${esc(ui.text("已验收"))}</label></div>
         </li>`).join("")}</ul>` : pending ? ui.html`<p class="muted">测试服中的更新均已发布。</p>` : ""}
       </div></section>`;
   }
 
+  function paintReleaseQueue(view) {
+    if (releaseQueueView !== view || state.user?.id !== view.owner || state.mode !== "admin") return;
+    const panel = $("adminReleaseQueue");
+    if (panel) panel.outerHTML = releaseQueueHtml();
+  }
+
+  async function saveReleaseAcceptance(input) {
+    const view = releaseQueueView;
+    const row = view.report?.pending?.find(item => item.id === input.dataset.releaseAcceptance);
+    if (!row || view.owner !== state.user?.id || view.saving || view.loading || view.error) return;
+    const previous = row.accepted;
+    const accepted = input.checked;
+    row.accepted = accepted;
+    view.saving = true;
+    paintReleaseQueue(view);
+    try {
+      const result = await api("/api/admin/release-queue", {
+        method: "PUT", headers: { "x-csrf-token": view.report.csrfToken },
+        body: { id: row.id, revision: row.revision, accepted }
+      });
+      row.accepted = result.accepted;
+    } catch {
+      row.accepted = previous;
+      view.error = true;
+    } finally {
+      view.saving = false;
+      paintReleaseQueue(view);
+      if (view === releaseQueueView && state.user?.id === view.owner && document.activeElement === document.body) {
+        const selector = view.error ? '[data-action="refresh-release-queue"]' : `[data-release-acceptance="${CSS.escape(row.id)}"]`;
+        $("adminReleaseQueue")?.querySelector(selector)?.focus({ preventScroll: true });
+      }
+    }
+  }
+
   async function refreshReleaseQueue() {
     const owner = state.user?.id;
-    if (!canAccessAdminConsole() || (releaseQueueView.owner === owner && releaseQueueView.loading)) return;
+    if (!canAccessAdminConsole() || (releaseQueueView.owner === owner && (releaseQueueView.loading || releaseQueueView.saving))) return;
     const view = { owner, loading: true, report: releaseQueueView.owner === owner ? releaseQueueView.report : null };
     releaseQueueView = view;
-    const paint = () => {
-      if (releaseQueueView === view && state.user?.id === owner && state.mode === "admin") {
-        const panel = $("adminReleaseQueue");
-        if (panel) panel.outerHTML = releaseQueueHtml();
-      }
-    };
-    paint();
+    paintReleaseQueue(view);
     try { view.report = await api("/api/admin/release-queue"); }
     catch { view.report = { unavailable: "request" }; }
-    finally { view.loading = false; paint(); }
+    finally { view.loading = false; paintReleaseQueue(view); }
   }
 
   function adminPage() {
@@ -4824,6 +4857,10 @@
   }, true);
 
   document.addEventListener("change", (event) => {
+    if (event.target.matches?.("[data-release-acceptance]")) {
+      void saveReleaseAcceptance(event.target);
+      return;
+    }
     if (event.target.matches?.("[data-course-history]")) {
       const picker = event.target;
       const conversationId = picker.value;

@@ -1,8 +1,10 @@
 {
-  "previousCommit": "d4de9f0cd1b9fd557925eff3bfea1c27726d937d",
-  "previousVersion": "1.32.0",
-  "version": "1.32.1",
-  "level": "patch",
-  "reason": "Recognize Alipay enabled directly in Stripe Checkout for the approved CAD membership passes.",
-  "features": []
+  "previousCommit": "0d00900a203883700a4bc1b2c138c31431029abc",
+  "previousVersion": "1.32.1",
+  "version": "1.33.0",
+  "level": "minor",
+  "reason": "Add shared, reversible acceptance marks for individual pending updates in the developer and Co-admin consoles.",
+  "features": [
+    "release-acceptance-marks"
+  ]
 }

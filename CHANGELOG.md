@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.33.0 — 2026-12-08 — Pending update acceptance
+
+- MINOR from 1.32.1. Co-admins and developers can mark or clear acceptance for individual pending updates in their shared site console. A changed release entry requires fresh acceptance.
+
 ## 1.32.1 — 2026-12-08 — Direct merchant Alipay
 
 - Recognize direct-merchant Alipay using a verified, immediately expired CAD Checkout Session when the account capability does not reflect the Dashboard setting.

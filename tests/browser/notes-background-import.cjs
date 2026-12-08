@@ -251,6 +251,47 @@ async function run(){
     await chooseCourse(otherCourse.id);
     await page.waitForFunction(()=>document.querySelector('.note-work').hidden);
     assert.ok((await (await first.r.get(openedSlide)).json()).items.some(item=>item.type==='pen'));
+    // Select from the actual picker, add a page, and change the entire notebook.
+    await page.locator('[data-note=paper-new]').click();
+    const picker=page.locator('dialog[data-paper-dialog][open]');
+    assert.equal(await picker.locator('[data-paper-choice]').count(),5);
+    await picker.locator('[data-paper-choice=grid]').click();
+    await page.waitForFunction(()=>!document.querySelector('.note-work').hidden &&
+      document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='grid');
+    const gridId=await page.locator('[data-document]').inputValue();
+    const gridRoot='/api/courses/'+otherCourse.id+'/notes/'+gridId;
+    await page.locator('[data-note=add-page]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-page]').value==='2');
+    const hasRules=()=>page.locator('.note-sheet canvas').evaluate(canvas=>{
+      const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+      return pixels.some((value,index)=>index%4===0 && value<248);
+    });
+    assert.ok(await hasRules());
+    await ink.click({position:{x:60,y:50}});
+    await page.locator('[data-note=save]').click();
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Saved to cloud'));
+    const marks=(await (await first.r.get(gridRoot+'?page=2')).json()).items;
+    assert.equal(marks.length,1);
+    await page.locator('.note-navigation summary').click();
+    await page.locator('[data-note=paper-change]').click();
+    await picker.locator('[data-paper-choice=cornell]').click();
+    await page.waitForFunction(()=>document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='cornell' &&
+      !document.querySelector('[data-note=save]').disabled);
+    assert.equal(await page.locator('[data-page]').inputValue(),'2');
+    assert.deepEqual((await (await first.r.get(gridRoot+'?page=2')).json()).items,marks);
+    const docsAfter=(await (await first.r.get('/api/courses/'+otherCourse.id+'/documents?summary=1')).json()).documents;
+    assert.equal(docsAfter.find(doc=>doc.id===gridId).paperTemplate,'cornell');
+    const download=page.waitForEvent('download');
+    await page.locator('[data-note=pdf]').click();
+    const file=await download;
+    const exported=await PDFDocument.load(await fs.readFile(await file.path()));
+    assert.equal(exported.getPageCount(),2);
+    const {PDFName}=require('pdf-lib');
+    assert.ok(exported.getPage(0).node.Resources().lookup(PDFName.of('XObject')).keys().length>=1);
+    assert.ok(exported.getPage(1).node.Resources().lookup(PDFName.of('XObject')).keys().length>=2);
+    await page.locator('[data-note=new-blank]').click();
+    await page.waitForFunction(id=>document.querySelector('[data-document]').value!==id &&
+      document.querySelector('[data-document]').selectedOptions[0]?.dataset.paper==='grid',gridId);
     durations.sort((a,b)=>a-b);
     console.log(JSON.stringify({pptxBytes:deck.length,docxBytes:word.length,pptxPages:80,docxPages:30,selectToWritableMs:firstWritable,
       noteReads:durations.length,noteReadP95Ms:Math.round(durations[Math.ceil(.95*durations.length)-1])}));

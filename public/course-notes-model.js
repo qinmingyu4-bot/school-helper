@@ -138,6 +138,28 @@
       return `<polyline data-index="${i}" points="${points}${item.points.length===1?' '+(item.points[0][0]*1000+.01)+','+item.points[0][1]*1000*ratio:''}" fill="none" stroke="${escape(item.color)}" stroke-width="${item.width*1000}" stroke-opacity="${item.type==='highlight'?.3:1}" stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join('');
   }
+  const paperTypes=Object.freeze(['plain','ruled','grid','dotted','cornell']);
+  function paperPattern(type, width, height) {
+    if (!paperTypes.includes(type) || type==='plain') return '';
+    const step=type==='ruled' || type==='cornell' ? 23 : 14;
+    const path=[];
+    let startY=step, left=0, right=width, bottom=height;
+    if(type==='cornell') {
+      left=Math.round(width*.26); right=Math.round(width*.96);
+      startY=Math.round(height*.12); bottom=Math.round(height*.79);
+      const margin=Math.round(width*.04);
+      path.push(`M${margin} ${startY}H${right} M${left} ${startY}V${bottom} M${margin} ${bottom}H${right}`);
+      startY+=step;
+    }
+    for(let y=startY;y<bottom;y+=step) {
+      if(type==='dotted') {
+        for(let x=step;x<right;x+=step) path.push(`M${x} ${y}h0.1`);
+      } else path.push(`M${left} ${y}H${right}`);
+    }
+    if(type==='grid') for(let x=step;x<right;x+=step) path.push(`M${x} 0V${height}`);
+    return path.join(' ');
+  }
+  const paperLineWidth=type=>type==='dotted' ? 1.7 : .55;
   function inkBounds(strokes) {
     if (!strokes.length) return null;
     const box = {left:1, right:0, top:1, bottom:0};
@@ -214,5 +236,5 @@
     const p=inverse(0,viewport.height),x=inverse(viewport.width,viewport.height),y=inverse(0,0);
     return {x:p[0],y:p[1],width:Math.hypot(x[0]-p[0],x[1]-p[1]),height:Math.hypot(y[0]-p[0],y[1]-p[1]),angle:Math.atan2(x[1]-p[1],x[0]-p[0])*180/Math.PI};
   }
-  return {inkBounds,lassoInk,inkDelta,shiftInk,isMedia,mapNodes,validate,markup,cursor,hit,placement,sticky,transformSticky,contrast};
+  return {paperTypes,paperPattern,paperLineWidth,inkBounds,lassoInk,inkDelta,shiftInk,isMedia,mapNodes,validate,markup,cursor,hit,placement,sticky,transformSticky,contrast};
 });

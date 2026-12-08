@@ -1080,6 +1080,8 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 返回主菜单|Back to main menu
 ‹ 主菜单|‹ Main menu
 返回学习|Back to Study
+历史对话|Chat history
+新对话|New chat
 默认对话|Default chat
 正在加载聊天记录…|Loading chat history…
 聊天记录暂时无法刷新，已显示的记录会保留。|Chat history could not be refreshed. Previously displayed messages are kept.

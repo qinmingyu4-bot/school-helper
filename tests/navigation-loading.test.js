@@ -593,3 +593,51 @@ test("failed speculative reads for a deleted saved chat cannot replace the resol
   assert.equal(h.state.messages[0].id, "default-history");
   assert.equal(h.state.studyHistoryError, "");
 });
+
+test("a delayed directory read cannot hide a conversation after creation", async () => {
+  const h = harness(["/api/courses/kept/conversations"]);
+  const first = h.context.refreshCourseConversations("kept");
+  const afterCreate = h.context.refreshCourseConversations("kept");
+  const previous = { id: "default", title: "First conversation" };
+  const chats = [previous, { id: "second", title: "Second conversation" }];
+  h.requests[1].resolve({ conversations: chats });
+  await afterCreate;
+  h.requests[0].resolve({ conversations: [previous] });
+  assert.deepEqual(await first, chats);
+  assert.deepEqual(h.state.courseConversations.kept, chats);
+});
+
+test("the course header offers older chats with the sidebar closed and restores the selected history on reload", async () => {
+  const h = harness();
+  const chats = [{ id: "default", title: "Default chat" }, { id: "earlier", title: "Earlier discussion" }, { id: "new", title: "New chat" }];
+  function api(path) {
+    if (path === "/api/courses") return Promise.resolve({ courses: [{ id: "kept" }] });
+    if (path.endsWith("/conversations")) return Promise.resolve({ conversations: chats });
+    if (path.includes("/messages?")) return Promise.resolve({ messages: path.endsWith("=earlier") ? [{ id: "old-message" }] : [] });
+    return Promise.resolve({ documents: [], items: [] });
+  }
+  Object.assign(h.state, { messages: [], docs: [], uploadFiles: [] });
+  h.context.api = api;
+  await h.context.selectConversation("kept", "new");
+  h.state.expandedCourses.kept = false;
+  h.state.courseConversations.other = [{ id: "another-course", title: "Private chat" }];
+  const picker = h.context.courseHistoryPicker("kept");
+  assert.match(picker, /data-course-history="kept"/);
+  assert.match(picker, /value="earlier"[^>]*>Earlier discussion</);
+  assert.doesNotMatch(picker, /another-course/);
+  assert.match(picker, /value="new" disabled/);
+  const change = source.slice(source.indexOf('    if (event.target.matches?.("[data-course-history]"))'), source.indexOf('    if (event.target.matches?.("[data-user-level]"))'));
+  h.context.event = { target: { matches: () => true, dataset: { courseHistory: "kept" }, value: "earlier" } };
+  vm.runInContext('(function () {' + change + '})()', h.context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.state.activeConversationId, "earlier");
+  assert.deepEqual(h.state.messages, [{ id: "old-message" }]);
+  const fresh = harness();
+  fresh.context.api = api;
+  fresh.context.localStorage = h.context.localStorage;
+  Object.assign(fresh.state, { activeCourseId: "", messages: [], docs: [], uploadFiles: [] });
+  await fresh.context.loadPage("study");
+  assert.equal(fresh.state.activeCourseId, "kept");
+  assert.equal(fresh.state.activeConversationId, "earlier");
+  assert.deepEqual(fresh.state.messages, [{ id: "old-message" }]);
+});

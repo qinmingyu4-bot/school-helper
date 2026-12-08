@@ -8,12 +8,13 @@ on:
       - 'lib/note-import.js'
       - 'scripts/install-notes-converter.sh'
       - 'scripts/notes-office-worker.py'
+      - 'scripts/desktop-notes-preview.cjs'
       - 'tests/browser/notes-office-files.cjs'
       - 'tests/browser/course-notes-shortcuts.cjs'
 permissions:
   contents: read
 jobs:
-  classroom:
+  office:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -30,5 +31,15 @@ jobs:
             sudo journalctl --no-pager --since "5 minutes ago" -u 'studybridge-notes-beta@*' | tail -80
             exit 1
           }
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm install --prefix "$RUNNER_TEMP/notes-test" --no-save --ignore-scripts playwright@1.62.1
       - run: NOTES_PLAYWRIGHT_MODULE="$RUNNER_TEMP/notes-test/node_modules/playwright" node tests/browser/course-notes-shortcuts.cjs

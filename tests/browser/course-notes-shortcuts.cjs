@@ -52,6 +52,7 @@ async function checkNotesViewports(browser) {
   ]) {
     const page = await browser.newPage({ viewport: {width, height}, hasTouch: touch, isMobile: touch });
     try {
+      page.on('pageerror', error => console.error(error.message));
       await page.setContent(html);
       const sticky = page.locator('.note-ink [data-sticky]');
       await sticky.first().waitFor();
@@ -187,6 +188,7 @@ async function run() {
         async api(url, opts) {
           if (opts?.method === 'PUT') { window.saved.push(opts.body.items); return {version:window.saved.length}; }
           if (opts?.method === 'POST') return {document:{id:'blank',title:'Blank'}};
+          if (url.endsWith('?all=true')) return {pages:[{page:1,items:window.saved.at(-1) || []}]};
           if (url.includes('/notes/')) return {version:window.saved.length,items:window.saved.at(-1) || []};
           return {documents:[]};
         }});
@@ -257,6 +259,21 @@ async function run() {
     const imageFile=await downloaded;
     assert.equal(imageFile.suggestedFilename(),'notes-page-1.png');
     assert.ok(!(await imageFile.failure()));
+    const imageBytes=await require('node:fs/promises').readFile(await imageFile.path());
+    const pixel=await page.evaluate(async encoded => {
+      const bitmap=await createImageBitmap(await (await fetch('data:image/png;base64,'+encoded)).blob());
+      const c=document.createElement('canvas');c.width=bitmap.width;c.height=bitmap.height;
+      const g=c.getContext('2d');g.drawImage(bitmap,0,0);
+      return Array.from(g.getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data);
+    },imageBytes.toString('base64'));
+    assert.ok(pixel[0]>150 && pixel[1]<70 && pixel[2]<100,'Inserted photograph appears on the exported page');
+    const pdfDownload=page.waitForEvent('download');
+    await page.locator('[data-note=pdf]').click();
+    const pdfFile=await pdfDownload;
+    const exported=await require('pdf-lib').PDFDocument.load(await require('node:fs/promises').readFile(await pdfFile.path()));
+    assert.equal(exported.getPageCount(),1);
+    assert.ok(exported.getPages()[0].node.Resources().lookup(require('pdf-lib').PDFName.of('XObject')).keys().length>0);
+
     console.log(process.platform + ' Chrome passed clipboard, duplication, text editing, deletion, undo, redo, save and Escape.');
   } finally { await browser.close(); }
 }

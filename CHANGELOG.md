@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Chat reply formatting
+
+- Render Chinese list labels with punctuation and mixed inline formatting, and keep unfinished bold markers out of list text while answers stream or load from history.
+
 ## Unreleased — Plus membership checkout
 
 - Open the plan chooser from a compact billing overview. Plus passes cost CAD 19.99 for 30 days or CAD 69.99 for 120 days, with verified Stripe payments, the existing Plus allowance and 5 GiB base storage. Private beta keeps live checkout disabled.

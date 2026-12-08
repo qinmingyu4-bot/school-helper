@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Classroom notes in private beta
+
+- Open blank A4 notebooks directly in the editor and reuse the same notebook when a creation response is lost.
+
 ## Production sync — Document images in Study chat
 
 - Preserve supported embedded figures from Word, PowerPoint and Excel in new uploads and when revisiting saved materials.

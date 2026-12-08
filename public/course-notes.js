@@ -157,16 +157,46 @@
       status(local ? t('已恢复本机草稿，请保存；若有冲突可导出草稿后读取云端。','Local draft restored. Save, or export the draft before reloading cloud notes.') : t('已保存到云端','Saved to cloud'));
     } finally { syncControls(); }
   }
+  // Blank notebooks only need their A4 geometry for ink and thumbnails.
+  // Materialize the real PDF on demand for the existing export pipeline.
+  function blankPaper(count, orientation, url) {
+    const [w,h] = orientation === 'landscape' ? [841.89,595.28] : [595.28,841.89];
+    const sheet = {
+      getViewport({scale}) {
+        return {width:w*scale,height:h*scale,transform:[scale,0,0,-scale,0,h*scale]};
+      },
+      render({canvasContext,viewport}) {
+        canvasContext.fillStyle='#fff';
+        canvasContext.fillRect(0,0,Math.ceil(viewport.width),Math.ceil(viewport.height));
+        return {promise:Promise.resolve(),cancel() {}};
+      }
+    };
+    return {numPages:count, getPage:()=>sheet, destroy() {},
+      async getData() {
+        const response=await fetch(url,{signal:AbortSignal.timeout(20000)});
+        if(!response.ok)throw Error(t('无法读取笔记页面','Could not load notebook pages'));
+        return new Uint8Array(await response.arrayBuffer());
+      }
+    };
+  }
   async function openDocument(id, initialNotes) {
     const token = epoch; await save(); if (token !== epoch) return;
     try {
-      const lib = await import('/vendor/pdfjs/pdf.min.mjs');
-      if (token !== epoch) return;
-      lib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
-      const next = await lib.getDocument({url:`/api/courses/${course}/note-source/${id}`,cMapUrl:'/vendor/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/vendor/pdfjs/standard_fonts/',wasmUrl:'/vendor/pdfjs/wasm/'}).promise;
+      const url = `/api/courses/${course}/note-source/${id}`;
+      const option = Array.from($('[data-document]').options).find(o=>o.value===id);
+      const count = Number(option?.dataset.pages);
+      let next;
+      if (option?.hasAttribute('data-blank') && Number.isInteger(count) && count>0) {
+        next=blankPaper(count,option.dataset.blank,url);
+      } else {
+        const lib = await import('/vendor/pdfjs/pdf.min.mjs');
+        if (token !== epoch) return;
+        lib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+        next=await lib.getDocument({url,cMapUrl:'/vendor/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/vendor/pdfjs/standard_fonts/',wasmUrl:'/vendor/pdfjs/wasm/'}).promise;
+      }
       if (token !== epoch) { await next.destroy(); return; }
       let first;
-      try {first=initialNotes || await ctx.api(`/api/courses/${course}/notes/${id}?page=1`);} catch(error) {await next.destroy();throw error;}
+      try {first=initialNotes || await ctx.api(`/api/courses/${course}/notes/${id}?page=1`,{signal:AbortSignal.timeout(15000)});} catch(error) {await next.destroy();throw error;}
       if(token!==epoch){await next.destroy();return;}
       if (pdf) await pdf.destroy();
       if (token !== epoch) { await next.destroy(); return; }
@@ -181,11 +211,12 @@
     const data = await ctx.api(`/api/courses/${encodeURIComponent(course)}/documents?summary=1`);
     if (token !== epoch || selectedCourse !== course) return;
     const documents = data.documents.filter(d => d.blankNote || d.hasSourcePdf);
-    $('[data-document]').innerHTML = `<option value="">${documentPlaceholder()}</option>` + documents.map(d => `<option value="${esc(d.id)}"${d.blankNote ? ' data-blank' : ''}${d.originalFileName ? ' data-original' : ''}>${esc(d.title)}</option>`).join('');
+    $('[data-document]').innerHTML = `<option value="">${documentPlaceholder()}</option>` + documents.map(d => `<option value="${esc(d.id)}"${d.blankNote ? ` data-blank="${d.blankOrientation==='landscape'?'landscape':'portrait'}" data-pages="${Number(d.sourcePageCount)||0}"` : ''}${d.originalFileName ? ' data-original' : ''}>${esc(d.title)}</option>`).join('');
     $('[data-document]').value=doc;
     if (quiet) {syncPickers();return;}
     status(documents.length ? '' : t('新建空白笔记或导入课件开始。','Start with a blank note or import a file.'));
   }
+  const pendingBlank=new Map();
   async function createBlankNote() {
     const token = epoch;
     await save();
@@ -193,13 +224,31 @@
     status(t('正在新建空白笔记…','Creating a blank note…'));
     const timestamp = new Date().toLocaleString(t('zh-CN','en'),{dateStyle:'short',timeStyle:'short'});
     const title = `${t('空白笔记','Blank note')} · ${timestamp}`;
-    const { document } = await ctx.api(`/api/courses/${encodeURIComponent(course)}/notes`,{method:'POST',body:{title, orientation:usesTabletPaper() ? 'landscape' : 'portrait'}});
+    const key=`studybridge.blank.${owner}.${course}`;
+    let requestId=pendingBlank.get(key);
+    try { requestId ||= sessionStorage.getItem(key); } catch {}
+    requestId ||= crypto.randomUUID();
+    pendingBlank.set(key,requestId);
+    try { sessionStorage.setItem(key,requestId); } catch {}
+    const signal=AbortSignal.timeout(15000);
+    let result;
+    try {
+      result=await ctx.api(`/api/courses/${encodeURIComponent(course)}/notes`,{method:'POST',signal,
+        body:{title,requestId,orientation:usesTabletPaper() ? 'landscape' : 'portrait'}});
+    } catch(error) {
+      if(signal.aborted || error instanceof TypeError)throw Error(t('未收到创建确认，请再点「新建空白笔记」重试。','Creation was not confirmed. Click New blank note to retry.'));
+      throw error;
+    }
     if (token !== epoch) return;
-    const select = $('[data-document]');
-    const option = new Option(document.title, document.id);
-    option.setAttribute('data-blank','');
-    select.add(option, 1);
-    await openDocument(document.id, {version:0,items:[]});
+    const notebook=result.document, select=$('[data-document]');
+    const option=Array.from(select.options).find(o=>o.value===notebook.id) || new Option(notebook.title,notebook.id);
+    option.dataset.blank=notebook.blankOrientation || 'portrait';
+    option.dataset.pages=notebook.sourcePageCount || 0;
+    if (!option.parentNode) select.add(option,1);
+    await openDocument(notebook.id,result.reused ? undefined : {version:0,items:[]});
+    if(token!==epoch)return;
+    pendingBlank.delete(key);
+    try { sessionStorage.removeItem(key); } catch {}
     if (token === epoch) { mode='pen'; $('[data-document]').value=doc; syncPickers(); }
   }
   async function switchCourse(id) {
@@ -555,6 +604,8 @@
           await save();
           const result=await ctx.api(route('notes'),{method:'POST',body:{expectedPages:pdf.numPages}});
           if (epoch!==operationEpoch) return;
+          const option=Array.from($('[data-document]').options).find(o=>o.value===doc);
+          if(option?.hasAttribute('data-blank'))option.dataset.pages=result.page;
           await openDocument(doc); await loadPage(result.page);
         }
         if (action === 'prev' && page>1) await loadPage(page-1);

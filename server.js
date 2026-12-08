@@ -3863,12 +3863,23 @@ if (directMessageMatch && method === "POST") {
       if (course.chatType === "general" || course.name === scheduleCourseName) return sendError(res, 403, "Choose a course to create a note.");
       const body = await readJson(req, 4096);
       const title = typeof body?.title === "string" ? body.title.trim().slice(0, 160) : "";
-      const document = await db.createDocument({
-        id: createId("doc"), userId: user.id, courseId, title: title || "Blank note",
+      const requestId = body?.requestId;
+      if (requestId !== undefined && (typeof requestId !== "string" || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId))) {
+        return sendError(res, 400, "Invalid notebook request ID.");
+      }
+      const id = requestId ? "doc_blank_" + crypto.createHash("sha256").update(JSON.stringify([user.id, courseId, requestId])).digest("hex") : createId("doc");
+      const record = { id, userId: user.id, courseId, title: title || "Blank note",
         text: "", type: "Note", blankNote: true, sourcePageCount: 1,
-        ...(body?.orientation === "landscape" ? { blankOrientation: "landscape" } : {})
-      });
-      return sendJson(res, 201, { document });
+        ...(body?.orientation === "landscape" ? { blankOrientation: "landscape" } : {}) };
+      try {
+        const document = await db.createDocument(record, requestId ? {courseGuard:course} : undefined);
+        return sendJson(res, 201, { document });
+      } catch (error) {
+        if (!requestId || !["DocumentExists", "TransactionCanceledException"].includes(error.code)) throw error;
+        const document = await db.getDocumentHeader(user.id, courseId, id);
+        if (!document?.blankNote) throw error;
+        return sendJson(res, 200, { document, reused: true });
+      }
     }
 
     if(child==="note-original" && childId && method==="GET") {

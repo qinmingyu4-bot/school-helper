@@ -47,10 +47,26 @@ async function run(){
       };
       await window.StudyBridgeCourseNotes.mount({courseId:course.id,courses:[course],userId:course.userId,api});
     },first.course);
+    const pdfRequests=[];
+    const blockPdf=async route=>{pdfRequests.push(route.request().url());await route.abort();};
+    await page.route('**/vendor/pdfjs/**',blockPdf);
+    await page.route('**/note-source/**',blockPdf);
+    const createUrl='**/api/courses/'+first.course.id+'/notes';
+    // Lose the first response after the actual server-side commit.
+    await page.route(createUrl,async route=>{await route.fetch();await route.abort();},{times:1});
+    await page.locator('[data-note=new-blank]').click();
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('not confirmed'));
+    const openAt=performance.now();
     await page.locator('[data-note=new-blank]').click();
     await page.locator('[data-note=add-page]').click();
     await page.waitForFunction(()=>document.querySelector('[data-page]').value==='2' && !document.querySelector('[data-note=prev]').disabled);
     const blankId=await page.locator('[data-document]').inputValue();
+    const docs=(await (await first.r.get('/api/courses/'+first.course.id+'/documents?summary=1')).json()).documents;
+    assert.equal(docs.filter(doc=>doc.blankNote).length,1,'retry must reopen the same committed notebook');
+    assert.deepEqual(pdfRequests,[],'blank notebooks open and add pages without PDF renderer or source requests');
+    console.log('Blank retry and opening page two: '+Math.round(performance.now()-openAt)+' ms');
+    await page.unroute('**/vendor/pdfjs/**',blockPdf);
+    await page.unroute('**/note-source/**',blockPdf);
     const slides=new Presentation();
     for(let n=0;n<80;n++)slides.addSlide().addText('MEMS301 / Lecture '+(n+1),{x:1,y:1,w:6,h:1});
     const deck=await slides.write({outputType:'nodebuffer'});
@@ -78,6 +94,12 @@ async function run(){
     }
     assert.ok((await (await first.r.get(blank)).json()).items.some(item=>item.type==='pen'),'Original blank notebook retained the stroke');
     assert.equal(await page.locator('[data-document]').inputValue(),blankId);
+    const downloaded=page.waitForEvent('download');
+    await page.locator('[data-note=pdf]').click();
+    const exported=await PDFDocument.load(await fs.readFile(await (await downloaded).path()));
+    assert.equal(exported.getPageCount(),2);
+    assert.ok(exported.getPages()[0].node.Contents(),'PDF export contains the saved ink');
+
     const open=page.locator('[data-import-action=open]'), slideId=await open.getAttribute('data-import-id');
     assert.equal(await page.locator('[data-document] option[value="doc_'+slideId+'"]').count(),1,'New material is listed while the notebook stays open');
     await open.click();

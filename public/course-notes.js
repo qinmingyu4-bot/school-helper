@@ -23,6 +23,11 @@
   // Serialize saves and retain newer local edits while a snapshot is in flight.
   async function save() {
     clearTimeout(timer);
+    const token=epoch;
+    if (creatingBlank) {
+      await confirmBlank(creatingBlank);
+      if (token!==epoch) return;
+    }
     if (saving) { await saving; if (saving) return save(); }
     if (!dirty) return;
     const snapshot = JSON.stringify(items), key = draftKey(), oldOwner = owner;
@@ -182,6 +187,14 @@
   async function openDocument(id, initialNotes) {
     const token = epoch; await save(); if (token !== epoch) return;
     try {
+      const pending=localBlankRecords().get(id);
+      if(pending) {
+        const confirmed=await postBlank(pending);
+        if(token!==epoch)return;
+        rememberNotebook(confirmed.document);
+        clearBlankRecord(pending);
+        showDocuments(courseDocuments.get(course));
+      }
       const url = `/api/courses/${course}/note-source/${id}`;
       const option = Array.from($('[data-document]').options).find(o=>o.value===id);
       const count = Number(option?.dataset.pages);
@@ -211,6 +224,8 @@
   const emptyDocuments = () => t('新建空白笔记或导入课件开始。','Start with a blank note or import a file.');
   let documentRequest;
   function showDocuments(documents) {
+    const pending=[...localBlankRecords().values()].filter(record=>!documents.some(d=>d.id===record.id));
+    documents=[...pending,...documents];
     $('[data-document]').innerHTML = `<option value="">${documentPlaceholder()}</option>` + documents.map(d => `<option value="${esc(d.id)}"${d.blankNote ? ` data-blank="${d.blankOrientation==='landscape'?'landscape':'portrait'}" data-pages="${Number(d.sourcePageCount)||0}"` : ''}${d.originalFileName ? ' data-original' : ''}>${esc(d.title)}</option>`).join('');
     $('[data-document]').value=doc;
     syncPickers($('#note-document-menu').hidden ? undefined : 'document');
@@ -239,45 +254,104 @@
       if (request===documentRequest) documentRequest=null;
     }
   }
-  const pendingBlank=new Map();
-  async function createBlankNote() {
-    const token = epoch;
-    await save();
-    if (token !== epoch) return;
-    status(t('正在新建空白笔记…','Creating a blank note…'));
-    const timestamp = new Date().toLocaleString(t('zh-CN','en'),{dateStyle:'short',timeStyle:'short'});
-    const title = `${t('空白笔记','Blank note')} · ${timestamp}`;
-    const key=`studybridge.blank.${owner}.${course}`;
-    let requestId=pendingBlank.get(key);
-    try { requestId ||= sessionStorage.getItem(key); } catch {}
-    requestId ||= crypto.randomUUID();
-    pendingBlank.set(key,requestId);
-    try { sessionStorage.setItem(key,requestId); } catch {}
-    const signal=AbortSignal.timeout(15000);
-    let result;
-    try {
-      result=await ctx.api(`/api/courses/${encodeURIComponent(course)}/notes`,{method:'POST',signal,
-        body:{title,requestId,orientation:usesTabletPaper() ? 'landscape' : 'portrait'}});
-    } catch(error) {
-      if(signal.aborted || error instanceof TypeError)throw Error(t('未收到创建确认，请再点「新建空白笔记」重试。','Creation was not confirmed. Click New blank note to retry.'));
-      throw error;
+  // The id matches the server's owner/course/request-scoped idempotent create.
+  // Ink uses its final draft key even if the POST or its acknowledgement is lost.
+  let creatingBlank=null;
+  const blankRecords=new Map();
+  const blankPrefix=()=>`studybridge.pending-blank.${owner}.${course}.`;
+  function localBlankRecords() {
+    const prefix=blankPrefix();
+    if(!blankRecords.has(prefix)) {
+      const records=new Map();
+      try {
+        for(let i=0;i<localStorage.length;i++) {
+          const key=localStorage.key(i);
+          if(!key?.startsWith(prefix))continue;
+          const record=JSON.parse(localStorage.getItem(key));
+          if(record?.requestId && key===prefix+record.id)records.set(record.id,record);
+        }
+      } catch {}
+      blankRecords.set(prefix,records);
     }
-    if (token !== epoch) return;
-    const notebook=result.document, select=$('[data-document]');
-    const option=Array.from(select.options).find(o=>o.value===notebook.id) || new Option(notebook.title,notebook.id);
-    rememberNotebook(notebook);
-    option.dataset.blank=notebook.blankOrientation || 'portrait';
-    option.dataset.pages=notebook.sourcePageCount || 0;
-    if (!option.parentNode) select.add(option,1);
-    await openDocument(notebook.id,result.reused ? undefined : {version:0,items:[]});
+    return blankRecords.get(prefix);
+  }
+  window.addEventListener('storage',event=>{
+    if(!event.key || event.key.startsWith('studybridge.pending-blank.'))blankRecords.clear();
+  });
+  function clearBlankRecord(record) {
+    localBlankRecords().delete(record.id);
+    try { localStorage.removeItem(blankPrefix()+record.id); } catch {}
+  }
+  function postBlank(record) {
+    return ctx.api(`/api/courses/${encodeURIComponent(course)}/notes`,{method:'POST',signal:AbortSignal.timeout(15000),
+      body:{title:record.title,requestId:record.requestId,orientation:record.blankOrientation}});
+  }
+  function confirmBlank(job) {
+    if(job.promise) return job.promise;
+    job.promise=postBlank(job.record).then(result=>{
+      if(creatingBlank!==job) return;
+      if(result.document.id!==job.record.id) throw Error('Unexpected notebook ID');
+      rememberNotebook(result.document);
+      clearBlankRecord(job.record);
+      creatingBlank=null;
+      if(!dirty) status(t('已保存到云端','Saved to cloud'));
+      syncControls();
+    }).catch(()=>{
+      if(creatingBlank!==job) return;
+      job.promise=null;
+      const message=t('云端尚未确认，可继续书写。点「保存」重试。','Cloud creation not confirmed. Keep writing or click Save to retry.');
+      status(message);syncControls();
+      throw Error(message);
+    });
+    return job.promise;
+  }
+  async function createBlankNote() {
+    if(creatingBlank) { await save(); return; }
+    const token=epoch;
+    if(dirty || saving) {
+      status(t('正在保存上一份笔记…','Saving the previous note…'));
+      await save();
+      if(token!==epoch)return;
+    }
+    // Resume a request left by the previous editor version before issuing a new one.
+    const legacyKey=`studybridge.blank.${owner}.${course}`;
+    let oldRequest;
+    try {oldRequest=sessionStorage.getItem(legacyKey);} catch {}
+    const timestamp=new Date().toLocaleString(t('zh-CN','en'),{dateStyle:'short',timeStyle:'short'});
+    const record={title:`${t('空白笔记','Blank note')} · ${timestamp}`,requestId:oldRequest || crypto.randomUUID(),
+      blankNote:true,blankOrientation:usesTabletPaper()?'landscape':'portrait',sourcePageCount:1};
+    if(oldRequest) {
+      const result=await postBlank(record);
+      if(token!==epoch)return;
+      rememberNotebook(result.document);showDocuments(courseDocuments.get(course));
+      await openDocument(result.document.id);
+      if(token!==epoch)return;
+      $('[data-document]').value=doc;syncPickers();
+      try {sessionStorage.removeItem(legacyKey);} catch {}
+      return;
+    }
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([owner,course,record.requestId])));
     if(token!==epoch)return;
-    pendingBlank.delete(key);
-    try { sessionStorage.removeItem(key); } catch {}
-    if (token === epoch) { mode='pen'; $('[data-document]').value=doc; syncPickers(); }
+    record.id='doc_blank_'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+    const key=blankPrefix()+record.id;
+    localBlankRecords().set(record.id,record);
+    try {localStorage.setItem(key,JSON.stringify(record));} catch {}
+    const previous=pdf;
+    pdf=blankPaper(1,record.blankOrientation,`/api/courses/${course}/note-source/${record.id}`);
+    doc=record.id; page=1; zoom=1; version=0; dirty=false;
+    items=[];undo=[];redo=[];selectedSticky=-1;mode='pen';
+    showDocuments(courseDocuments.get(course) || []);
+    $('.note-work').hidden=false;
+    $('.note-scroll').scrollTop=0;$('.note-scroll').scrollLeft=0;
+    const job=creatingBlank={record,promise:null};
+    status(t('可以书写 · 正在同步到云端…','Ready to write · Syncing to cloud…'));
+    if(previous) Promise.resolve(previous.destroy()).catch(()=>{});
+    void confirmBlank(job).catch(()=>{});
+    await drawPage();
   }
   async function switchCourse(id, {background=false} = {}) {
     const token = epoch;
-    if (dirty || saving) {
+    if (dirty || saving || creatingBlank) {
       status(t('正在保存当前笔记…','Saving the current note…'));
       await save();
     }
@@ -330,7 +404,7 @@
     $('[data-note=next]').disabled=busy || !pdf || page>=pdf.numPages;
     $('[data-note=zoom-out]').disabled=busy || zoom<=1;
     $('[data-note=zoom-in]').disabled=busy || zoom>=3;
-    $('[data-note=new-blank]').disabled=busy || !$('[data-course]').value;
+    $('[data-note=new-blank]').disabled=busy || Boolean(creatingBlank?.promise) || !$('[data-course]').value;
     $('[data-note=study]').disabled=busy || !$('[data-course]').value;
     $('[data-picker-toggle="document"]').disabled=busy || $('[data-document]').options.length<2;
     $('[data-color]').disabled=busy || ['hand','eraser','sticky'].includes(mode);
@@ -1009,7 +1083,7 @@
     if (owner!==ctx.userId) {
       if(exportJob)exportJob.canceled=true;
       thumbnailObserver?.disconnect(); thumbnailSource=null;
-      courseDocuments.clear();documentRequest=null;
+      courseDocuments.clear();documentRequest=null;creatingBlank=null;blankRecords.clear();
       clearTimeout(importTimer);importList=[];uploads.clear();importSequence++;
       epoch++; saving=null; busy=false; stroke=null;selectedSticky=-1;
       clearTimeout(timer); if(pdf) void pdf.destroy(); host=null; pdf=null; course='';doc=''; dirty=false;owner=ctx.userId;items=[]; undo=[];redo=[];

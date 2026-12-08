@@ -2,6 +2,7 @@
 
 ## Unreleased — Classroom notes in private beta
 
+- Make new blank notebook pages writable before cloud creation completes, and recover pending notebooks and ink after a lost response.
 - Keep the classroom course picker responsive while its material list loads, and show previously visited course lists immediately.
 - Open blank A4 notebooks directly in the editor and reuse the same notebook when a creation response is lost.
 

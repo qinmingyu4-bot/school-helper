@@ -45,7 +45,7 @@
     "betaDate": "2026-12-08",
     "area": ["工具 · 课堂笔记", "Tools · Classroom notes"],
     "title": ["课件批注与空白笔记", "Course handouts and blank notebooks"],
-    "detail": ["导入 Word、PPT、PDF 或图片后，可在固定页面上批注并下载原文件。课件在后台准备时可以继续写当前笔记。空白笔记直接显示纸面，支持插图、思维导图和按页浏览。切换课程时可继续选择，返回看过的课程会先显示已有列表。", "Import Word, PowerPoint, PDF or images, annotate fixed pages and download the original. Keep writing while a handout is prepared. Blank notebooks open directly on paper and support images, mind maps and numbered pages. Course switching stays available while lists refresh, with previously viewed lists shown immediately."]
+    "detail": ["导入 Word、PPT、PDF 或图片后，可在固定页面上批注并下载原文件。课件在后台准备时可以继续写当前笔记。新建空白笔记可立即落笔，后台同步，支持插图、思维导图和按页浏览。切换课程时可继续选择，返回看过的课程会先显示已有列表。", "Import Word, PowerPoint, PDF or images, annotate fixed pages and download the original. Keep writing while a handout is prepared. New blank notebooks are writable while cloud creation is pending and support images, mind maps and numbered pages. Course switching stays available while lists refresh, with previously viewed lists shown immediately."]
   },
   {
     "id": "study-thinking-effort",

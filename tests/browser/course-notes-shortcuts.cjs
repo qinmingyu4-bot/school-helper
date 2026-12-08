@@ -187,7 +187,10 @@ async function run() {
       return window.StudyBridgeCourseNotes.mount({userId:'fixture',courseId:'demo',courses:[{id:'demo',name:'Demo'}],
         async api(url, opts) {
           if (opts?.method === 'PUT') { window.saved.push(opts.body.items); return {version:window.saved.length}; }
-          if (opts?.method === 'POST') return {document:{id:'blank',title:'Blank'}};
+          if (opts?.method === 'POST') {
+            const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['fixture','demo',opts.body.requestId])));
+            return {document:{id:'doc_blank_'+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join(''),title:'Blank',blankNote:true,sourcePageCount:1}};
+          }
           if (url.endsWith('?all=true')) return {pages:[{page:1,items:window.saved.at(-1) || []}]};
           if (url.includes('/notes/')) return {version:window.saved.length,items:window.saved.at(-1) || []};
           return {documents:[]};

@@ -42,7 +42,7 @@ async function run(){
     const another=await first.r.post('/api/courses',{data:{name:'Calculus'}});
     assert.equal(another.status(),201);
     const otherCourse=(await another.json()).course;
-    await page.evaluate(async ([course,otherCourse])=>{
+    const mountEditor=()=>page.evaluate(async ([course,otherCourse])=>{
       window.StudyBridgeI18n={getLanguage:()=>'en'};
       const api=async(url,options={})=>{
         const res=await fetch(url,{method:options.method,headers:{'Content-Type':'application/json'},body:JSON.stringify(options.body)});
@@ -50,17 +50,46 @@ async function run(){
       };
       await window.StudyBridgeCourseNotes.mount({courseId:course.id,courses:[course,otherCourse],userId:course.userId,api});
     },[first.course,otherCourse]);
+    await mountEditor();
     const pdfRequests=[];
     const blockPdf=async route=>{pdfRequests.push(route.request().url());await route.abort();};
     await page.route('**/vendor/pdfjs/**',blockPdf);
     await page.route('**/note-source/**',blockPdf);
     const createUrl='**/api/courses/'+first.course.id+'/notes';
-    // Lose the first response after the actual server-side commit.
-    await page.route(createUrl,async route=>{await route.fetch();await route.abort();},{times:1});
+    // Block creation before the server even receives it. The first stroke
+    // must already be visible and durable under the eventual notebook ID.
+    let releaseCreation;
+    const gate=new Promise(resolve=>{releaseCreation=resolve;});
+    await page.route(createUrl,async route=>{await gate;await route.fetch();await route.abort();},{times:1});
+    await page.evaluate(()=>{
+      document.addEventListener('click',e=>{
+        if(e.target.closest('[data-note=new-blank]')) window.newBlankClick=performance.now();
+      },{capture:true,once:true});
+    });
     await page.locator('[data-note=new-blank]').click();
+    await page.waitForFunction(()=>!document.querySelector('.note-work').hidden && !document.querySelector('[data-mode=pen]').disabled);
+    const writableMs=await page.evaluate(()=>performance.now()-window.newBlankClick);
+    const pendingId=await page.locator('[data-document]').inputValue();
+    const paper=page.locator('svg.note-ink');
+    await paper.scrollIntoViewIfNeeded();
+    const contact=await paper.evaluate(el=>{const rect=el.getBoundingClientRect(),scroll=el.closest('.note-scroll').getBoundingClientRect();return {x:Math.max(rect.x,scroll.x)+55,y:Math.max(rect.y,scroll.y)+50};});
+    await page.mouse.move(contact.x,contact.y);await page.mouse.down();await page.mouse.move(contact.x+35,contact.y+8,{steps:4});await page.mouse.up();
+    assert.ok(await page.evaluate(id=>Object.keys(localStorage).some(key=>key.endsWith('.'+id+'.1') && JSON.parse(localStorage[key]).items.some(item=>item.type==='pen')),pendingId));
+    assert.equal((await (await first.r.get('/api/courses/'+first.course.id+'/documents?summary=1')).json()).documents.filter(d=>d.blankNote).length,0);
+    console.log('Click to writable blank paper before any server creation: '+Math.round(writableMs)+' ms');
+    // Commit but lose the reply, then recover the same page after a reload.
+    releaseCreation();
     await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('not confirmed'));
+    page.once('dialog',dialog=>dialog.accept());
+    await page.reload();await mountEditor();
     const openAt=performance.now();
-    await page.locator('[data-note=new-blank]').click();
+    await page.locator('[data-picker-toggle=document]').click();
+    await page.locator('[data-picker-option=document][data-value="'+pendingId+'"]').click();
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Local draft restored'));
+    await page.locator('[data-note=save]').click();
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Saved to cloud'));
+    const recovered=await (await first.r.get('/api/courses/'+first.course.id+'/notes/'+pendingId+'?page=1')).json();
+    assert.ok(recovered.items.some(item=>item.type==='pen'),'Offline stroke saved to the original page');
     await page.locator('[data-note=add-page]').click();
     await page.waitForFunction(()=>document.querySelector('[data-page]').value==='2' && !document.querySelector('[data-note=prev]').disabled);
     const blankId=await page.locator('[data-document]').inputValue();

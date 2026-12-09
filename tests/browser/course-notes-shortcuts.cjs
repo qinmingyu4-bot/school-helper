@@ -187,11 +187,28 @@ async function run() {
       for(const [x,y] of points.slice(1))await page.mouse.move(bounds.x+x,bounds.y+y,{steps:3});
       await page.mouse.up();
     };
+    const selectedColor = () => page.locator('[data-ink-color][aria-pressed=true]').getAttribute('data-ink-color');
+    async function chooseColor(name) {
+      const swatch = page.getByRole('button', {name, exact:true});
+      await swatch.click();
+      const color = await swatch.getAttribute('data-ink-color');
+      assert.equal(await selectedColor(), color);
+      return color;
+    }
+    const red = await chooseColor('Red');
     await drawPath([[30,40],[45,48]]);
     await page.locator('[data-mode=highlight]').click();
+    const blue = await chooseColor('Blue');
     await drawPath([[45,60],[63,65]]);
     await page.locator('[data-mode=pen]').click();
+    assert.equal(await selectedColor(), red, 'Changing the highlighter must preserve the pen color');
+    const custom = '#087b82';
+    await page.getByLabel('Custom color').fill(custom);
+    assert.ok(await page.locator('.note-custom-ink[data-selected]').isVisible());
     await drawPath([[210,70],[230,72]]);
+    assert.deepEqual(await paper.locator(':scope > polyline').evaluateAll(strokes =>
+      strokes.map(stroke => [stroke.getAttribute('stroke'), stroke.getAttribute('stroke-opacity')])),
+    [[red,'1'], [blue,'0.3'], [custom,'1']]);
     await page.locator('[data-mode=lasso]').click();
     const selectInk = () => drawPath([[15,30],[83,30],[85,80],[15,80],[15,30]]);
     const deleteInk = page.locator('[data-note=ink-delete]');

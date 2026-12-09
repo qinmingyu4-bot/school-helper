@@ -23,7 +23,7 @@
 
 ## Unreleased — Upcoming tasks in Study (private beta)
 
-- Preview the next three upcoming tasks from the Study reminder card, then expand the full list or open Schedule. Preserve the disclosure level during schedule refreshes.
+- Preview the next three upcoming tasks in a compact panel that keeps the chat and composer in place. Expand the full list inside the panel or open Schedule. Preserve the disclosure level during schedule refreshes.
 
 ## Unreleased — Study tool previews (private beta)
 

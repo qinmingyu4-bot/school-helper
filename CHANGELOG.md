@@ -2,7 +2,7 @@
 
 ## Unreleased — Upcoming tasks in Study
 
-- Open the next-task card to preview up to three more tasks. Expand the remaining tasks inline or open Schedule.
+- Open the next-task card to preview up to three more tasks in a compact panel without shifting the chat or composer. Expand the remaining tasks in the panel or open Schedule.
 
 ## 1.34.0 — 2026-12-08 — Study replies, chat photos and classroom notes
 

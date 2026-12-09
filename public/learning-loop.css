@@ -174,7 +174,12 @@
 /* All other control states use the same rules in daytime and dark mode. */
 :root[data-sb-mode="dark"] .learning-dialog button.is-primary{background:var(--learning-accent);color:var(--learning-paper);border-color:var(--learning-accent)}
 
-.study-upcoming { flex-shrink: 0; min-width: 0; }
+.study-upcoming {
+  --study-upcoming-inset: 28px;
+  position: relative;
+  flex-shrink: 0;
+  min-width: 0;
+}
 :root .study-workspace .study-upcoming-summary {
   color: var(--ink);
   background: var(--soft);
@@ -195,14 +200,19 @@
 .study-upcoming[open] > summary .study-upcoming-chevron,
 .study-upcoming-more[open] > summary .study-upcoming-chevron { transform: rotate(180deg); }
 .study-upcoming-panel {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: var(--study-upcoming-inset);
+  width: min(420px, calc(100% - 2 * var(--study-upcoming-inset)));
   max-height: min(35dvh, 300px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  margin: 4px 28px 0;
   padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 10%);
 }
 .study-upcoming-panel ul { list-style: none; margin: 0; padding: 0; }
 .study-upcoming-panel li {
@@ -232,9 +242,7 @@
 .study-upcoming-more[open] > summary span:first-child { display: none; }
 .study-upcoming-more[open] > summary span:nth-child(2) { display: inline; }
 .study-upcoming-more[open] > summary { border-bottom: 1px solid var(--line); width: auto; }
-@media (max-width: 900px) {
-  .study-upcoming-panel { margin-inline: 16px; padding-inline: 12px; }
-}
 @media (max-width: 700px) {
-  .study-upcoming-panel { margin-inline: 12px; }
+  .study-upcoming { --study-upcoming-inset: 12px; }
+  .study-upcoming-panel { padding-inline: 12px; }
 }

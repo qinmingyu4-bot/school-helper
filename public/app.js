@@ -739,7 +739,7 @@
     section.querySelector(".study-material-list").innerHTML = studyMaterialListHtml();
   }
   function updateStudySchedule() {
-    const banner = root.querySelector(".study-workspace .deadline-banner");
+    const banner = root.querySelector(".study-workspace > :is(.study-upcoming, .deadline-banner)");
     if (banner) banner.outerHTML = upcomingBanner();
   }
 
@@ -4833,6 +4833,9 @@
   }
 
   document.addEventListener("click", async (event) => {
+    const upcoming = $("studyUpcoming");
+    if (upcoming?.open && !upcoming.contains(event.target)) upcoming.open = false;
+
     const citation = event.target.closest("a[data-study-source]");
     if (citation) {
       event.preventDefault();
@@ -5025,6 +5028,15 @@
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      const upcoming = event.target.closest?.("#studyUpcoming[open]");
+      if (upcoming) {
+        event.preventDefault();
+        upcoming.open = false;
+        upcoming.querySelector("summary").focus({ preventScroll: true });
+        return;
+      }
+    }
     if (!state.user && state.authMode === "reset" && event.key === "Enter" && !event.isComposing
       && event.target?.matches?.(".auth-card input")) {
       event.preventDefault();

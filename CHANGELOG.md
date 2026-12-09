@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Classroom note ink colors
+
+- Show distinct pen and highlighter presets with a visible selection ring and keep a separate color for each tool. Custom colors remain available.
+
 ## Unreleased — Daily AI cost display (private beta)
 
 - Keep the daily official AI cost stable while switching total-cost ranges, and show when the daily amounts were retrieved.

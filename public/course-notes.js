@@ -2,7 +2,20 @@
   'use strict';
   const t = (zh,en) => window.StudyBridgeI18n.getLanguage() === 'en' ? en : zh;
   let host, ctx, owner, pdf, course = '', doc = '', page = 1, version = 0, items = [], undo = [], redo = [];
-  let mode = 'pen', color = '#24344a', width = .003, zoom = 1, dirty = false, timer, busy = false, stroke, penOnly = false, renderTask, language = '', epoch = 0;
+  const inkPalettes = {
+    pen: [
+      ['#202124','黑色','Black'], ['#b51f34','红色','Red'], ['#145bd4','蓝色','Blue'],
+      ['#087944','绿色','Green'], ['#7534ad','紫色','Purple']
+    ],
+    highlight: [
+      ['#ffd447','黄色','Yellow'], ['#eb2682','粉色','Pink'],
+      ['#007fee','蓝色','Blue'], ['#20b653','绿色','Green']
+    ]
+  };
+  const inkColors = {pen:inkPalettes.pen[0][0], highlight:inkPalettes.highlight[0][0]};
+  const paletteMode = () => mode === 'highlight' ? 'highlight' : 'pen';
+  const activeInkColor = () => inkColors[paletteMode()];
+  let mode = 'pen', width = .003, zoom = 1, dirty = false, timer, busy = false, stroke, penOnly = false, renderTask, language = '', epoch = 0;
   const model = window.StudyBridgeNoteModel;
   let finishGesture = () => {}, exportJob, erasePreview, selectedSticky=-1;
   let selectedInk = [], lassoPath = [], inkOffset = [0, 0];
@@ -93,11 +106,26 @@
       target('se', right - se, bottom - se, se + edge, se + edge)
     ].join('');
   }
+  function syncInkPalette() {
+    const kind = paletteMode(), color = activeInkColor(), palette = $('[data-ink-palette]');
+    const key = kind + color;
+    if (palette.dataset.paletteKey === key) return;
+    palette.dataset.paletteKey = key;
+    palette.querySelectorAll('[data-ink-options]').forEach(group => { group.hidden = group.dataset.inkOptions !== kind; });
+    palette.querySelectorAll('[data-ink-color]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.inkColor === color && button.parentElement.dataset.inkOptions === kind));
+    });
+    const custom = $('[data-color]');
+    custom.value = color;
+    const selected = !inkPalettes[kind].some(([preset]) => preset === color);
+    custom.parentElement.toggleAttribute('data-selected', selected);
+    custom.parentElement.style.setProperty('--swatch', color);
+  }
   // A fixed SVG viewBox keeps annotations aligned across viewport sizes and zoom.
   function paint() {
     const svg = $('svg.note-ink'); if (!svg) return;
     const ratio = Number(svg.dataset.ratio || 1);
-    $('[data-color]').value=color; for (const option of $('[data-width]').options) option.selected=Number(option.value)===width; $('[data-pen-only]').checked=penOnly;
+    syncInkPalette(); for (const option of $('[data-width]').options) option.selected=Number(option.value)===width; $('[data-pen-only]').checked=penOnly;
     svg.innerHTML = model.markup([...(erasePreview || items),...(stroke ? [stroke] : [])],ratio);
     selectedInk = mode === 'lasso' ? selectedInk.filter(item => items.includes(item)) : [];
     const box = model.inkBounds(selectedInk);
@@ -122,9 +150,7 @@
     $('[data-note=undo]').disabled = !undo.length;
     $('[data-note=redo]').disabled = !redo.length;
     svg.style.touchAction = mode === 'hand' || (penOnly && ['pen','highlight','eraser','lasso'].includes(mode)) ? 'pan-x pan-y' : 'none';
-    svg.style.cursor = busy ? 'progress' : model.cursor(mode,mode==='highlight'&&color==='#24344a'?'#ffd447':color);
-    $('[data-color]').disabled=busy || ['hand','eraser','sticky','lasso'].includes(mode);
-    $('[data-width]').disabled=busy || ['hand','eraser','text','sticky','lasso'].includes(mode);
+    svg.style.cursor = busy ? 'progress' : model.cursor(mode,activeInkColor());
     $('[data-tool-status]').textContent=({lasso:t('套索 · 圈住笔迹，拖动选区可移动','Lasso · Circle ink, then drag the selection to move'),sticky:t('便签 · 点击添加，拖动中间移动，拖动边或角调整大小','Sticky note · Click to add, drag the center to move, drag an edge or corner to resize'),hand:t('浏览 · 拖动移动课件','Browse · Drag to pan'),pen:t('画笔','Pen'),highlight:t('高亮','Highlight'),text:t('文字 · 点击添加或编辑','Text · Click to add or edit'),eraser:t('橡皮 · 拖动擦除整条标注','Eraser · Drag to erase annotations')})[mode];
     syncControls();
     host.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed',b.dataset.mode === mode));
@@ -528,7 +554,7 @@
     $('[data-note=paper-change]').hidden=!pdf?.paperTemplate;
     $('[data-note=study]').disabled=busy || !$('[data-course]').value;
     $('[data-picker-toggle="document"]').disabled=busy || $('[data-document]').options.length<2;
-    $('[data-color]').disabled=busy || ['hand','eraser','sticky','lasso'].includes(mode);
+    $('[data-ink-palette]').disabled=busy || !['pen','highlight','text'].includes(mode);
     $('[data-width]').disabled=busy || ['hand','eraser','text','sticky','lasso'].includes(mode);
   }
   async function exportFullPdf() {
@@ -573,7 +599,7 @@
       remember();
       if (items[index]?.type==='sticky') items[index].text=input.value;
       else if (index !== undefined) { if (input.value.trim()) items[index].text = input.value; else items.splice(index,1); }
-      else if (input.value.trim()) items.push({type:'text',x:point[0],y:point[1],text:input.value,color,width:.022});
+      else if (input.value.trim()) items.push({type:'text',x:point[0],y:point[1],text:input.value,color:inkColors.pen,width:.022});
       changed();
     };
   }
@@ -597,7 +623,7 @@
       const outline = input.value.replace(/\t/g,'  ').trimEnd();
       try {
         model.mapNodes(outline);
-        putMedia({...current,type:'mindmap',x:current?.x??.14,y:current?.y??.20,w:current?.w??.72,h:current?.h??.40,color:current?.color??color,outline},index);
+        putMedia({...current,type:'mindmap',x:current?.x??.14,y:current?.y??.20,w:current?.w??.72,h:current?.h??.40,color:current?.color??inkColors.pen,outline},index);
       } catch (error) {
         event.preventDefault();
         input.setCustomValidity(error.statusCode === 413 ? t('本页空间已满。','This page is full.') : t('首行填写中心主题。每层缩进两个空格，最多四层、24 个主题，每个主题最多 64 字。','Start with one root. Use two spaces per level, up to four levels and 24 topics of 64 characters each.'));
@@ -783,6 +809,13 @@
     host.addEventListener('click',async event => {
       const button = event.target.closest('button'); if (!button) return;
       const action = button.dataset.note;
+      if (button.dataset.inkColor) {
+        if (button.matches(':disabled')) return;
+        finishGesture(false);
+        inkColors[paletteMode()] = button.dataset.inkColor;
+        paint();
+        return;
+      }
       if(action==='cancel-export') {if(exportJob)exportJob.canceled=true;return;}
       if(busy || (!action && !button.dataset.mode && !button.dataset.pickerToggle && !button.dataset.pickerOption && !button.dataset.importAction))return;
       let locked=false;const operationEpoch=epoch;
@@ -890,7 +923,7 @@
         if (el.matches('[data-document]') && el.value) { try { await openDocument(el.value); } finally { el.value=doc; syncPickers(); } }
         if (el.matches('[data-page]')) { const n=Number(el.value); if (Number.isInteger(n) && n>=1 && n<=pdf.numPages) await loadPage(n); else el.value=page; }
         if (el.matches('[data-sticky-color]') && items[selectedSticky]?.type==='sticky') {remember();items[selectedSticky].background=el.value;changed();}
-        if (el.matches('[data-color]')) { color=el.value; paint(); }
+        if (el.matches('[data-color]')) { inkColors[paletteMode()]=el.value; paint(); }
         if (el.matches('[data-width]')) { width=Number(el.value); paint(); }
         if (el.matches('[data-pen-only]')) { penOnly=el.checked; paint(); }
         if (el.matches('[data-insert-image]') && el.files[0]) await insertPhoto(el.files[0],operationEpoch);
@@ -1006,7 +1039,7 @@
         }
         else if(['pen','highlight'].includes(mode)) {
           gesture='sticky-ink';
-          stickyStroke={type:mode,color:mode==='highlight'&&color==='#24344a'?'#ffd447':color,width:Math.min(.1,width*(mode==='highlight'?7:1)/sticky.w),points:[[(p[0]-sticky.x)/sticky.w,(p[1]-sticky.y)/sticky.h]]};
+          stickyStroke={type:mode,color:activeInkColor(),width:Math.min(.1,width*(mode==='highlight'?7:1)/sticky.w),points:[[(p[0]-sticky.x)/sticky.w,(p[1]-sticky.y)/sticky.h]]};
           if(sticky.ink.length>=500){pointer=undefined;svg.releasePointerCapture(e.pointerId);erasePreview=null;status(t('便签笔画已满，请新建便签。','This note is full. Add another sticky note.'));return;}
           erasePreview[index].ink.push(stickyStroke);
         } else gesture='sticky-move';
@@ -1020,7 +1053,7 @@
         const scroll=$('.note-scroll');pan={x:e.clientX,y:e.clientY,left:scroll.scrollLeft,top:scroll.scrollTop};svg.style.cursor='grabbing';return;
       }
       if(mode==='eraser'){initial=JSON.stringify(items);erasePreview=items.slice();erase(p,p);return;}
-      stroke={type:mode,color:mode==='highlight'&&color==='#24344a'?'#ffd447':color,width:mode==='highlight'?width*7:width,points:[p]};paint();
+      stroke={type:mode,color:activeInkColor(),width:mode==='highlight'?width*7:width,points:[p]};paint();
     });
     svg.addEventListener('pointermove',e=>{
       if(e.pointerId!==pointer)return;e.preventDefault();
@@ -1206,8 +1239,14 @@
     };
     const icon=id=>`<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icons[id]}</svg>`;
     const button=(id,zh,en)=>`<button type="button" data-note="${id}"${icons[id]?` class="note-icon-button" aria-label="${t(zh,en)}" title="${t(zh,en)}"`:''}>${icons[id]?icon(id):t(zh,en)}</button>`;
+    const customColor = t('自定义颜色','Custom color');
+    const palette = `<fieldset class="note-ink-palette" data-ink-palette aria-label="${t('笔迹颜色','Ink colors')}">${Object.entries(inkPalettes).map(([kind,colors]) =>
+      `<div data-ink-options="${kind}"${kind === 'highlight' ? ' hidden' : ''}>${colors.map(([value,zh,en]) =>
+        `<button type="button" data-ink-color="${value}" style="--swatch:${value}" aria-label="${t(zh,en)}" title="${t(zh,en)}" aria-pressed="false"></button>`
+      ).join('')}</div>`
+    ).join('')}<label class="note-custom-ink" title="${customColor}"><span aria-hidden="true">+</span><input type="color" data-color aria-label="${customColor}"></label></fieldset>`;
     host.innerHTML=`<div class="note-picker"><div class="note-location">${picker('course',t('课程','Course'),t('选择课程','Choose a course'))}${picker('document',t('课程内容','Course content'),documentPlaceholder())}</div><div class="note-picker-actions"><span class="note-create-paper">${button('new-blank','新建空白笔记','New blank note')}<button type="button" data-note="paper-new" aria-haspopup="dialog">${t('模板','Paper')}<span class="note-paper-value"> · <span data-new-paper-name>${t(...paperNames[preferredPaper()])}</span></span> ▾</button></span><label class="note-upload"><span aria-hidden="true">＋</span>${t('导入文件','Import file')}<input data-upload aria-label="${t('导入课件、文档、PDF 或图片','Import slides, a document, PDF or image')}" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg"></label>${button('study','在学习区查看','View in Study')}</div></div>
-    <div data-imports class="note-import-list" aria-live="polite" hidden></div><p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['lasso','套索','Lasso'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<button type="button" data-note="ink-copy" hidden>${t('复制选中笔迹','Duplicate selected ink')}</button><input type="color" data-color value="${color}" aria-label="${t('颜色','Color')}"><select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
+    <div data-imports class="note-import-list" aria-live="polite" hidden></div><p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['lasso','套索','Lasso'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<button type="button" data-note="ink-copy" hidden>${t('复制选中笔迹','Duplicate selected ink')}</button>${palette}<select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
     <div class="note-navigation">${button('pages','页面','Pages')}${button('add-page','添加空白页','Add blank page')}${button('prev','上一页','Previous')}<input type="number" data-page min="1" value="1" aria-label="${t('页码','Page')}"><span data-total></span>${button('next','下一页','Next')}${button('zoom-out','缩小','Zoom out')}${button('zoom-in','放大','Zoom in')}${button('save','保存','Save')}${button('pdf','导出完整 PDF','Export PDF')}<button type="button" data-note="cancel-export" hidden>${t('取消导出','Cancel export')}</button>${button('focus','专注书写','Focus')}<details><summary>${t('更多','More')}</summary>${button('paper-change','更换整本纸张','Change notebook paper')}<a data-download-original download hidden>${t('下载原文件','Download original file')}</a>${button('image','导出当前页图片','Export page image')}${button('backup','导出草稿','Export draft')}${button('reload','重新读取云端','Reload cloud')}</details></div>
     <div class="note-pages-work"><nav data-page-list hidden aria-label="${t('页面','Pages')}"></nav><div class="note-scroll"><div class="note-sheet"><canvas></canvas><svg class="note-ink" tabindex="0" aria-keyshortcuts="Delete Backspace" xmlns="http://www.w3.org/2000/svg" aria-label="${t('课件标注画布','Annotation canvas')}"></svg></div></div></div>
     <div data-media-tools class="note-sticky-tools" hidden>${button('map-edit','编辑导图','Edit map')}${button('media-delete','删除选中对象','Delete selection')}<span>${t('浏览模式下拖动可移动，拖动边角可缩放。','In Browse, drag to move or drag an edge to resize.')}</span></div>
@@ -1217,6 +1256,7 @@
     <dialog data-filing-dialog><form method="dialog"><p></p><label>${t('归属课程','Destination course')}<select required></select></label><div><button value="cancel" formnovalidate>${t('取消','Cancel')}</button><button value="save">${t('归档并打开','File and open')}</button></div></form></dialog>
     <dialog data-map-dialog><form method="dialog"><label>${t('思维导图','Mind map')}<textarea rows="8" maxlength="1800" aria-describedby="note-map-format"></textarea></label><p id="note-map-format">${t('每行一个主题。子主题比上一级多缩进两个空格。','Use one topic per line. Indent child topics with two more spaces.')}</p><div><button value="cancel" formnovalidate>${t('取消','Cancel')}</button><button value="save">${t('完成','Done')}</button></div></form></dialog>
     <dialog data-text-dialog><form method="dialog"><label>${t('文字笔记（清空可删除）','Text note (empty to delete)')}<textarea maxlength="4000" rows="6"></textarea></label><div><button value="cancel">${t('取消','Cancel')}</button><button value="save">${t('完成','Done')}</button></div></form></dialog>`;
+    syncInkPalette();
     bind();
   }
   function usesTabletPaper() {
@@ -1232,6 +1272,7 @@
       courseDocuments.clear();documentRequest=null;creatingBlank=null;blankRecords.clear();
       clearTimeout(importTimer);importList=[];uploads.clear();importSequence++;
       epoch++; pageWrites.clear(); busy=false; stroke=null;selectedSticky=-1;
+      inkColors.pen=inkPalettes.pen[0][0]; inkColors.highlight=inkPalettes.highlight[0][0];
       clearTimeout(timer); if(pdf) void pdf.destroy(); host=null; pdf=null; course='';doc=''; dirty=false;owner=ctx.userId;items=[]; undo=[];redo=[];
     }
     const slot=document.getElementById('courseNotesSlot'); if(!slot || !owner) return;

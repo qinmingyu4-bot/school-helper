@@ -1,5 +1,22 @@
 [
   {
+    "id": "classroom-note-ink-colors",
+    "commit": "36eb1bec20b643e4e997b175de8973549ffe46cd",
+    "betaDate": "2026-12-09",
+    "area": [
+      "课堂笔记",
+      "Class notes"
+    ],
+    "title": [
+      "画笔颜色更容易区分",
+      "Clearer pen colors"
+    ],
+    "detail": [
+      "工具栏直接显示常用色块并标出当前颜色。画笔和荧光笔分别记住选色，也支持自定义颜色。",
+      "Choose from visible color swatches with a clear selection ring. Pen and highlighter retain separate colors and support custom colors."
+    ]
+  },
+  {
     "id": "classroom-lasso-delete",
     "commit": "ed5a0bbfc2281c5dbdcca83307da508207098981",
     "betaDate": "2026-12-09",

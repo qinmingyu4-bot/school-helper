@@ -201,11 +201,13 @@
 }
 .practice-exam-choice {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 6px 9px;
+  align-items: flex-start;
+  gap: 8px;
+  min-block-size: 32px;
+  padding: 5px 8px;
   border: 1px solid transparent;
   border-radius: 6px;
+  line-height: 1.4;
   cursor: pointer;
 }
 .practice-exam-choice:has(input:checked) {
@@ -213,12 +215,21 @@
   border-color: var(--line);
 }
 .practice-exam-choice:has(input:disabled) { cursor: default; }
-.practice-exam-choice input {
-  flex: 0 0 auto;
-  margin: 0;
+.practice-exam-choice > input[type="radio"] {
+  appearance: auto;
+  flex: 0 0 14px;
+  inline-size: 14px;
+  block-size: 14px;
+  margin: 3px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
   accent-color: var(--green);
 }
-.practice-exam-choice span { min-width: 0; overflow-wrap: anywhere; }
+.practice-exam-choice > span { min-inline-size: 0; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .practice-exam-choice { min-block-size: 36px; }
+}
 .practice-exam-written {
   display: block;
   width: 100%;

@@ -3,6 +3,7 @@
 ## Unreleased — Interactive practice papers
 
 - Generate English exam-style papers in Study chat. Choose options or type written answers in the reply, then submit for AI grading with an optional detailed review. Retain draft answers in the current browser session.
+- Keep multiple-choice controls compact and aligned with their text, with the whole option row available to select.
 
 ## Unreleased — Classroom note ink colors
 

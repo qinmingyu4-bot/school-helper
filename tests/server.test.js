@@ -1140,9 +1140,15 @@ test("account, course, upload, and persistence health check", { timeout: 90000 }
     assert.deepEqual((await request("/api/me", { cookie })).data.user.preferences, selected);
     const id = (await request("/api/courses", { method: "POST", cookie, body: { name: "Learning Style" } })).data.course.id;
     for (const mode of Object.keys(require("../public/study-modes").modes)) {
-      const result = await request(`/api/courses/${id}/chat`, { method: "POST", cookie, body: { mode, message: "怎么做" } });
+      const message = mode === "exam" ? "出5道题给我" : "怎么做";
+      const result = await request(`/api/courses/${id}/chat`, { method: "POST", cookie, body: { mode, message } });
       assert.equal(result.status, 201);
-      const system = JSON.parse(result.data.messages[1].content).messages[0].content;
+      const sent = JSON.parse(result.data.messages[1].content).messages;
+      const system = sent[0].content;
+      if (mode === "exam") {
+        assert.match(JSON.stringify(sent[1].content), /出5道题给我/);
+        assert.ok(system.includes(require("../public/study-modes").practiceExamInstruction));
+      }
       assert.match(system, /English answer ON/);
       assert.match(system, /Chinese explanation ON/);
       assert.match(system, /Combined checkboxes/);

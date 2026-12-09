@@ -50,3 +50,13 @@ test("every study mode teaches method, reasons and reproducible work before fina
     assert.ok(!instruction.includes("final-answer-first default"));
   }
 });
+
+test("practice exam instructions cover the English default, explicit language, paper layout and answer timing", () => {
+  const instruction = config.practiceExamInstruction;
+  assert.match(instruction, /use English for the entire question paper/);
+  assert.match(instruction, /Honor an explicit request to set the paper in another language/);
+  assert.match(instruction, /出5道题给我/);
+  assert.match(instruction, /:::exam/);
+  assert.match(instruction, /:::answer 2/);
+  assert.match(instruction, /answer key or marking guide only when asked/);
+});

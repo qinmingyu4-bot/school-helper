@@ -88,10 +88,38 @@
       `<li><a href="${escape(href)}" data-study-source="">${escape(label)}</a></li>`).join("");
     return `<details class="study-source-disclosure"><summary>${escape(text("来源"))}</summary><ul>${rows}</ul></details>\n`;
   };
+  markdown.core.ruler.after("text_join", "practice_paper", (state) => {
+    if (!state.env?.practicePaper) return;
+    const title = state.tokens[0];
+    if (title?.type === "heading_open" && title.tag === "h1") title.attrJoin("class", "practice-paper-title");
+    const blocks = [];
+    for (let i = 0; i < state.tokens.length; i++) {
+      const token = state.tokens[i], inline = state.tokens[i + 1];
+      if (token.type === "paragraph_open" && token.level === 0 && inline?.type === "inline" &&
+          state.tokens[i + 2]?.type === "paragraph_close") {
+        const value = inline.content.trim();
+        const lines = /^:::answer ([1-8])$/.exec(value);
+        if (lines || (value.startsWith(":::") && ":::answer".startsWith(value))) {
+          if (lines) {
+            const space = new state.Token("practice_paper_answer_space", "", 0);
+            space.meta = Number(lines[1]);
+            blocks.push(space);
+          }
+          i += 2;
+          continue;
+        }
+      }
+      blocks.push(token);
+    }
+    state.tokens = blocks;
+  });
+  markdown.renderer.rules.practice_paper_answer_space = (tokens, index) =>
+    '<div class="practice-paper-answer-space" aria-hidden="true">' + "<span></span>".repeat(tokens[index].meta) + "</div>\n";
+
   // Allow public article references only in assistant replies, at most once per topic.
   // Embedded Markdown links already have an anchor; avoid nesting a second one.
   markdown.core.ruler.after("inline", "reply_illustrations", state => {
-    if (!state.env?.illustrated || !illustrations) return;
+    if (!state.env?.illustrated || state.env.practicePaper || !illustrations) return;
     const seen = new Set();
     for (const block of state.tokens) {
       let linkDepth = 0;
@@ -119,9 +147,22 @@
   };
   markdown.renderer.rules.table_close = () => "</table></div>\n";
 
-  const render = (text, illustrated = false) => markdown.render(String(text || ""), { illustrated });
+  const practiceStart = /^\s*:::exam[^\S\r\n]*(?:\r?\n|$)/;
+  function replyMarkdown(text, illustrated) {
+    const source = String(text || "");
+    const marker = illustrated && practiceStart.exec(source);
+    if (marker) return { source: source.slice(marker[0].length), env: { illustrated, practicePaper: true } };
+    const partialMarker = illustrated && source.trim().startsWith(":::") && ":::exam".startsWith(source.trim());
+    return { source: partialMarker ? "" : source, env: { illustrated } };
+  }
+
+  function render(text, illustrated = false) {
+    const { source, env } = replyMarkdown(text, illustrated);
+    return markdown.render(source, env);
+  }
   function renderBlocks(text, illustrated = false) {
-    const env = { illustrated }, tokens = markdown.parse(String(text || ""), env);
+    const { source, env } = replyMarkdown(text, illustrated);
+    const tokens = markdown.parse(source, env);
     const renderer = markdown.renderer, blocks = [];
     let html = "";
     for (let i = 0; i < tokens.length; i++) {

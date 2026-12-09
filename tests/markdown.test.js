@@ -114,3 +114,26 @@ test("incremental blocks exactly match full Markdown, including late definitions
     assert.equal(markdown.renderBlocks(source).join(""), markdown.render(source));
   }
 });
+
+test("practice papers render title, questions, choices and ruled answer space in both rendering paths", () => {
+  const source = [
+    ":::exam", "# RSM222 — Practice Exam", "Choose one answer for each question.",
+    "## Section A — Multiple Choice", "### 1. **[2 marks]**", "Which cost is relevant?",
+    "- A. Sunk cost\n- B. Incremental cost", "## Section B — Short Answer",
+    "### 2. **[3 marks]**", "Explain your reasoning.", ":::answer 2",
+    "### 3.", "Calculate the value of \\(x^2\\)."
+  ].join("\n\n");
+  const html = markdown.render(source, true);
+  assert.match(html, /<h1 class="practice-paper-title">RSM222 — Practice Exam<\/h1>/);
+  assert.match(html, /<h3>1\. <strong>\[2 marks\]<\/strong><\/h3>/);
+  assert.match(html, /<li>A\. Sunk cost<\/li>\n<li>B\. Incremental cost<\/li>/);
+  assert.match(html, /<div class="practice-paper-answer-space" aria-hidden="true"><span><\/span><span><\/span><\/div>/);
+  assert.doesNotMatch(html, /:::|<script/);
+  for (let i = 0; i <= source.length; i++) {
+    assert.equal(markdown.renderBlocks(source.slice(0, i), true).join(""), markdown.render(source.slice(0, i), true), "prefix " + i);
+  }
+  assert.doesNotMatch(markdown.render(source), /practice-paper-title|practice-paper-answer-space/);
+  assert.doesNotMatch(markdown.render("# Ordinary reply\n\n:::answer 3", true), /practice-paper-answer-space/);
+  assert.match(markdown.render(":::exam\n# Paper\n\n:::answer 99", true), /:::answer 99/);
+  assert.doesNotMatch(markdown.render(":::exam\n# Paper\n\n![Example](https://en.wikipedia.org/wiki/Accounting)", true), /sb-reply-image/);
+});

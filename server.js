@@ -1461,7 +1461,8 @@ function buildStudyPrompt({ user, course, documents, history, scheduleItems, wea
         "\n" + answerDetail + "\n" + groundingInstruction + "\n" + citationInstruction +
         preferenceInstruction +
         (general ? "\n\nThis is a standalone general-purpose conversation, not attached to any course. Answer everyday questions directly without academic study workflows or redirecting the user to create a course. Actual academic questions here still follow the academic Learning Style contract. Ask for the city when a weather question lacks a location. Saved materials and history belong only to this conversation." : studyModes.buildInstruction(mode)) +
-        buildCheatSheetInstruction(mode, message) + (inventory.length || visuals.some((item) => item.kind === "pdf") ? coverageInstruction : "") + learningStyle.applicabilityInstruction
+        buildCheatSheetInstruction(mode, message) + (inventory.length || visuals.some((item) => item.kind === "pdf") ? coverageInstruction : "") +
+        studyModes.practiceExamInstruction + learningStyle.applicabilityInstruction
     },
     {
       role: "user",

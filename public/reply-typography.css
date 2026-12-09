@@ -141,3 +141,45 @@
 .reply-content sb-reply-image img { display: block; width: auto; height: auto; max-width: min(100%, 360px); max-height: 220px; object-fit: contain; border-radius: 4px; }
 .reply-content sb-reply-image small { opacity: .72; font-size: .85em; }
 .reply-content sb-reply-image img.reversed-tarot { transform: rotate(180deg); }
+
+.study-workspace .message.ai > div:has(> .reply-content > .practice-paper-title) {
+  background: var(--panel);
+  border-color: var(--line);
+  border-left-width: 1px;
+}
+.reply-content > .practice-paper-title {
+  padding-block-end: 14px;
+  border-block-end: 1px solid var(--line);
+  color: var(--ink);
+  font-size: clamp(17px, 2.5vw, 21px);
+  text-align: center;
+}
+.reply-content > .practice-paper-title ~ h2 {
+  padding-block-end: 5px;
+  border-block-end: 1px solid var(--line);
+  color: var(--ink);
+}
+.reply-content > .practice-paper-title ~ h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink);
+  font-size: 1em;
+}
+.reply-content > .practice-paper-title ~ h3 > strong {
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.reply-content > .practice-paper-title ~ ul {
+  padding-inline-start: 1.1em;
+  list-style: none;
+}
+.reply-content > .practice-paper-answer-space {
+  margin-block: 6px 20px;
+}
+.reply-content > .practice-paper-answer-space > span {
+  display: block;
+  block-size: 1.85em;
+  border-block-end: 1px solid var(--line);
+}

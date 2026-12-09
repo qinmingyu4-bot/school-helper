@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Exam-style practice papers
+
+- Generate academic practice papers in English by default. Use exam sections, question and mark labels, separate options, and ruled response space. Provide answer keys separately when requested.
+
 ## Unreleased — Classroom notes lasso deletion
 
 - Delete selected pen and highlighter strokes from the toolbar or with Delete or Backspace. Undo or redo the deletion as one step.

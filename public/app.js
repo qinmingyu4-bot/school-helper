@@ -1506,7 +1506,8 @@
       body.insertAdjacentHTML("afterbegin", '<div class="reply-content"></div>');
       content = body.querySelector(".reply-content");
     }
-    const paper = practicePaperHtml(reply.assistant);
+    const paper = !reply.assistant.pending && reply.assistant.id && reply.assistant.content?.trimStart().startsWith(":::exam")
+      ? practicePaperHtml(reply.assistant) : "";
     if (paper) content.outerHTML = paper;
     else window.StudyBridgeMarkdown.renderInto(content, reply.assistant.content, true);
     if (reply.assistant.content) reply.hasDisplayedText = true;
@@ -1514,7 +1515,8 @@
     if (reply.assistant.pending && status) status.lastElementChild.textContent = ui.text(replyPhases[reply.assistant.phase] || replyPhases.thinking);
     if (!reply.assistant.pending) {
       status?.remove();
-      if (!body.querySelector(".practice-exam-detail")) body.insertAdjacentHTML("beforeend", practiceDetailHtml(reply.assistant));
+      if (reply.assistant.practiceGrade && !body.querySelector(".practice-exam-detail"))
+        body.insertAdjacentHTML("beforeend", practiceDetailHtml(reply.assistant));
       if (reply.assistant.interrupted && !body.querySelector(".reply-notice")) body.insertAdjacentHTML("beforeend", ui.markup('<div class="reply-notice" role="status">回复已中断，可重新提问。</div>'));
     }
     if (followLatest) chat.scrollTop = chat.scrollHeight;
@@ -4797,7 +4799,7 @@
     const previousMobilePageScroll = root.querySelector(".workspace")?.scrollTop || 0;
     const previousSidebar = root.querySelector(".sidebar");
     const previousSidebarScroll = previousSidebar?.scrollTop || 0;
-    const practiceField = document.activeElement;
+    const practiceField = root.ownerDocument?.activeElement;
     const previousPractice = practiceField?.form?.dataset.practicePaper && {
       paper: practiceField.form.dataset.practicePaper, name: practiceField.name, value: practiceField.value,
       selection: typeof practiceField.selectionStart === "number" ? [practiceField.selectionStart, practiceField.selectionEnd] : null

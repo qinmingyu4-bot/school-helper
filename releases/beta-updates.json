@@ -1,5 +1,22 @@
 [
   {
+    "id": "schedule-weekly-count",
+    "commit": "32745a5006a388ad7738e95a39b1a6b680245edf",
+    "betaDate": "2026-12-09",
+    "area": [
+      "日程",
+      "Schedule"
+    ],
+    "title": [
+      "按次数整理每周日程",
+      "Weekly schedule counts"
+    ],
+    "detail": [
+      "已写明总次数的每周安排直接生成对应次数的日程草稿。",
+      "Generate the stated number of weekly schedule drafts when the total count is supplied."
+    ]
+  },
+  {
     "id": "admin-daily-ai-cost-range",
     "commit": "bee0784868e7f43cc7cd0035025d41a491701dde",
     "betaDate": "2026-12-09",

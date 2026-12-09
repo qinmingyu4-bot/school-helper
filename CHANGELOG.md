@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.34.2 — 2026-12-09 — Weekly schedule draft counts
+
+- PATCH from 1.34.1. Honor an explicit total count for weekly schedule drafts. Keep the local date and clock when expanding the series.
+
 ## 1.34.1 — 2026-12-09 — Daily AI cost display
 
 - PATCH from 1.34.0 (`6421dc4`). Keep today's official AI cost and the daily figures stable while changing the total-cost range. Show the daily snapshot's read time and refresh it when requested.

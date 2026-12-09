@@ -1,5 +1,10 @@
 # StudyBridge Version Archive
 
+## 1.34.2 — 2026-12-09 — Weekly schedule draft counts
+
+- PATCH from 1.34.1 (`b2a44fd4bdfd0250abfc1be38b37676652ce32df`). Recognize the stated total number of weekly appointments and generate dated drafts in the existing schedule organizer. Source commit `32745a5006a388ad7738e95a39b1a6b680245edf`.
+- Regression coverage includes the first occurrence, year boundaries, daylight saving and the 30-draft limit.
+
 ## 1.34.1 — 2026-12-09 — Daily AI cost display
 
 - PATCH from 1.34.0 (`6421dc437edcac4de441e23946b6e4bc228c71d3`). Changing the total-cost range keeps the same daily OpenAI figures. The daily snapshot shows its read time and can be refreshed. Source: `bee0784868e7f43cc7cd0035025d41a491701dde`.

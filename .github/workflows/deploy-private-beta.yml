@@ -26,13 +26,28 @@ jobs:
       - run: bash -n scripts/deploy-private-beta.sh
       - run: npm test
         timeout-minutes: 10
+
+  browser:
+    if: startsWith(github.event.head_commit.message, 'Deploy private beta:')
+    concurrency:
+      group: studybridge-private-beta-browser
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm install --prefix "$RUNNER_TEMP/office-test" --no-save --ignore-scripts playwright@1.62.1
       - run: node "$RUNNER_TEMP/office-test/node_modules/playwright/cli.js" install --with-deps chromium
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/office-collaboration.cjs
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/study-reply-illustrations.cjs
 
   deploy:
-    needs: verify
+    needs: [verify, browser]
     concurrency:
       group: studybridge-private-beta-activation
       cancel-in-progress: false

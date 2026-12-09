@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.34.3 — 2026-12-09 — Shared release acceptance
+
+- Share pending-release acceptance across the production and private-beta consoles. Open workspaces refresh automatically, and the beta imports applicable older marks while preserving explicit clears.
+
 ## 1.34.2 — 2026-12-09 — Weekly schedule draft counts
 
 - PATCH from 1.34.1. Honor an explicit total count for weekly schedule drafts. Keep the local date and clock when expanding the series.

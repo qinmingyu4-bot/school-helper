@@ -20,9 +20,16 @@ test("private beta protects the complete site and revokes existing access across
   const owner = "beta-owner@example.test";
   const tester = "google-owner@example.test";
   const roleKey = randomBytes(32).toString("hex");
+  const queueRoute = "/api/admin/release-queue";
+  const internalReview = "/api/internal/beta-release-review";
+  const betaCatalog = path.join(dir, "beta-updates.json");
+  const common = require("../releases/beta-updates.json")[0];
+  const candidates = ["new-mark", "legacy-mark", "cleared-mark"].map(id => ({ ...common, id }));
+  await fs.writeFile(betaCatalog, JSON.stringify(candidates));
   const main = spawn(process.execPath, ["--require", path.resolve(__dirname, "fixtures/google-login-transport.js"), path.resolve(__dirname, "../server.js")], {
     env: { PATH: process.env.PATH, PORT: "0", NODE_ENV: "test", ADMIN_EMAILS: owner,
       LOCAL_DB_FILE: path.join(dir, "main.json"), SESSION_SECRET: "main-test-secret", STUDYBRIDGE_DB: "local",
+      BETA_RELEASE_CATALOG_FILE: betaCatalog,
       REQUIRE_EMAIL_VERIFICATION: "false", BETA_ROLE_KEY: roleKey, BETA_PREVIEW_ORIGIN: origin, GOOGLE_CLIENT_ID: "test", GOOGLE_CLIENT_SECRET: "test" }, stdio: ["ignore", "pipe", "pipe"]
   });
   const mainExited = once(main, "exit");
@@ -138,15 +145,55 @@ test("private beta protects the complete site and revokes existing access across
   const signedIn = cookie + "; " + appSession;
   assert.equal((await get("/app", signedIn)).status, 200);
   assert.equal((await api("/api/courses", { name: "Beta course" }, signedIn)).status, 201);
+  const readQueue = async (base, session) => {
+    const response = await fetch(base + queueRoute, { headers: { cookie: session } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    return response.json();
+  };
+  const saveMark = (base, session, report, id, accepted, token = report.csrfToken) => fetch(base + queueRoute, {
+    method: "PUT",
+    headers: { cookie: session, "content-type": "application/json", "x-csrf-token": token, origin: base },
+    body: JSON.stringify({ id, revision: report.pending.find(row => row.id === id).revision, accepted })
+  });
+  const reviewerQueue = await readQueue(origin, signedIn);
+  const developerQueue = await readQueue(mainOrigin, creator.cookie);
+  assert.equal(reviewerQueue.pending.length, 3);
+  assert.notEqual(reviewerQueue.csrfToken, developerQueue.csrfToken);
+  const marked = (report, id) => report.pending.find(row => row.id === id).accepted;
+  assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true, developerQueue.csrfToken)).status, 403);
+  assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true)).status, 200);
+  assert.equal(marked(await readQueue(mainOrigin, creator.cookie), "new-mark"), true);
+  assert.equal((await saveMark(mainOrigin, creator.cookie, developerQueue, "new-mark", false)).status, 200);
+  assert.equal(marked(await readQueue(origin, signedIn), "new-mark"), false);
+  assert.equal((await saveMark(mainOrigin, creator.cookie, developerQueue, "cleared-mark", false)).status, 200);
+  const callInternalReview = (grant, key) => fetch(mainOrigin + internalReview, {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + key },
+    body: JSON.stringify({ email: tester, grant, mark: { ...developerQueue.pending[0], accepted: true } })
+  });
+  assert.equal((await mainApi(internalReview, { email: tester }, creator.cookie)).status, 403);
+  assert.equal((await callInternalReview("invalid-grant", roleKey)).status, 403);
+  await fs.writeFile(betaCatalog, JSON.stringify(candidates.map(row =>
+    row.id === "new-mark" ? { ...row, detail: ["新版本", "New revision"] } : row)));
+  assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true)).status, 409);
   await stop();
   // Simulate an account and an open app session created by the previous beta.
   const dbFile = path.join(dir, "beta.json");
   const legacy = JSON.parse(await fs.readFile(dbFile, "utf8"));
+  legacy.releaseAcceptance = Object.fromEntries(developerQueue.pending.filter(row =>
+    row.id === "legacy-mark" || row.id === "cleared-mark").map(row => [row.revision, true]));
   Object.assign(legacy.users[registered.id], { role: "student", membershipTier: "standard" });
   await fs.writeFile(dbFile, JSON.stringify(legacy));
   await start();
   const me = async cookies => (await (await get("/api/me", cookies)).json()).user;
   assert.equal((await me(signedIn)).role, "co-admin");
+  const afterImport = await readQueue(origin, signedIn);
+  assert.equal(marked(afterImport, "legacy-mark"), true);
+  assert.equal(marked(afterImport, "cleared-mark"), false);
+  assert.equal(marked(await readQueue(mainOrigin, creator.cookie), "legacy-mark"), true);
+  assert.equal((await saveMark(origin, signedIn, afterImport, "legacy-mark", false)).status, 200);
+  assert.equal(marked(await readQueue(origin, signedIn), "legacy-mark"), false);
+  assert.equal(marked(await readQueue(mainOrigin, creator.cookie), "legacy-mark"), false);
   async function googleLogin(access, code) {
     const start = await get("/api/auth/google/start", access);
     const google = new URL(start.headers.get("location"));

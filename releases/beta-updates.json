@@ -113,8 +113,8 @@
       "Pending update acceptance"
     ],
     "detail": [
-      "Co-admin 和开发者可以逐条勾选或取消已验收标记，在同一站点的工作台查看最新状态。",
-      "Co-admins and developers can mark or clear acceptance for each pending update in the shared site console."
+      "Co-admin 和开发者可以逐条勾选或取消已验收标记，正式服和测试服的工作台共用验收状态。",
+      "Co-admins and developers can mark or clear acceptance for each pending update across the production and private-beta consoles."
     ],
     "commit": "da407a30246bdc5d9b5fc7471d88443ed8d85c3d"
   },

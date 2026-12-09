@@ -1,5 +1,10 @@
 # StudyBridge Version Archive
 
+## 1.34.3 — 2026-12-09 — Shared release acceptance
+
+- PATCH from 1.34.2 (`5fd3ebee9ca26f62e4aedf40d0654ab7e5507a6f`). Fix acceptance sync for existing review workflows across production and private beta. Source commit `2b81c12e2f2e0bdba2a3c113c2a4415114980a03`.
+- Regression coverage includes separate sessions and account roles, marking and clearing, stale revisions, and legacy beta marks.
+
 ## 1.34.2 — 2026-12-09 — Weekly schedule draft counts
 
 - PATCH from 1.34.1 (`b2a44fd4bdfd0250abfc1be38b37676652ce32df`). Recognize the stated total number of weekly appointments and generate dated drafts in the existing schedule organizer. Source commit `32745a5006a388ad7738e95a39b1a6b680245edf`.

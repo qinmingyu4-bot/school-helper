@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.34.3";
+  const VERSION = "1.35.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -162,6 +162,7 @@
   let deferredStudyReply = null, deferredStudyTasks = false;
   const studySummaries = new Set();
   const studyDrafts = new Map();
+  const practiceDrafts = new Map();
   const studyThinkingChoices = { auto: "自动", low: "快速", medium: "标准", high: "深入" };
   const studyThinkingByAccount = new Map();
   const uploadPreviewUrls = new Map();
@@ -628,13 +629,14 @@
         </div>`
       : "";
     return ui.html`
-      <aside class="sidebar${mobileOnly ? " mobile-chat-menu" : ""}" data-sidebar-context="${esc(`${state.user.id}:${state.mode}`)}" data-sidebar-page="${esc(state.page)}">
-        <header class="mobile-study-bar"><button type="button" data-mobile-action="close-panel">‹ 返回学习</button><strong>课程与资料</strong></header>
+      <aside class="sidebar${mobileOnly ? " mobile-chat-menu" : ""}" data-sidebar-context="${esc(`${state.user.id}:${state.mode}`)}" data-sidebar-page="${esc(state.page)}" data-study-directory="${state.mode === "student" && state.page === "study" && !state.studyMainMenu}">
+        <header class="mobile-study-bar"><button type="button" data-mobile-action="menu">‹ 主菜单</button><strong>课程与聊天</strong><button type="button" data-mobile-action="close-panel">返回学习</button></header>
         <header class="side-head">
           <div class="brand-mark">${brandMarkHtml()}</div>
           <div><strong>StudyBridge</strong><span>${esc(state.user.name)} | ${esc(state.user.email)}</span></div>
           <button data-action="settings" aria-haspopup="dialog" title="Settings">设置</button>
         </header>
+        ${state.mode === "student" && state.page === "study" ? ui.html`<button type="button" class="study-directory-back" data-action="show-main-menu">‹ 主菜单</button>` : ""}
         ${state.mode === "student" ? `
           <button class="profile-card ${state.page === "profile" ? "active" : ""}" data-page="profile">
             <div class="cover" style="${p.backgroundUrl ? `background-image:url('${esc(p.backgroundUrl)}')` : ""}">
@@ -735,7 +737,9 @@
   function updateStudyMaterials() {
     const section = root.querySelector(".study-materials");
     if (!section) return;
-    section.querySelector(".section-title span").textContent = courseMaterials().length;
+    const count = courseMaterials().length;
+    for (const badge of root.querySelectorAll("[data-material-count]")) badge.textContent = count;
+    section.querySelector(".section-title span").textContent = count;
     section.querySelector(".study-material-list").innerHTML = studyMaterialListHtml();
   }
   function updateStudySchedule() {
@@ -743,21 +747,9 @@
     if (banner) banner.outerHTML = upcomingBanner();
   }
 
-  function studySidebarHtml() {
-    const courses = courseChats.visibleCourses(state.courses);
-    const materials = courseMaterials();
-    return ui.html`
-      <section class="side-section study-course-directory" data-doc-dropzone="true">
-        <div class="section-title"><b>对话与课程</b><button data-action="add-course">新增</button></div>
-        <div class="course-list">
-          <button class="course-item ${isGeneralChat() ? "active" : ""}" data-action="select-course" data-id="${chatSpaces.general.id}">
-            <b>${ui.text(chatSpaces.general.name)}</b><small>${ui.text(chatSpaces.general.term)}</small>
-          </button>
-          ${courses.length ? courses.map(courseFolderHtml).join("") : ui.html`<p class="muted">还没有课程。导入课表可自动添加，也可点击新增。</p>`}
-        </div>
-      </section>
-      ${isGeneralChat() ? "" : ui.html`<section class="side-section study-materials">
-        <div class="section-title"><b>课程资料</b><span>${materials.length}</span></div>
+  function studyMaterialsDialogHtml() {
+    return ui.html`<dialog id="courseMaterials" closedby="any" class="side-section study-materials" aria-labelledby="courseMaterialsLabel" data-owner="${esc(state.user.id)}" data-course="${esc(state.activeCourseId)}" data-lang="${ui.getLanguage()}">
+        <div class="section-title"><b id="courseMaterialsLabel">课程资料</b><span>${courseMaterials().length}</span><button type="button" data-action="close-course-materials">关闭</button></div>
         <textarea id="docText" aria-label="课程资料内容" rows="3" placeholder="粘贴课程大纲、笔记或作业要求"></textarea>
         <div class="study-material-row">
           <input id="docTitle" aria-label="资料标题" placeholder="资料标题（选填）">
@@ -770,9 +762,22 @@
         <div class="study-material-list">${studyMaterialListHtml()}</div>
         <p class="muted">课程资料每个文件最多 50 MB，多文件逐个上传。较大 PDF 优先使用提取文字；扫描件建议拆分或先做文字识别。</p>
         <p id="courseUploadStatus" class="muted" role="status" aria-live="polite"></p>
-      </section>`}
-      <section class="side-section study-preferences">
-        <div class="section-title"><b>学习偏好</b><span data-learning-style-status role="status">${learningStyleStatus()}</span></div>
+      </dialog>`;
+  }
+
+  function studySidebarHtml() {
+    const courses = courseChats.visibleCourses(state.courses);
+    return ui.html`
+      <section class="side-section study-course-directory" data-doc-dropzone="true">
+        <div class="section-title"><b>课程与聊天</b><button data-action="add-course">新增</button></div>
+        <div class="course-list">
+          <button class="course-item ${isGeneralChat() ? "active" : ""}" data-action="select-course" data-id="${chatSpaces.general.id}">
+            <b>${ui.text(chatSpaces.general.name)}</b><small>${ui.text(chatSpaces.general.term)}</small>
+          </button>
+          ${courses.length ? courses.map(courseFolderHtml).join("") : ui.html`<p class="muted">还没有课程。导入课表可自动添加，也可点击新增。</p>`}
+        </div>
+      </section>
+      <details class="side-section study-preferences"><summary class="section-title"><b>学习偏好</b><span data-learning-style-status role="status">${learningStyleStatus()}</span></summary>
         <p class="study-preference-scope">用于课程学习、作业和考试；日常问题按提问语言自然回答。</p>
         <div class="study-preference-options">
           ${prefBox("englishTerms", ui.text("保留英文术语"))}
@@ -783,7 +788,7 @@
         <label class="study-instruction-label" for="customInstruction">自定义要求<span>选填</span></label>
         <textarea id="customInstruction" maxlength="500" rows="3" placeholder="例如：先给英文答案，再用中文解释">${esc(getLearningStyleEditor().saver.snapshot().draft.customInstruction)}</textarea>
         <div class="study-preference-footer"><small class="muted">本次提问的要求优先</small><button class="study-side-icon" data-action="save-prefs" title="保存偏好" aria-label="保存偏好"><svg aria-hidden="true"><use href="/classmates-icons.svg#save"></use></svg></button></div>
-      </section>
+      </details>
     `;
   }
 
@@ -921,7 +926,7 @@
       <div class="app-shell${fullChat ? " classmate-chat-shell" : ""}${admin ? " admin-shell" : ""}">
         ${sidebarHtml(fullChat)}
         <main class="workspace${state.mode !== "admin" && state.page === "study" ? " study-workspace" : state.page === "grades" ? " grades-workspace" : ""}${state.mode !== "admin" && state.page === "classmates" ? " classmates-workspace" : ""}${fullChat ? " classmate-chat-workspace" : ""}${admin ? " admin-workspace" : ""}" id="workspace" data-course-id="${esc(state.activeCourseId)}" data-conversation-id="${esc(state.activeConversationId)}">
-          <header class="mobile-page-bar"><button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong>${state.page === "study" ? ui.markup('<button type="button" data-mobile-action="study-panel" aria-expanded="false">课程与资料</button>') : "<span></span>"}</header>
+          <header class="mobile-page-bar">${!admin && state.page === "study" ? ui.html`<button type="button" data-mobile-action="study-panel" aria-expanded="false">‹ 课程与聊天</button><strong>学习</strong>${!isGeneralChat() && state.activeCourseId ? ui.html`<button type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料</button>` : "<span></span>"}` : `<button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong><span></span>`}</header>
           ${content}
         </main>
       </div>
@@ -1019,7 +1024,7 @@
       : ui.html`<button type="button" data-action="add-course">新增</button>`;
     const tasks = [
       { label: "建立课程", done: hasCourse, action: courseAction },
-      { label: "上传一份讲义或课程大纲", done: hasDocs, action: ui.html`<button type="button" data-action="onboard-material" data-mobile-action="study-panel">课程与资料</button>` },
+      { label: "上传一份讲义或课程大纲", done: hasDocs, action: ui.html`<button type="button" data-action="onboard-material">课程与资料</button>` },
       { label: "开始一个问题或练习", done: false, action: ui.html`<button type="button" data-action="learning-open">学习清单 · 练习</button>` }
     ];
     const completed = tasks.filter((task) => task.done).length;
@@ -1099,6 +1104,52 @@
     }
   }
 
+  function isStudyToolPreviewCurrent(dialog) {
+    return state.user && state.page === "study" && state.mode === "student"
+      && dialog.dataset.studyContext === studyReplyKey();
+  }
+
+  function openStudyToolPreview(button) {
+    if (!state.user || state.page !== "study" || state.mode !== "student" || $("studyToolPreview")) return;
+    const checklist = button.dataset.action === "preview-daily-checklist";
+    const course = state.courses.find((item) => item.id === button.dataset.id);
+    if (!checklist && (!course || course.id !== state.activeCourseId)) return;
+
+    const dialog = document.createElement("dialog");
+    dialog.id = "studyToolPreview";
+    dialog.className = "study-tool-preview";
+    dialog.dataset.studyContext = studyReplyKey();
+    dialog.setAttribute("aria-labelledby", "studyToolPreviewTitle");
+    dialog.setAttribute("aria-describedby", "studyToolPreviewDescription");
+
+    const { tasks, events, done } = checklist ? dailyChecklist.model(state.scheduleItems) : {};
+    const summary = checklist
+      ? tasks.length || events.length
+        ? ui.message`待完成 ${tasks.length - done} 项 · 今日活动 ${events.length} 项`
+        : ui.text("查看今天的待办和活动。")
+      : ui.text("打开本课程的笔记，或新建笔记、批注资料。");
+    const rows = checklist ? tasks.filter((item) => !item.completedAt).slice(0, 3) : [];
+    dialog.innerHTML = ui.html`
+      <header class="dialog-heading">
+        <h2 id="studyToolPreviewTitle">${ui.text(checklist ? "今日清单" : "课堂笔记")}</h2>
+      </header>
+      <div class="dialog-body">
+        ${course ? `<strong>${esc(course.name)}</strong>` : ""}
+        <p id="studyToolPreviewDescription">${esc(summary)}</p>
+        ${rows.length ? `<ul>${rows.map((item) => `<li>${esc(item.title)}</li>`).join("")}</ul>` : ""}
+      </div>
+      <form class="dialog-footer" method="dialog">
+        <button type="submit" value="cancel" autofocus>取消</button>
+        ${checklist
+          ? ui.html`<button type="button" class="primary" data-action="daily-open" data-course="${esc(button.dataset.course || "")}">打开今日清单</button>`
+          : ui.html`<button type="button" class="primary" data-action="open-course-notes" data-id="${esc(course.id)}">进入课堂笔记</button>`}
+      </form>
+    `;
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   function studyPage() {
     const course = isGeneralChat() ? chatSpaces.general : state.courses.find((item) => item.id === state.activeCourseId);
     const conversation = state.courseConversations[state.activeCourseId]?.find((item) => item.id === state.activeConversationId);
@@ -1108,10 +1159,10 @@
       <header class="page-header">
         <div class="study-heading-row">
           <div class="course-chat-heading"><small>${esc(courseName || ui.text("请选择课程"))}${!isGeneralChat() ? ui.text(" · 课程资料共享") : ""}</small><h1 title="${esc(conversation?.title || courseName || ui.text("请选择课程"))}">${esc(conversation?.title || courseName || ui.text("请选择课程"))}</h1></div>
-          ${dailyChecklist.entry(course?.id)}
+          ${dailyChecklist.entry(course?.id, { preview: true })}
         </div>
         ${course ? ui.html`<div class="course-chat-actions">
-          ${!isGeneralChat() ? ui.html`<button data-action="learning-open">学习清单 · 练习</button><button data-action="open-course-notes" data-id="${esc(course.id)}">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>${courseHistoryPicker(course.id)}` : ""}
+          ${!isGeneralChat() ? ui.html`<button class="desktop-course-materials" type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料 <span data-material-count>${courseMaterials().length}</span></button><button type="button" data-action="pick-course-file" aria-haspopup="dialog">上传资料</button><button data-action="learning-open">学习清单 · 练习</button><button data-action="preview-course-notes" aria-haspopup="dialog" data-id="${esc(course.id)}">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>${courseHistoryPicker(course.id)}` : ""}
           <button type="button" data-action="summarize-study-chat" title="总结当前聊天并存入 SB Docs" aria-live="polite" aria-busy="${summary.pending}" ${summary.disabled ? "disabled" : ""}>${summary.label}</button>
         </div>` : ""}
       </header>
@@ -1122,6 +1173,7 @@
         </div>
       </section>
       ${composerHtml()}
+      ${course && !isGeneralChat() ? studyMaterialsDialogHtml() : ""}
     `;
   }
 
@@ -1224,9 +1276,9 @@
         </div>
         <details class="chat-file-library" data-owner="${esc(state.user?.id)}" data-language="${ui.getLanguage()}"><summary>对话文件库 <small></small></summary><div class="file-library-body"><input type="search" aria-label="搜索对话文件" placeholder="搜索编号、文件名或内容"><div class="file-results" aria-live="polite"></div></div></details>
         <div class="compose-row">
-          <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
-          <input id="chatFile" class="hidden" type="file" multiple accept="${SUPPORTED_UPLOAD_ACCEPT},*/*">
           <textarea id="chatInput" rows="1" placeholder="输入问题…" aria-label="问题"></textarea>
+          <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <input id="chatFile" class="hidden" type="file" multiple accept="${SUPPORTED_UPLOAD_ACCEPT},*/*">
           <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort">
             ${Object.entries(studyThinkingChoices).map(([effort, label]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""}>${esc(ui.text(label))}</option>`).join("")}
           </select></label>
@@ -1289,13 +1341,59 @@
     dialog.showModal();
   }
 
+  function practiceDraftKey(paperId) {
+    return "studybridge.practice." + JSON.stringify([studyReplyKey(), paperId]);
+  }
+
+  function practiceDraft(paperId) {
+    const key = practiceDraftKey(paperId);
+    if (practiceDrafts.has(key)) return practiceDrafts.get(key);
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || "{}");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+    } catch { /* Drafts still survive navigation in this tab. */ }
+    return {};
+  }
+
+  function savePracticeDraft(paperId, answers) {
+    const key = practiceDraftKey(paperId);
+    practiceDrafts.set(key, answers);
+    try { sessionStorage.setItem(key, JSON.stringify(answers)); } catch { /* Keep the in-memory draft. */ }
+  }
+
+  function practicePaperHtml(message) {
+    const paperId = message.id;
+    if (!paperId || message.pending || message.interrupted || !/^\s*:::exam(?:[ \t]*\r?\n|$)/.test(message.content || "")) return "";
+    const grade = state.messages.findLast(item => item.practiceGrade?.paperId === paperId && !item.interrupted);
+    const pending = activeStudyReply()?.practice?.paperId === paperId;
+    const attempt = grade && state.messages.find(item => item.id === grade.practiceGrade.attemptId);
+    const answers = attempt?.practiceAttempt?.answers || practiceDraft(paperId);
+    const html = window.StudyBridgeMarkdown.renderPractice(message.content, { answers, locked: Boolean(grade || pending) });
+    if (!html) return "";
+    const label = grade ? "试卷已提交" : pending ? "正在批改试卷…" : "提交试卷";
+    return '<form class="reply-content practice-exam" data-practice-paper="' + esc(paperId) + '">' + html +
+      '<div class="practice-exam-actions"><button type="submit"' + (grade || pending ? " disabled" : "") + ">" + esc(ui.text(label)) +
+      '</button><span role="status" data-practice-status></span></div></form>';
+  }
+
+  function practiceDetailHtml(message) {
+    const paperId = message.practiceGrade?.paperId;
+    if (!paperId || message.pending || message.interrupted) return "";
+    const pending = activeStudyReply()?.practice?.action === "explain" && activeStudyReply().practice.paperId === paperId;
+    const reviewed = state.messages.some(item => item.practiceReview?.gradeId === message.id && !item.interrupted);
+    const label = reviewed ? "已生成逐题详解" : pending ? "正在生成逐题详解…" : "查看逐题详解";
+    return '<button type="button" class="practice-exam-detail" data-action="practice-explain" data-paper="' + esc(paperId) + '"' +
+      (pending || reviewed ? " disabled" : "") + ">" + esc(ui.text(label)) + "</button>";
+  }
+
   function replyBodyHtml(message) {
     if (message.studyTask && studyTasks) return `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content || "", true)}</div>${studyTasks.html(message.studyTask)}`;
-    const content = message.content || message.pending ? `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content, true)}</div>` : "";
+    const practice = practicePaperHtml(message);
+    const content = practice || (message.content || message.pending ? `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content, true)}</div>` : "");
     const status = message.pending
       ? `<div class="reply-status" role="status"><span class="reply-spinner" aria-hidden="true"></span><span>${esc(ui.text(replyPhases[message.phase] || replyPhases.thinking))}</span></div>`
       : message.interrupted ? ui.markup('<div class="reply-notice" role="status">回复已中断，可重新提问。</div>') : "";
-    return content + status;
+    return content + status + practiceDetailHtml(message);
   }
 
   function studyWorkspaceVisible() {
@@ -1335,12 +1433,17 @@
       body.insertAdjacentHTML("afterbegin", '<div class="reply-content"></div>');
       content = body.querySelector(".reply-content");
     }
-    window.StudyBridgeMarkdown.renderInto(content, reply.assistant.content, true);
+    const paper = !reply.assistant.pending && reply.assistant.id && reply.assistant.content?.trimStart().startsWith(":::exam")
+      ? practicePaperHtml(reply.assistant) : "";
+    if (paper) content.outerHTML = paper;
+    else window.StudyBridgeMarkdown.renderInto(content, reply.assistant.content, true);
     if (reply.assistant.content) reply.hasDisplayedText = true;
     const status = body.querySelector(".reply-status");
     if (reply.assistant.pending && status) status.lastElementChild.textContent = ui.text(replyPhases[reply.assistant.phase] || replyPhases.thinking);
     if (!reply.assistant.pending) {
       status?.remove();
+      if (reply.assistant.practiceGrade && !body.querySelector(".practice-exam-detail"))
+        body.insertAdjacentHTML("beforeend", practiceDetailHtml(reply.assistant));
       if (reply.assistant.interrupted && !body.querySelector(".reply-notice")) body.insertAdjacentHTML("beforeend", ui.markup('<div class="reply-notice" role="status">回复已中断，可重新提问。</div>'));
     }
     if (followLatest) chat.scrollTop = chat.scrollHeight;
@@ -1410,12 +1513,15 @@
     return messages.filter((message) => !ids.has(message.id)).concat(reply.user, reply.assistant);
   }
 
-  async function sendStudyChat() {
-    if (state.busy || activeStudyReply() || activeStudyTask()) return;
+  async function sendStudyChat(practice = null) {
+    if (state.busy || activeStudyReply() || activeStudyTask()) {
+      if (practice) throw new Error(ui.text("请等待当前回复完成，再提交试卷。"));
+      return;
+    }
     if (!state.activeCourseId) throw new Error(ui.text("请先选择或新增课程，然后再提问。"));
     const input = $("chatInput");
-    const text = input?.value || "";
-    const files = [...state.uploadFiles];
+    const text = practice ? ui.text(practice.action === "submit" ? "提交了模拟试卷。" : "请逐题详细解析这份模拟试卷。") : input?.value || "";
+    const files = practice ? [] : [...state.uploadFiles];
     if (!text.trim() && !files.length) throw new Error(ui.text("请输入问题或上传文件。"));
     const preferenceEditor = captureLearningStyle();
     const previewUrls = [];
@@ -1427,15 +1533,17 @@
     });
     const reply = {
       key: studyReplyKey(), userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId, mode: state.studyMode,
-      thinkingEffort: studyThinkingEffort(),
+      thinkingEffort: studyThinkingEffort(), practice,
       controller: new AbortController(), frame: 0, started: false,
       user: { role: "user", content: text || ui.text("请分析我上传的文件。"), clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
     };
     studyReplies.set(reply.key, reply);
     state.messages.push(reply.user, reply.assistant);
-    state.uploadFiles = [];
-    if (input) input.value = "";
+    if (!practice) {
+      state.uploadFiles = [];
+      if (input) input.value = "";
+    }
     render();
     const refreshFiles = () => {
       if (files.length && studyReplyKey() === reply.key) document.querySelector(".chat-file-library")?.refreshFiles?.();
@@ -1443,10 +1551,12 @@
     let attempt;
     try {
       const attachments = await readFiles(files);
-      clearTimeout(learningStyleTimer);
-      try { await preferenceEditor.saver.flush(); }
-      catch { throw new Error(ui.text("偏好保存失败，尚未发送问题。请点击保存偏好后重试。")); }
-      reply.learningStyle = preferenceEditor.saver.snapshot().draft;
+      if (!practice) {
+        clearTimeout(learningStyleTimer);
+        try { await preferenceEditor.saver.flush(); }
+        catch { throw new Error(ui.text("偏好保存失败，尚未发送问题。请点击保存偏好后重试。")); }
+        reply.learningStyle = preferenceEditor.saver.snapshot().draft;
+      }
       reply.controller.signal.throwIfAborted();
       reply.assistant.phase = "preparing";
       scheduleStudyReply(reply);
@@ -1456,7 +1566,8 @@
         headers: { "content-type": "application/json", accept: "text/event-stream" },
         body: JSON.stringify({ conversationId: reply.conversationId, message: text, mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
           thinkingEffort: reply.thinkingEffort,
-          background: Boolean(studyTasks), requestId: crypto.randomUUID() })
+          ...(practice ? { practice: { ...practice, ownerId: reply.userId, language: ui.getLanguage() } } : {}),
+          background: !practice && Boolean(studyTasks), requestId: crypto.randomUUID() })
       });
       attempt.requestId = response.headers.get("x-request-id");
       attempt.stream = response.ok;
@@ -1516,7 +1627,7 @@
         state.messages = state.messages.filter((message) => message !== reply.user && message !== reply.assistant);
         state.uploadFiles.unshift(...files);
         render();
-        if ($("chatInput") && !$("chatInput").value) $("chatInput").value = text;
+        if (!practice && $("chatInput") && !$("chatInput").value) $("chatInput").value = text;
         studyComposer.resize();
       }
       if (!reply.controller.signal.aborted && studyReplyKey() === reply.key) {
@@ -1541,8 +1652,8 @@
       if (reply.courseId !== chatSpaces.general.id && state.user?.id === reply.userId) {
         await refreshCourseConversations(reply.courseId).catch(() => {});
         if (state.page === "study") render();
-        if (!reply.assistant.interrupted && ["guided", "review", "preview", "cram"].includes(reply.mode) && studyReplyKey() === reply.key) learningLoop.offer("lesson");
-      }
+        if (!practice && !reply.assistant.interrupted && ["guided", "review", "preview", "cram"].includes(reply.mode) && studyReplyKey() === reply.key) learningLoop.offer("lesson");
+      } else if (practice && state.page === "study" && studyReplyKey() === reply.key) render();
     }
   }
 
@@ -2959,6 +3070,19 @@
     await selectConversation(courseId, conversationId);
   }
 
+  function switchStudyChat(courseId, conversationId) {
+    if (state.activeCourseId) {
+      rememberStudyHistory();
+      studyDrafts.set(studyReplyKey(), { ...studyDrafts.get(studyReplyKey()), text: $("chatInput")?.value ?? studyDrafts.get(studyReplyKey())?.text ?? "", files: [...state.uploadFiles] });
+    }
+    state.activeCourseId = courseId;
+    state.activeConversationId = conversationId;
+    state.conversationCourseId = courseId;
+    restoreStudyHistory();
+    state.uploadFiles = studyDrafts.get(studyReplyKey())?.files || [];
+    state.renamingConversation = null;
+  }
+
   async function selectConversation(courseId, conversationId) {
     conversationId ||= "default";
     // Selecting the visible chat is navigation within the same workspace, not a reload.
@@ -2972,17 +3096,9 @@
       mobileNavigation.closeStudyPanel();
       return;
     }
-    rememberStudyHistory();
-    studyDrafts.set(studyReplyKey(), { text: $("chatInput")?.value ?? studyDrafts.get(studyReplyKey())?.text ?? "", files: [...state.uploadFiles] });
-    state.activeCourseId = courseId;
-    state.activeConversationId = conversationId || "default";
-    state.conversationCourseId = courseId;
-    restoreStudyHistory();
-    state.uploadFiles = studyDrafts.get(studyReplyKey())?.files || [];
-    state.renamingConversation = null;
+    switchStudyChat(courseId, conversationId);
     if (courseId !== chatSpaces.general.id) state.expandedCourses[courseId] = true;
     try {
-      localStorage.setItem(`studybridge.chatSpace.${state.user.id}`, courseId);
       localStorage.setItem(`studybridge.conversation.${state.user.id}.${courseId}`, state.activeConversationId);
     } catch { /* Storage may be disabled. */ }
     mobileNavigation.closeStudyPanel();
@@ -3028,12 +3144,8 @@
       if (!isCurrent()) return;
       state.courses = coursesData.courses || [];
     }
-    if (!state.activeCourseId) {
-      try { state.activeCourseId = localStorage.getItem(`studybridge.chatSpace.${state.user.id}`) || ""; } catch { /* Storage may be disabled. */ }
-    }
-    const chatCourses = courseChats.visibleCourses(state.courses);
-    if (!isGeneralChat() && !chatCourses.some((c) => c.id === state.activeCourseId)) {
-      state.activeCourseId = chatCourses[0]?.id || chatSpaces.general.id;
+    if (!isGeneralChat() && !courseChats.visibleCourses(state.courses).some(course => course.id === state.activeCourseId)) {
+      switchStudyChat(chatSpaces.general.id, "default");
     }
     if (state.conversationCourseId !== state.activeCourseId) {
       state.activeConversationId = "default";
@@ -3059,7 +3171,6 @@
     }
     // Persist the resolved chat, including fallback from a deleted/stale saved ID.
     try {
-      localStorage.setItem(`studybridge.chatSpace.${state.user.id}`, state.activeCourseId);
       localStorage.setItem(`studybridge.conversation.${state.user.id}.${state.activeCourseId}`, state.activeConversationId);
     } catch { /* Storage may be disabled. */ }
     if (state.studyHistoryKey !== studyReplyKey()) restoreStudyHistory();
@@ -3136,8 +3247,13 @@
     const pageGeneration = ++pageLoadGeneration;
     const generation = ++classmatesGeneration;
     if (page === "schedule") state.dailyView = scheduleView;
+    const previousPage = state.page;
     setPage(page);
     page = state.page;
+    if (page === "study" && (previousPage !== "study" || !state.activeCourseId)) {
+      state.studyMainMenu = false;
+      if (!reuseStudyCourses && !isGeneralChat()) switchStudyChat(chatSpaces.general.id, "default");
+    }
     const userId = state.user?.id;
     // Every page shares the same request lifetime. Old successes, failures and
     // finally blocks must leave the newer page's data, drafts and busy state alone.
@@ -3476,6 +3592,8 @@
     if (!selectedFiles.length) throw new Error(ui.text("请先选择要上传的文件。"));
     selectedFiles.forEach((file) => validateUploadFile(file, MAX_COURSE_UPLOAD_BYTES));
     const courseId = state.activeCourseId;
+    const owner = state.user.id;
+    const viewingCourse = () => state.user?.id === owner && state.mode === "student" && state.page === "study" && state.activeCourseId === courseId;
     let uploaded = 0;
     courseUploadPending = true;
     root.querySelectorAll('[data-action="upload-doc"], [data-action="save-doc"]').forEach((button) => { button.disabled = true; });
@@ -3483,18 +3601,19 @@
       for (const selected of selectedFiles) {
         try {
           const status = $("courseUploadStatus");
-          if (status && state.activeCourseId === courseId) status.textContent = ui.message`正在上传 ${uploaded + 1}/${selectedFiles.length}：${selected.name}`;
+          if (status && viewingCourse()) status.textContent = ui.message`正在上传 ${uploaded + 1}/${selectedFiles.length}：${selected.name}`;
           const [file] = await readFiles([selected], MAX_COURSE_UPLOAD_BYTES);
           await api(`/api/courses/${courseId}/documents`, { method: "POST", body: { title: file.fileName, ...file } });
           uploaded += 1;
         } catch (error) {
-          if (state.activeCourseId === courseId) await loadPage("study").catch(() => {});
+          if (viewingCourse()) await loadPage("study").catch(() => {});
           throw new Error(ui.message`已成功上传 ${uploaded}/${selectedFiles.length} 个文件；${selected.name} 上传失败：${error.message}。已成功上传的资料已保留。`);
         }
       }
+      if (viewingCourse() && $("docFile")) $("docFile").value = "";
       setToast(ui.message`已上传 ${uploaded} 个文件。`);
-      if (state.activeCourseId === courseId) await loadPage("study");
-      if (state.activeCourseId === courseId) { await learningLoop.refresh(); learningLoop.offer("upload"); }
+      if (viewingCourse()) await loadPage("study");
+      if (viewingCourse()) { await learningLoop.refresh(); learningLoop.offer("upload"); }
     } finally {
       courseUploadPending = false;
       root.querySelectorAll('[data-action="upload-doc"], [data-action="save-doc"]').forEach((button) => { button.disabled = false; });
@@ -3507,6 +3626,15 @@
     const authSubmission = action === "register" || action === "login" || action === "logout";
     if (authSubmission) button.disabled = true;
     try {
+      const preview = button.closest?.("#studyToolPreview");
+      if (preview) {
+        if (!preview.open || !isStudyToolPreviewCurrent(preview)) return;
+        preview.close();
+      }
+      if (action === "preview-daily-checklist" || action === "preview-course-notes") {
+        openStudyToolPreview(button);
+        return;
+      }
       if (action === "daily-back") {
         state.dailyView = "calendar";
         render();
@@ -3553,8 +3681,28 @@
         if (state.user?.id === userId && state.page === "tools" && state.tool === "notes") await window.StudyBridgeCourseNotes.openCourse(courseId);
         return;
       }
-      if (action === "onboard-material") {
-        if (!mobileNavigation.snapshot().active) $("docText")?.focus();
+      if (action === "show-main-menu") {
+        const sidebar = button.closest(".sidebar");
+        state.studyMainMenu = true;
+        state.directoryScroll = sidebar.scrollTop;
+        sidebar.dataset.studyDirectory = "false";
+        sidebar.scrollTop = state.mainMenuScroll || 0;
+        sidebar.querySelector('[data-page="study"]')?.focus({ preventScroll: true });
+        return;
+      }
+      if (action === "close-course-materials") { $("courseMaterials")?.close(); return; }
+      if (["show-course-materials", "pick-course-file", "onboard-material"].includes(action)) {
+        const dialog = $("courseMaterials");
+        if (!dialog) {
+          if (action === "onboard-material") {
+            if (mobileNavigation.snapshot().active) root.querySelector('[data-mobile-action="study-panel"]')?.click();
+            else root.querySelector('.study-course-directory [data-action="add-course"]')?.focus();
+          }
+          return;
+        }
+        if (!dialog.open) dialog.showModal();
+        if (action === "pick-course-file") $("docFile")?.click();
+        if (action === "onboard-material") $("docText")?.focus();
         return;
       }
       if (action === "learning-start") {
@@ -3863,7 +4011,11 @@
         }
         const docText = $("docText")?.value || "";
         if (!docText.trim()) throw new Error(ui.text("请先粘贴资料文字，或选择 PDF / Word / PPT / Excel 文件上传。"));
-        await api(`/api/courses/${state.activeCourseId}/documents`, { method: "POST", body: { title: $("docTitle")?.value || "Course note", text: docText, type: "Note" } });
+        const courseId = state.activeCourseId;
+        await api(`/api/courses/${courseId}/documents`, { method: "POST", body: { title: $("docTitle")?.value || "Course note", text: docText, type: "Note" } });
+        if (state.page !== "study" || state.activeCourseId !== courseId) return;
+        if ($("docText")) $("docText").value = "";
+        if ($("docTitle")) $("docTitle").value = "";
         await loadPage("study");
         await learningLoop.refresh(); learningLoop.offer("upload");
         return;
@@ -3900,6 +4052,10 @@
       }
       if (action === "send-chat") {
         await sendStudyChat();
+        return;
+      }
+      if (action === "practice-explain") {
+        await sendStudyChat({ action: "explain", paperId: button.dataset.paper });
         return;
       }
       if (action === "stop-chat") {
@@ -4547,10 +4703,34 @@
   }
   window.addEventListener("pagehide", saveScheduleDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) saveScheduleDraft(); });
+  root.addEventListener("input", event => {
+    const field = event.target, paperId = field.form?.dataset.practicePaper;
+    if (!paperId || !/^q[1-9]\d{0,2}$/.test(field.name)) return;
+    savePracticeDraft(paperId, { ...practiceDraft(paperId), [field.name.slice(1)]: field.value });
+    field.form.querySelector("[data-practice-status]").textContent = "";
+  });
+  root.addEventListener("submit", event => {
+    const form = event.target, paperId = form.dataset.practicePaper;
+    if (!paperId) return;
+    event.preventDefault();
+    if (form.querySelector('button[type="submit"]').disabled) return;
+    const status = form.querySelector("[data-practice-status]");
+    const answers = Object.fromEntries([...new FormData(form)].map(([name, value]) => [name.slice(1), String(value).trim()]).filter(([, value]) => value));
+    if (!Object.keys(answers).length) {
+      status.textContent = ui.text("请至少完成一道题再提交。");
+      return;
+    }
+    savePracticeDraft(paperId, answers);
+    void sendStudyChat({ action: "submit", paperId, answers }).catch(error => {
+      if (form.isConnected) status.textContent = error.message;
+    });
+  });
   root.addEventListener("input", () => queueMicrotask(saveScheduleDraft));
   root.addEventListener("change", () => queueMicrotask(saveScheduleDraft));
 
   function render() {
+    const studyToolPreview = $("studyToolPreview");
+    if (studyToolPreview?.open && !isStudyToolPreviewCurrent(studyToolPreview)) studyToolPreview.close();
     window.StudyBridgeStudySource?.sync(state.user && state.page === "study" ? studyReplyKey() : null);
     syncScheduleDraft();
     void syncScheduleTimeZone();
@@ -4561,6 +4741,9 @@
     void learningLoop.sync();
     officeTools.capture();
     creativeTools.capture();
+    const oldMaterials = $("courseMaterials");
+    const reopenMaterials = oldMaterials?.open;
+    const preferencesOpen = root.querySelector(".study-preferences")?.open;
     const previousGrades = root.querySelector("#grade-module");
     const keepGrades = previousGrades && state.user?.id === previousGrades.dataset.userId && state.page === "grades";
     const gradeDialog = previousGrades?.shadowRoot?.getElementById("grade-dialog");
@@ -4571,6 +4754,11 @@
     const previousMobilePageScroll = root.querySelector(".workspace")?.scrollTop || 0;
     const previousSidebar = root.querySelector(".sidebar");
     const previousSidebarScroll = previousSidebar?.scrollTop || 0;
+    const practiceField = root.ownerDocument?.activeElement;
+    const previousPractice = practiceField?.form?.dataset.practicePaper && {
+      paper: practiceField.form.dataset.practicePaper, name: practiceField.name, value: practiceField.value,
+      selection: typeof practiceField.selectionStart === "number" ? [practiceField.selectionStart, practiceField.selectionEnd] : null
+    };
     const sidebarUsesPageScroll = previousSidebar
       && previousSidebar.scrollHeight <= previousSidebar.clientHeight;
     const previousPageScroll = { x: window.scrollX, y: window.scrollY };
@@ -4621,6 +4809,16 @@
         `)
         : ui.html`<main class="auth-shell"><section class="auth-card"><h1>StudyBridge</h1><p class="notice">${message}</p><button onclick="location.reload()">刷新</button></section></main>`;
     }
+    const materials = $("courseMaterials");
+    if (materials && oldMaterials && materials.dataset.owner === oldMaterials.dataset.owner
+      && materials.dataset.course === oldMaterials.dataset.course && materials.dataset.lang === oldMaterials.dataset.lang) {
+      for (const id of ["docText", "docTitle", "docFile"]) $(id).replaceWith(oldMaterials.querySelector("#" + id));
+      if (reopenMaterials) materials.showModal();
+    }
+    if (preferencesOpen && previousSidebar?.dataset.sidebarContext === root.querySelector(".sidebar")?.dataset.sidebarContext) {
+      const prefs = root.querySelector(".study-preferences");
+      if (prefs) prefs.open = true;
+    }
     if (keepGrades && root.querySelector("#grade-module")) {
       root.querySelector("#grade-module").replaceWith(previousGrades);
       if (gradeDialogOpen) { gradeDialog.close(); gradeDialog.showModal(); }
@@ -4650,7 +4848,8 @@
     const samePage = sameSidebar && sidebar.dataset.sidebarPage === previousSidebar.dataset.sidebarPage;
     const mobile = mobileNavigation.snapshot().active;
     if (sameSidebar && (!mobile || samePage)) {
-      sidebar.scrollTop = previousSidebarScroll;
+      const intoDirectory = !mobile && sidebar.dataset.studyDirectory === "true" && previousSidebar.dataset.studyDirectory !== "true";
+      sidebar.scrollTop = intoDirectory ? state.directoryScroll || 0 : previousSidebarScroll;
     }
     if (samePage) {
       if (sidebarUsesPageScroll) window.scrollTo(previousPageScroll.x, previousPageScroll.y);
@@ -4681,7 +4880,15 @@
       const sameChat = previousChatKey === studyReplyKey();
       const keepSourcePosition = sameChat && (openStudySources.size > 0 || source?.isOpen());
       if (sameChat) source?.restoreDisclosures(chat, openStudySources);
-      const showLatest = !sameChat || !keepSourcePosition && previousMessages !== chat.querySelector(".messages")?.innerHTML;
+      const restoredPractice = sameChat && previousPractice && [...chat.querySelectorAll("form[data-practice-paper]")].find(form =>
+        form.dataset.practicePaper === previousPractice.paper)?.querySelectorAll("input,textarea");
+      const activeField = restoredPractice && [...restoredPractice].find(field => field.name === previousPractice.name &&
+        (field.type !== "radio" || field.value === previousPractice.value) && !field.disabled && !field.readOnly);
+      if (activeField) {
+        activeField.focus({ preventScroll: true });
+        if (previousPractice.selection) activeField.setSelectionRange(...previousPractice.selection);
+      }
+      const showLatest = !sameChat || !activeField && !keepSourcePosition && previousMessages !== chat.querySelector(".messages")?.innerHTML;
       if (!state.messages.length) chat.scrollTop = 0;
       else {
         chat.scrollTop = showLatest ? chat.scrollHeight : previousScrollTop;
@@ -4818,9 +5025,22 @@
   }
 
   async function selectSidebarPage(page) {
+    if (page === "study" && !mobileNavigation.snapshot().active && state.mode === "student") {
+      const sidebar = root.querySelector(".sidebar");
+      state.mainMenuScroll = sidebar?.scrollTop || 0;
+      state.studyMainMenu = false;
+      if (state.page === "study" && sidebar) {
+        sidebar.dataset.studyDirectory = "true";
+        sidebar.scrollTop = state.directoryScroll || 0;
+        if (!isGeneralChat()) await selectConversation(chatSpaces.general.id, "default");
+        root.querySelector(".study-directory-back")?.focus({ preventScroll: true });
+        return;
+      }
+    }
     const entered = mobileNavigation.enter(page);
     if (entered === null) return;
     if (entered) {
+      if (page === "study" && !isGeneralChat()) await selectConversation(chatSpaces.general.id, "default");
       if (page === "schedule" && state.dailyView === "today") {
         state.dailyView = "calendar";
         render();

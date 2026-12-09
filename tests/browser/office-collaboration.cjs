@@ -165,6 +165,21 @@ async function checkSlidesOpening(page, base) {
   console.log("Slides: rapid tool switching, pending navigation click and retry passed");
 }
 
+async function checkStudyComposerLayout(page) {
+  const row = page.locator(".study-workspace .composer-light .compose-row");
+  const effort = row.locator("#studyThinkingEffort");
+  const [input, attach, choice, send] = await Promise.all(
+    ["#chatInput", ".attach", ".study-thinking-control", ".send"].map(selector => row.locator(selector).boundingBox())
+  );
+  assert.ok(input && attach && choice && send, "The input and all three controls must be visible");
+  assert.ok(input.y + input.height <= Math.min(attach.y, choice.y, send.y), "The question has its own row");
+  assert.ok(attach.x + attach.width <= choice.x && choice.x + choice.width <= send.x, "Controls must not overlap");
+  assert.ok(Math.abs(input.x - attach.x) < 2 && Math.abs(input.x + input.width - send.x - send.width) < 2,
+    "The input spans from the plus button to the send button");
+  await effort.selectOption("high");
+  assert.equal(await effort.inputValue(), "high");
+}
+
 async function checkHeavyCourse(page, context, base) {
   const course = await context.request.post(base + "/api/courses", { data: { name: "Performance course" } });
   assert.equal(course.status(), 201);
@@ -196,14 +211,24 @@ async function checkHeavyCourse(page, context, base) {
     const chat = page.locator(".study-workspace .chat-area");
     await chat.getByText(/Course chat 79/).waitFor();
     const input = page.locator("#chatInput");
+    await checkStudyComposerLayout(page);
     await input.fill("Draft while materials load");
     const scroll = await chat.evaluate(node => { node.scrollTop = 180; return node.scrollTop; });
     assert.ok(scroll > 0);
     delayed.release();
-    await page.locator(".study-material-open").first().waitFor();
+    await page.locator(".study-material-open").first().waitFor({ state: "attached" });
     assert.equal(await input.inputValue(), "Draft while materials load");
     assert.equal(await input.evaluate(node => node === document.activeElement), true);
     assert.equal(await chat.evaluate(node => node.scrollTop), scroll);
+    await page.locator('[data-action="show-main-menu"]').click();
+    assert.equal(await input.inputValue(), "Draft while materials load");
+    await page.locator('.side-nav [data-page="study"]').click();
+    await page.locator('#workspace[data-course-id="general"]').waitFor();
+    assert.equal(await input.inputValue(), "");
+    await page.locator(`.course-chat-title[data-id="${id}"]`).first().click();
+    await expectValue(page, "#chatInput", "Draft while materials load");
+    await page.locator('.desktop-course-materials').click();
+    await page.locator('#courseMaterials[open]').waitFor();
     const requested = page.waitForRequest(request => new URL(request.url()).pathname.startsWith(route + "/"));
     await page.locator(".study-material-open").filter({ has: page.getByText("Material 0", { exact: true }) }).click();
     await requested;
@@ -211,6 +236,21 @@ async function checkHeavyCourse(page, context, base) {
     await page.keyboard.press("Escape");
     await page.locator(".study-source-dialog").waitFor({ state: "hidden" });
     assert.equal(await input.inputValue(), "Draft while materials load");
+    const materials = page.locator("#courseMaterials");
+    if (await materials.isVisible()) await materials.locator('[data-action="close-course-materials"]').click();
+    const old = page.locator(`.course-chat-title[data-id="${id}"][aria-current="page"]`);
+    const oldId = await old.getAttribute("data-conversation");
+    await page.locator('.course-chat-actions [data-action="new-conversation"]').click();
+    await page.waitForFunction(id => document.querySelector("#workspace").dataset.conversationId !== id, oldId);
+    await page.locator(`.course-chat-title[data-id="${id}"][data-conversation="${oldId}"]`).click();
+    await expectValue(page, "#chatInput", "Draft while materials load");
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator('[data-action="pick-course-file"]').click();
+    await (await chooser).setFiles({ name: "sidebar-check.txt", mimeType: "text/plain", buffer: Buffer.from("Materials belong to this course.") });
+    await materials.locator('[data-action="upload-doc"]').click();
+    await materials.locator(".study-material-open").filter({ hasText: "sidebar-check.txt" }).waitFor();
+    await page.reload();
+    await page.locator('#workspace[data-course-id="general"]').waitFor();
   } finally {
     delayed.release();
     await page.unroute(materialListRoute, materialRoute);
@@ -278,11 +318,18 @@ async function checkMobileNavigation(browser, base) {
     const shell = page.locator(".app-shell");
     const workspace = page.locator(".study-workspace");
     const draft = page.locator("#chatInput");
-    const back = page.locator('.mobile-page-bar [data-mobile-action="menu"]');
+    const directory = page.locator('.mobile-page-bar [data-mobile-action="study-panel"]');
+    const back = page.locator('.mobile-study-bar [data-mobile-action="menu"]');
+    const openChat = async () => {
+      await study.tap();
+      await page.locator('#workspace[data-course-id="general"]').waitFor();
+      assert.equal(await shell.getAttribute("data-mobile-panel"), "closed");
+    };
     const menuUrl = url => url.pathname === "/app" && !url.searchParams.has("page");
-    await study.tap();
+    await openChat();
     await draft.waitFor();
     await page.locator(".course-chat-status").waitFor({ state: "hidden" });
+    await checkStudyComposerLayout(page);
     await draft.fill("Draft survives mobile back");
     const input = await draft.elementHandle();
     await shell.evaluate(node => {
@@ -291,6 +338,7 @@ async function checkMobileNavigation(browser, base) {
         for (const entry of entries) if (entry.oldValue !== node.dataset.mobileView) window.studyViewChanges.push(node.dataset.mobileView);
       }).observe(node, { attributes: true, attributeOldValue: true, attributeFilter: ["data-mobile-view"] });
     });
+    await directory.tap();
     await back.tap();
     await page.waitForURL(menuUrl);
     await study.waitFor();
@@ -313,7 +361,7 @@ async function checkMobileNavigation(browser, base) {
       }
       await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await page.waitForURL(menuUrl, { timeout: 5000 });
-      await study.tap();
+      await openChat();
       await draft.waitFor();
       assert.equal(await input.evaluate(node => node === document.querySelector("#chatInput")), true);
       assert.equal(await draft.inputValue(), "Draft survives mobile back");
@@ -322,6 +370,24 @@ async function checkMobileNavigation(browser, base) {
     await page.waitForURL(menuUrl);
     assert.deepEqual(await page.evaluate(() => window.studyViewChanges),
       ["menu", "page", "menu", "page", "menu", "page", "menu"]);
+
+    const created = await context.request.post(base + "/api/courses", { data: { name: "Mobile course" } });
+    assert.equal(created.status(), 201);
+    const courseId = (await created.json()).course.id;
+    await page.reload();
+    await openChat();
+    await directory.tap();
+    await page.locator(`.course-folder-name[data-id="${courseId}"]`).tap();
+    await page.locator(`#workspace[data-course-id="${courseId}"] #chatInput`).fill("Course draft");
+    await directory.tap();
+    await back.tap();
+    await page.waitForURL(menuUrl);
+    await openChat();
+    assert.equal(await draft.inputValue(), "");
+    await draft.fill("Draft survives mobile back");
+    await directory.tap();
+    await back.tap();
+    await page.waitForURL(menuUrl);
 
     await page.locator('.sidebar [data-action="settings"]').tap();
     const logout = page.locator(".settings-logout");

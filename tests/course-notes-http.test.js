@@ -125,6 +125,17 @@ test("course notes HTTP isolates users, persists and guards concurrent saves", {
   assert.equal((await request(blankPage,{version:0,items},cookie,'PUT')).status,409);
   const blankListed=(await request(`/api/courses/${c}/documents`,null,cookie,'GET')).data.documents.find(doc=>doc.id===blankDoc.id);
   assert.equal(blankListed.blankNote,true);
+  const paperRoute='/api/courses/'+c+'/note-paper/'+blankDoc.id;
+  const change={paperTemplate:'dotted',expected:'plain'};
+  assert.equal((await request(blankRoute,{paperTemplate:'bad'},cookie)).status,400);
+  assert.equal((await request(paperRoute,change,second.cookie,'PUT')).status,404);
+  assert.equal((await request('/api/courses/'+c+'/note-paper/'+d,change,cookie,'PUT')).status,404);
+  assert.equal((await request(paperRoute,change,cookie,'PUT')).status,200);
+  assert.equal((await request(paperRoute,{...change,paperTemplate:'cornell'},cookie,'PUT')).status,409);
+  assert.equal((await request(paperRoute,{...change,paperTemplate:'bad'},cookie,'PUT')).status,400);
+  const papers=(await request('/api/courses/'+c+'/documents?summary=1',null,cookie,'GET')).data.documents;
+  assert.equal(papers.find(document=>document.id===blankDoc.id).paperTemplate,'dotted');
+
 
   await stop();await start();
   assert.deepEqual((await request(blankPage,null,cookie,'GET')).data.items,items);

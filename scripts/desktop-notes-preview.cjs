@@ -26,12 +26,12 @@ function buildDesktopPreview(root, comparison) {
     constant('const brandMarkHtml =', '</span>`;'), ...functions, 'shellHtml(toolsPage())'
   ].join('\n'), {
     ui, state, esc:value=>String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s])),
-    initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true, canAccessAdminConsole:()=>true,
+    initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true,
     nextDue:()=>null, canManageInvites:()=>true, classmateNotifications:{hasUnread:()=>false},
     officeTools:{supports:()=>false}, creativeTools:{videoEnabled:()=>false},
     usageView,
     storageView:scope.StudyBridgeStorage.create({})
-  }).replace('data-storage-summary>查看','data-storage-summary>0 MiB / 1 GiB').replace('data-usage-summary></span>','data-usage-summary>剩余 75%</span>');
+  }).replace('data-storage-summary>查看','data-storage-summary>0 MiB / 5 GiB').replace('data-usage-summary></span>','data-usage-summary>剩余 75%</span>');
 
   const mime = {'.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.svg':'image/svg+xml','.png':'image/png'};
   const embed = file => 'data:' + mime[path.extname(file)] + ';base64,' + fs.readFileSync(file).toString('base64');

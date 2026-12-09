@@ -104,6 +104,14 @@ globalThis.fetch = async (url, options) => {
     return new Response(stream, { headers: { "content-type": "text/event-stream" } });
   }
   let content = JSON.stringify(body);
+  if (typeof body.messages?.at(-1)?.content === "string" &&
+      body.messages.at(-1).content.includes("PRACTICE_FORM_FIXTURE")) {
+    content = [
+      ":::exam", "# RSM222 Practice Exam", "## Section A", "### 1. **[1 mark]**",
+      "Which cost changes with the decision?", "- A. Sunk cost\n- B. Incremental cost",
+      "## Section B", "### 2. **[2 marks]**", "Explain one relevant cost.", ":::answer 2"
+    ].join("\n\n");
+  }
   if (body.messages?.[0]?.content.startsWith("Turn the student's everyday language")) {
     const prompt = body.messages[0].content;
     const text = body.messages[1].content;

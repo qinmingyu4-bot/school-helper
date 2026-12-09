@@ -1,8 +1,19 @@
 {
-  "previousCommit": "5fd3ebee9ca26f62e4aedf40d0654ab7e5507a6f",
-  "previousVersion": "1.34.2",
-  "version": "1.34.3",
-  "level": "patch",
-  "reason": "Synchronize acceptance marks across the existing production and private beta release consoles without requiring a repeated review.",
-  "features": []
+  "previousCommit": "6a87b9a0cb6d6346d6b144661f74034d6b052de3",
+  "previousVersion": "1.34.3",
+  "version": "1.35.0",
+  "level": "minor",
+  "reason": "Release interactive practice exams, classroom notebook paper and ink tools, and accepted Study chat navigation and composer updates.",
+  "features": [
+    "interactive-practice-exams",
+    "classroom-note-ink-colors",
+    "classroom-lasso-delete",
+    "study-course-materials-button-layout",
+    "study-tool-previews",
+    "study-main-chat-entry",
+    "study-course-chat-sidebar",
+    "classroom-paper-templates",
+    "classroom-ink-navigation",
+    "study-composer-layout"
+  ]
 }

@@ -41,6 +41,8 @@ const { createGradePlanner } = require("./lib/grade-planner-service");
 const { createBillingService } = require("./lib/billing-service");
 const { createAlipayService } = require("./lib/alipay-service");
 const studyModes = require("./public/study-modes");
+const practiceExam = require("./lib/practice-exam");
+const activePracticeRequests = new Set();
 const learningStyle = require("./public/learning-style");
 const appearance = require("./public/appearance");
 const chatSpaces = require("./public/chat-spaces");
@@ -1485,7 +1487,8 @@ function buildStudyPrompt({ user, course, documents, history, scheduleItems, wea
         "\n" + answerDetail + "\n" + groundingInstruction + "\n" + citationInstruction +
         preferenceInstruction +
         (general ? "\n\nThis is a standalone general-purpose conversation, not attached to any course. Answer everyday questions directly without academic study workflows or redirecting the user to create a course. Actual academic questions here still follow the academic Learning Style contract. Ask for the city when a weather question lacks a location. Saved materials and history belong only to this conversation." : studyModes.buildInstruction(mode)) +
-        buildCheatSheetInstruction(mode, message) + (inventory.length || visuals.some((item) => item.kind === "pdf") ? coverageInstruction : "") + learningStyle.applicabilityInstruction
+        buildCheatSheetInstruction(mode, message) + (inventory.length || visuals.some((item) => item.kind === "pdf") ? coverageInstruction : "") +
+        studyModes.practiceExamInstruction + learningStyle.applicabilityInstruction
     },
     {
       role: "user",
@@ -1739,7 +1742,7 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
   return { model, prompt: buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, answerDetail: email ? "" : studyAnswerDetail(thinkingEffort), attachments: savedAttachments, currentAttachments: attachments, documentVisuals, searchQueries, materialContext }) };
 }
 
-async function saveChatQuestion({ user, course, conversationId, message, mode, attachments, messageId = createId("msg"), studyJobId, createdAt }) {
+async function saveChatQuestion({ user, course, conversationId, message, mode, attachments, messageId = createId("msg"), studyJobId, createdAt, practice }) {
   const reference = studyJobId ? ["CHAT", createdAt, messageId].join("#") : undefined;
   const owner = studyJobId && attachments.length
     ? { ...await db.getUser(user.id, { consistent: true }), id: user.id, paidMembershipExpiresAt: await alipay.entitlement(user.id) } : user;
@@ -1747,7 +1750,7 @@ async function saveChatQuestion({ user, course, conversationId, message, mode, a
     const attachmentRef = await db.saveChatAttachments(user.id, course.id, messageId, attachments, reference);
     try {
       const record = { id: messageId, userId: user.id, courseId: course.id, conversationId, role: "user", content: `${message}${chatAttachmentLabel(attachments)}`, displayText: message, ...(attachmentRef ? { attachments: chatAttachmentMetadata(course.id, attachmentRef, attachments), attachmentRef } : {}), mode,
-        ...(studyJobId ? { studyJobId, createdAt } : {}) };
+        ...(studyJobId ? { studyJobId, createdAt } : {}), ...(practice?.attempt ? { practiceAttempt: practice.attempt } : {}) };
       return await (studyJobId ? db.saveStudyMessage(record) : db.createMessage(record));
     } catch (error) {
       if (attachmentRef) await db.deleteMaterials(user.id, course.id, `${attachmentRef}#`);
@@ -1785,10 +1788,12 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
     if (course.chatType !== "general") usage.reached("question");
     send("start", { message: userMessage });
     controller.signal.throwIfAborted();
-    const { prompt, model } = await studyAnswerContext({ ...context, signal: controller.signal });
+    const { prompt, model } = context.practice
+      ? { prompt: context.practice.prompt, model: complexAiModel }
+      : await studyAnswerContext({ ...context, signal: controller.signal });
     controller.signal.throwIfAborted();
     send("status", { phase: "thinking" });
-    const content = await callAi(prompt, model, {
+    const stream = {
       signal: controller.signal,
       onStatus: (phase) => send("status", { phase }),
       onDelta: async (text) => {
@@ -1797,13 +1802,17 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
         partial += text;
         send("delta", { text });
       }
-    }, context.thinkingEffort);
+    };
+    const content = context.practice
+      ? await callAiWithChatCompletions(prompt, model, stream, { thinkingEffort: context.thinkingEffort })
+      : await callAi(prompt, model, stream, context.thinkingEffort);
     controller.signal.throwIfAborted();
     // Unconfigured AI uses the existing local fallback, still as stream events.
     if (!partial) send("delta", { text: content });
     send("status", { phase: "saving" });
     if (!(await getChatCourse(user.id, course.id))) throw new Error("Course was deleted during the reply.");
-    assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId: course.id, conversationId, role: "assistant", content, mode });
+    assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId: course.id, conversationId, role: "assistant", content, mode,
+      ...practiceExam.resultMetadata(context.practice, userMessage.id) });
     usage.outcome(!process.env.OPENAI_API_KEY ? 204 : 200);
     if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
     send("done", { messages: [userMessage, assistantMessage], model });
@@ -3935,13 +3944,15 @@ if (directMessageMatch && method === "POST") {
       if (course.chatType === "general" || course.name === scheduleCourseName) return sendError(res, 403, "Choose a course to create a note.");
       const body = await readJson(req, 4096);
       const title = typeof body?.title === "string" ? body.title.trim().slice(0, 160) : "";
+      const paperTemplate=body?.paperTemplate===undefined ? "plain" : body.paperTemplate;
+      if(!require("./public/course-notes-model").paperTypes.includes(paperTemplate)) return sendError(res,400,"Invalid paper template.");
       const requestId = body?.requestId;
       if (requestId !== undefined && (typeof requestId !== "string" || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId))) {
         return sendError(res, 400, "Invalid notebook request ID.");
       }
       const id = requestId ? "doc_blank_" + crypto.createHash("sha256").update(JSON.stringify([user.id, courseId, requestId])).digest("hex") : createId("doc");
       const record = { id, userId: user.id, courseId, title: title || "Blank note",
-        text: "", type: "Note", blankNote: true, sourcePageCount: 1,
+        text: "", type: "Note", blankNote: true, sourcePageCount: 1, paperTemplate,
         ...(body?.orientation === "landscape" ? { blankOrientation: "landscape" } : {}) };
       try {
         const document = await db.createDocument(record, requestId ? {courseGuard:course} : undefined);
@@ -3966,6 +3977,12 @@ if (directMessageMatch && method === "POST") {
       return res.end(bytes);
     }
 
+    if(child==="note-paper" && childId && method==="PUT") {
+      const body=await readJson(req,2048);
+      const updated=await require("./lib/course-notes").create(db).setPaper(user.id,courseId,childId,body?.paperTemplate,body?.expected);
+      return sendJson(res,200,{paperTemplate:updated.paperTemplate});
+    }
+
     if (["note-source", "notes"].includes(child) && childId) {
       res.setHeader("Cache-Control", "private, no-store");
       const courseNotes = require("./lib/course-notes");
@@ -3973,7 +3990,7 @@ if (directMessageMatch && method === "POST") {
       if (!courseNotes.isNoteSource(document)) return sendError(res, 404, "Note source not found.");
       if (child === "note-source" && method === "GET") {
         let bytes;
-        if (document.blankNote) bytes = await courseNotes.blankPdf(document.blankOrientation,document.sourcePageCount || 1);
+        if (document.blankNote) bytes = await courseNotes.blankPdf(document.blankOrientation,document.sourcePageCount || 1,document.paperTemplate);
         else {
           const source = await db.readMaterial(user.id, courseId, `DOCFILE#${childId}#PDF`);
           if (!source?.dataUrl) return sendError(res, 404, "PDF not found.");
@@ -4291,6 +4308,24 @@ if (directMessageMatch && method === "POST") {
       const conversationId = body.conversationId ?? courseConversations.DEFAULT_ID;
       if (typeof conversationId !== "string" || conversationId.length > 100 || course.chatType === "general" && conversationId !== courseConversations.DEFAULT_ID) return sendError(res, 400, "Invalid conversation.");
       if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");
+      if (body.practice !== undefined) {
+        const request = practiceExam.parseRequest(body.practice, user.id);
+        const key = JSON.stringify([user.id, courseId, conversationId, request.paperId]);
+        if (activePracticeRequests.has(key)) return sendError(res, 409, "这份试卷已在批改，请稍后查看。");
+        activePracticeRequests.add(key);
+        try {
+          const messages = await db.listMessages(user.id, courseId, Infinity, conversationId);
+          const practice = practiceExam.prepare(messages, request);
+          if (practice.reuse) return sendJson(res, 200, { messages: practice.reuse });
+          if (!process.env.OPENAI_API_KEY) return sendError(res, 503, "AI 批改暂不可用，请稍后重试。");
+          usage.mode("exam");
+          return await streamCourseChat(req, res, {
+            user, course, conversationId, mode: "exam", attachments: [], message: practice.message, thinkingEffort, practice
+          });
+        } finally {
+          activePracticeRequests.delete(key);
+        }
+      }
       const rawMessage = String(body.message || "").trim().slice(0, 4000);
       const mode = course.chatType === "general" ? "general" : String(body.mode || "guided").slice(0, 40);
       if (!email) usage.mode(mode);

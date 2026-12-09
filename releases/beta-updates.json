@@ -1,5 +1,148 @@
 [
   {
+    "id": "interactive-practice-exams",
+    "commit": "2c247306bce3d3413a80fa49090a01ef632e3695",
+    "betaDate": "2026-12-09",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "对话内互动模拟试卷",
+      "Interactive practice exams in chat"
+    ],
+    "detail": [
+      "默认生成英文试卷，在 AI 回复中直接点选紧凑的选项或填写简答题。交卷后在同一段对话查看 AI 批改和参考答案，可按需获取逐题详解。",
+      "Generate English practice papers, select compact choices or enter written answers in the AI reply, then submit for in-chat feedback and an optional detailed review."
+    ]
+  },
+  {
+    "id": "classroom-note-ink-colors",
+    "commit": "36eb1bec20b643e4e997b175de8973549ffe46cd",
+    "betaDate": "2026-12-09",
+    "area": [
+      "课堂笔记",
+      "Class notes"
+    ],
+    "title": [
+      "画笔颜色更容易区分",
+      "Clearer pen colors"
+    ],
+    "detail": [
+      "工具栏直接显示常用色块并标出当前颜色。画笔和荧光笔分别记住选色，也支持自定义颜色。",
+      "Choose from visible color swatches with a clear selection ring. Pen and highlighter retain separate colors and support custom colors."
+    ]
+  },
+  {
+    "id": "classroom-lasso-delete",
+    "commit": "ed5a0bbfc2281c5dbdcca83307da508207098981",
+    "betaDate": "2026-12-09",
+    "area": [
+      "课堂笔记",
+      "Class notes"
+    ],
+    "title": [
+      "套索删除选中笔迹",
+      "Delete selected ink with Lasso"
+    ],
+    "detail": [
+      "圈选画笔或高亮笔迹后，点击工具栏的「删除」，也可按 Delete 或 Backspace。整组删除可一步撤销或重做。",
+      "Circle pen or highlighter strokes and select Delete, or press Delete or Backspace. Undo or redo the deletion as one step."
+    ]
+  },
+  {
+    "id": "study-course-materials-button-layout",
+    "commit": "cb142e92000e119e94eb46365ca4abca43436ecb",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "课程资料按钮对齐",
+      "Course materials button alignment"
+    ],
+    "detail": [
+      "课程资料标题和数量在同一行，与旁边的操作按钮等高。",
+      "Keep the materials label and count on one line, aligned with neighboring controls."
+    ]
+  },
+  {
+    "id": "study-tool-previews",
+    "commit": "683544fbe9bd68ec01e31552572bd0aee9282f71",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "今日清单和课堂笔记预览",
+      "Checklist and class notes previews"
+    ],
+    "detail": [
+      "在学习区预览今天的待办或当前课程笔记入口，确认后再进入对应页面，取消可留在聊天。",
+      "Preview the checklist or the current course's notes. Confirm to open the destination, or cancel to stay in chat."
+    ]
+  },
+  {
+    "id": "study-main-chat-entry",
+    "commit": "8d546f2925dd13afa4dcf2ddb26af59bff014d76",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "进入学习区直接打开主聊天",
+      "Open Main chat on Study entry"
+    ],
+    "detail": [
+      "桌面和手机从主菜单进入学习区都会直接打开主聊天。手机可从聊天顶部打开课程目录，选课后回到上次查看的对话。",
+      "Study opens Main chat on desktop and mobile. On mobile, open the course directory from the chat header. Selecting a course restores its previously viewed conversation."
+    ]
+  },
+  {
+    "id": "study-course-chat-sidebar",
+    "commit": "ca0d987fae98b8e1f95a8c129cac1251376af617",
+    "betaDate": "2026-12-08",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "学习区课程与聊天侧栏",
+      "Course and chat sidebar"
+    ],
+    "detail": [
+      "进入学习区后，左栏显示课程与历史对话，当前课程的资料与上传入口位于聊天顶部。手机版可从课程目录进入对话并返回。",
+      "Study opens a course and conversation directory with materials and upload controls in the course header. On phones, open a conversation from the directory and return to it from chat."
+    ]
+  },
+  {
+    "id": "classroom-paper-templates",
+    "commit": "5d323ba5e6c36161d2cabb417e3d73a3847efacb",
+    "betaDate": "2026-12-08",
+    "area": ["课堂笔记", "Classroom notes"],
+    "title": ["五种笔记纸张模板", "Five notebook paper templates"],
+    "detail": ["新建笔记时可预览并选择空白、横线、方格、点阵或康奈尔纸。整本换纸会保留笔迹，加页与导出也会沿用模板。", "Preview and choose plain, ruled, grid, dotted or Cornell paper. Changing a notebook’s paper preserves ink, and new pages and exports use the same pattern."]
+  },
+  {
+    "id": "classroom-ink-navigation",
+    "commit": "5c92b5066c39307de72ac0ffb5415ba11be5daa5",
+    "betaDate": "2026-12-08",
+    "area": ["课堂笔记", "Classroom notes"],
+    "title": ["套索编辑、笔迹同步与平板侧栏", "Lasso editing, ink sync and tablet navigation"],
+    "detail": ["套索可成组移动或复制笔迹并撤销。重新联网后会重试同步，宽屏平板进入工具时保留左侧目录。", "Move or duplicate selected ink and undo the action. Pending changes retry when connectivity returns, and wide tablets keep the sidebar when entering Tools."]
+  },
+  {
+    "id": "study-composer-layout",
+    "commit": "eea5cd31e37d91d4eddc0b6b2353c2da27722085",
+    "betaDate": "2026-12-08",
+    "area": ["学习对话", "Study chat"],
+    "title": ["双层聊天输入框", "Two-row chat input"],
+    "detail": ["上方输入问题，左下角添加附件，右下角选择思考强度并发送或停止回复。", "Type above the controls, add attachments at the lower left, and choose thinking effort or send and stop replies at the lower right."]
+  },
+  {
     "id": "schedule-weekly-count",
     "commit": "32745a5006a388ad7738e95a39b1a6b680245edf",
     "betaDate": "2026-12-09",

@@ -246,10 +246,10 @@
       </div>
       <p class="sample-status" role="status">${notice}</p>
       <div class="compose-row">
-        ${action("attachments", icon("m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.19 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"), {
+        <textarea id="chatInput" rows="1" maxlength="500" placeholder="${say("输入问题…", "Enter a question…")}" aria-label="${say("问题", "Question")}">${esc(chat.draft)}</textarea>
+        ${action("attachments", icon("M12 5v14M5 12h14"), {
           className: "attach", attributes: `aria-label="${say("查看示例附件", "View sample attachments")}"`
         })}
-        <textarea id="chatInput" rows="1" maxlength="500" placeholder="${say("输入问题…", "Enter a question…")}" aria-label="${say("问题", "Question")}">${esc(chat.draft)}</textarea>
         <button class="send" type="submit" aria-label="${say("发送", "Send")}">${icon("M12 19V5m-7 7 7-7 7 7")}</button>
       </div>
       <div class="sample-suggestion" ${suggestQuestion() ? "" : "hidden"}>

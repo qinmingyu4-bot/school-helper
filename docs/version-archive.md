@@ -1,5 +1,19 @@
 # StudyBridge Version Archive
 
+## 1.35.0 — 2026-12-09 — Study chat and classroom notebooks
+
+- MINOR from 1.34.3 (`6a87b9a0cb6d6346d6b144661f74034d6b052de3`).
+- Interactive practice exams in chat. Generate English practice papers, select compact choices or enter written answers in the AI reply, then submit for in-chat feedback and an optional detailed review.
+- Clearer pen colors. Choose from visible color swatches with a clear selection ring. Pen and highlighter retain separate colors and support custom colors.
+- Delete selected ink with Lasso. Circle pen or highlighter strokes and select Delete, or press Delete or Backspace. Undo or redo the deletion as one step.
+- Course materials button alignment. Keep the materials label and count on one line, aligned with neighboring controls.
+- Checklist and class notes previews. Preview the checklist or the current course's notes. Confirm to open the destination, or cancel to stay in chat.
+- Open Main chat on Study entry. Study opens Main chat on desktop and mobile. On mobile, open the course directory from the chat header. Selecting a course restores its previously viewed conversation.
+- Course and chat sidebar. Study opens a course and conversation directory with materials and upload controls in the course header. On phones, open a conversation from the directory and return to it from chat.
+- Five notebook paper templates. Preview and choose plain, ruled, grid, dotted or Cornell paper. Changing a notebook’s paper preserves ink, and new pages and exports use the same pattern.
+- Lasso editing, ink sync and tablet navigation. Move or duplicate selected ink and undo the action. Pending changes retry when connectivity returns, and wide tablets keep the sidebar when entering Tools.
+- Two-row chat input. Type above the controls, add attachments at the lower left, and choose thinking effort or send and stop replies at the lower right.
+
 ## 1.34.3 — 2026-12-09 — Shared release acceptance
 
 - PATCH from 1.34.2 (`5fd3ebee9ca26f62e4aedf40d0654ab7e5507a6f`). Fix acceptance sync for existing review workflows across production and private beta. Source commit `2b81c12e2f2e0bdba2a3c113c2a4415114980a03`.

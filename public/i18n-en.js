@@ -5,6 +5,9 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+课程与聊天|Courses and chats
+‹ 课程与聊天|‹ Courses and chats
+上传资料|Upload materials
 查看套餐|View plans
 查看 Plus 套餐|View Plus plans
 选择你的学习方案|Choose your study plan
@@ -1812,6 +1815,11 @@ Quiz / 小测|Quiz
 今天|Today
 月历|Calendar
 今日清单|Today's checklist
+待完成 {0} 项 · 今日活动 {1} 项|Open tasks ({0}) · Today's events ({1})
+查看今天的待办和活动。|View today's tasks and events.
+打开本课程的笔记，或新建笔记、批注资料。|Open this course's notes, start a notebook, or annotate course materials.
+打开今日清单|Open today's checklist
+进入课堂笔记|Open class notes
 返回月历|Back to calendar
 上个月|Previous month
 当前查看：{0}年{1}月|Viewing: {0}-{1}
@@ -2663,6 +2671,24 @@ CS、工程、数学和创业氛围突出|Computer science, engineering, mathema
 检查思路|Check my approach
 Office hours 问题|Office hours questions
 模拟出题|Practice questions
+填写答案|Enter your answer
+提交试卷|Submit exam
+正在批改试卷…|Grading your exam…
+试卷已提交|Exam submitted
+查看逐题详解|See detailed explanations
+正在生成逐题详解…|Preparing detailed explanations…
+已生成逐题详解|Detailed explanations ready
+请至少完成一道题再提交。|Answer at least one question before submitting.
+请等待当前回复完成，再提交试卷。|Wait for the current reply to finish before submitting.
+提交表单已过期，请重新打开这份试卷。|This form has expired. Reopen the practice paper and try again.
+提交了模拟试卷。|Submitted the practice exam.
+请逐题详细解析这份模拟试卷。|Please explain each question in this practice exam.
+这份试卷已在批改，请稍后查看。|This exam is already being graded. Check back shortly.
+找不到这份模拟试卷。|This practice exam could not be found.
+找不到这份试卷的批改结果。|The grading result for this practice exam could not be found.
+试卷答案格式无效。|The exam answers are invalid.
+试卷答案过长，请精简后重试。|The exam answers are too long. Shorten them and try again.
+AI 批改暂不可用，请稍后重试。|AI grading is currently unavailable. Try again later.
 单独题目|Individual questions
 完整试卷|Full practice exam
 按题型出题|Practice by question type

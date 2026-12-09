@@ -79,39 +79,20 @@ async function checkNotesViewports(browser) {
         assert.ok(bounds.x >= rect.x && bounds.x + bounds.width <= rect.x + rect.width + 1);
         console.log(name + ' visible workspace ' + Math.round(rect.width) + 'x' + Math.round(rect.height) + ', A4 ' + Math.round(bounds.width) + 'x' + Math.round(bounds.height));
       }
-      if (name === 'tablet') {
-        const sidebar = page.locator('.app-shell > .sidebar');
-        assert.equal(await sidebar.isVisible(), false);
-        assert.ok(rect.width >= width * .90);
-        for (let i=0; i<3; i++) await page.locator('[data-note=zoom-in]').click();
-        const paperNode = await paper.elementHandle();
-        await paper.evaluate(el => { el.scrollTop = 100; });
-        await menu.tap();
-        const links = sidebar.locator('.side-nav [data-page]');
-        assert.ok(await links.count() >= 6 && await links.first().isVisible());
-        await page.keyboard.press('Escape');
-        await sidebar.waitFor({state:'hidden'});
-        await menu.tap();
-        await sidebar.locator('.note-menu-close').tap();
-        await sidebar.waitFor({state:'hidden'});
-        await menu.tap();
-        await page.mouse.click(width-20, 24);
-        await sidebar.waitFor({state:'hidden'});
-        assert.ok(await paperNode.evaluate(el => el.isConnected && el.scrollTop >= 99));
-        await menu.tap();
-        await page.setViewportSize({width:800,height:1000});
-        await page.waitForFunction(() => !document.querySelector('.sidebar[popover]'));
-        await page.setViewportSize({width,height});
-        await menu.waitFor();
-        assert.equal(await sidebar.isVisible(),false);
-        for (let i=0; i<3; i++) await page.locator('[data-note=zoom-out]').click();
-        await paper.evaluate(el => { el.scrollTop = 0; });
-      } else {
-        assert.equal(await menu.count(), 0);
-      }
-      if (width > 900 && !touch) {
-        const side = await page.locator('.app-shell > .sidebar').boundingBox();
-        assert.ok(side.width >= 150 && rect.x >= side.x + side.width - 1);
+      assert.equal(await menu.count(), 0);
+      if (width > 900) {
+        const sidebar=page.locator('.app-shell > .sidebar');
+        const side=await sidebar.boundingBox();
+        assert.ok(side && side.x===0 && side.width>=150 && rect.x>=side.width-1);
+        if (touch) {
+          await page.locator('[data-note=focus]').tap();
+          await page.waitForSelector('.note-focus');
+          await page.locator('[data-note=focus]').tap();
+          assert.deepEqual(await sidebar.boundingBox(),side);
+          await page.setViewportSize({width:800,height:1000});
+          await page.setViewportSize({width,height});
+          assert.equal(await sidebar.evaluate(el=>el.hasAttribute('popover')),false);
+        }
       }
       if (process.env.NOTES_SCREENSHOT_DIR && name !== 'split') {
         fs.mkdirSync(process.env.NOTES_SCREENSHOT_DIR, {recursive:true});
@@ -197,6 +178,82 @@ async function run() {
         }});
     });
     await page.locator('[data-note=new-blank]').click();
+    const paper=page.locator('svg.note-ink');
+    await paper.evaluate(el=>el.closest('.note-scroll').scrollIntoView({block:'center'}));
+    const drawPath=async points=>{
+      const bounds=await paper.boundingBox();
+      await page.mouse.move(bounds.x+points[0][0],bounds.y+points[0][1]);
+      await page.mouse.down();
+      for(const [x,y] of points.slice(1))await page.mouse.move(bounds.x+x,bounds.y+y,{steps:3});
+      await page.mouse.up();
+    };
+    const selectedColor = () => page.locator('[data-ink-color][aria-pressed=true]').getAttribute('data-ink-color');
+    async function chooseColor(name) {
+      const swatch = page.getByRole('button', {name, exact:true});
+      await swatch.click();
+      const color = await swatch.getAttribute('data-ink-color');
+      assert.equal(await selectedColor(), color);
+      return color;
+    }
+    const red = await chooseColor('Red');
+    await drawPath([[30,40],[45,48]]);
+    await page.locator('[data-mode=highlight]').click();
+    const blue = await chooseColor('Blue');
+    await drawPath([[45,60],[63,65]]);
+    await page.locator('[data-mode=pen]').click();
+    assert.equal(await selectedColor(), red, 'Changing the highlighter must preserve the pen color');
+    const custom = '#087b82';
+    await page.getByLabel('Custom color').fill(custom);
+    assert.ok(await page.locator('.note-custom-ink[data-selected]').isVisible());
+    await drawPath([[210,70],[230,72]]);
+    assert.deepEqual(await paper.locator(':scope > polyline').evaluateAll(strokes =>
+      strokes.map(stroke => [stroke.getAttribute('stroke'), stroke.getAttribute('stroke-opacity')])),
+    [[red,'1'], [blue,'0.3'], [custom,'1']]);
+    await page.locator('[data-mode=lasso]').click();
+    const selectInk = () => drawPath([[15,30],[83,30],[85,80],[15,80],[15,30]]);
+    const deleteInk = page.locator('[data-note=ink-delete]');
+    assert.equal(await deleteInk.isVisible(),false);
+    await selectInk();
+    await page.locator('[data-ink-selection]').waitFor();
+    const lines=paper.locator(':scope > polyline');
+    const ink=()=>lines.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('points')));
+    const before=await ink();
+    assert.equal(before.length,3);
+    await drawPath([[45,50],[105,65]]);
+    const moved=await ink();
+    assert.notEqual(moved[0],before[0]);
+    assert.notEqual(moved[1],before[1]);
+    assert.equal(moved[2],before[2]);
+    await page.locator('[data-note=ink-copy]').click();
+    assert.equal(await lines.count(),5);
+    await page.locator('[data-note=undo]').click();
+    assert.deepEqual(await ink(),moved);
+    await page.locator('[data-note=undo]').click();
+    assert.deepEqual(await ink(),before);
+
+    const undoInk = page.locator('[data-note=undo]');
+    await selectInk();
+    const savedBeforeDelete = await page.evaluate(() => window.saved.length);
+    await deleteInk.click();
+    assert.deepEqual(await ink(),[before[2]]);
+    assert.equal(await deleteInk.isVisible(),false);
+    await page.waitForFunction(previous => window.saved.length > previous && window.saved.at(-1)?.length === 1, savedBeforeDelete);
+    await undoInk.click();
+    assert.deepEqual(await ink(),before);
+    await page.keyboard.press(redo);
+    assert.deepEqual(await ink(),[before[2]]);
+    await undoInk.click();
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await ink(),before);
+
+    for (const key of ['Delete', 'Backspace']) {
+      await selectInk();
+      await page.keyboard.press(key);
+      assert.deepEqual(await ink(),[before[2]]);
+      await undoInk.click();
+      assert.deepEqual(await ink(),before);
+    }
+    for(let i=0;i<3;i++)await undoInk.click();
     await page.locator('[data-mode=sticky]').click();
     const canvas = page.locator('svg.note-ink');
     await canvas.click({position:{x:80,y:100}});

@@ -2,7 +2,13 @@
 
 Open **Tools → Class notes**, or use **Class notes** in a Study course header.
 Select a course and choose **New blank note** to open a dated A4
-sheet. Write on it with the pen or text tools. The sheet appears in the notes
+sheet. The adjacent **Paper** button previews plain, ruled, square grid, dot grid
+and Cornell sheets. Choosing a preview creates a notebook and remembers the paper
+for one-click creation under the same account on this device. Additional pages use
+the notebook's paper. **More → Change notebook paper** replaces the background on
+every page of an existing blank notebook and keeps its ink and annotations.
+Previously created notebooks start on plain paper. Thumbnails, PNG and PDF exports
+include the chosen background. Write on it with the pen or text tools. The sheet appears in the notes
 picker and the course materials list and supports the same autosave and export
 controls as annotated PDFs. Use **Import file** or select an existing PDF to write
 on course materials. Uploads automatically match a course code
@@ -58,7 +64,12 @@ page storage limit. Note text chooses dark/light ink for background contrast.
 Sticky notes save with the page and appear in PDF and page-image exports; selection
 outlines and resize handles are omitted from exported files.
 
-Focus expands the workspace on tablets; Exit focus restores navigation.
+On wide tablets the regular sidebar stays visible in Tools. Focus expands the editor on request.
+Choose **Lasso**, circle entire pen or highlighter strokes, and drag the selection to move it.
+**Duplicate selected ink** copies the group on the same page. **Delete** removes the selected strokes.
+Undo and redo apply to each group operation.
+A new blank sheet accepts ink before cloud confirmation. Pending ink is stored on this device.
+The active page retries synchronization when connectivity returns.
 Keyboard controls with a note page open:
 
 | Action | macOS | Windows |
@@ -68,11 +79,11 @@ Keyboard controls with a note page open:
 | Save | Command+S | Ctrl+S |
 | Copy / cut / paste a sticky note | Command+C / X / V | Ctrl+C / X / V |
 | Duplicate a selected sticky note | Command+D | Ctrl+D |
-| Delete a selected sticky note | Delete or Fn+Delete | Backspace or Delete |
+| Delete selected ink or a selected sticky note | Delete or Fn+Delete | Backspace or Delete |
 | Edit selected sticky note text | Return | Enter |
 | Cancel the current gesture or clear the selection | Esc | Esc |
 
-Use sticky-note shortcuts on the focused canvas. Pasting a copied note preserves its size,
+Use selection shortcuts on the focused canvas. Pasting a copied note preserves its size,
 color, text and ink. In a text field, normal system text-editing shortcuts apply.
 
 More exports the current annotated page as PNG or a JSON draft backup.

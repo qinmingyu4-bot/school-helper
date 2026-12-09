@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Shared release acceptance
+
+- Share pending-release acceptance across the production and private-beta consoles. Open workspaces refresh automatically, and the beta imports applicable older marks while preserving explicit clears.
+
 ## Unreleased — Course material deletion
 
 - Delete individual uploads or notes from the Course materials panel with confirmation. Update the material count across the course without reloading the chat.

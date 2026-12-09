@@ -2884,9 +2884,10 @@
   }
 
   async function saveReleaseAcceptance(input) {
-    const view = releaseQueueView;
+    const view = { ...releaseQueueView };
     const row = view.report?.pending?.find(item => item.id === input.dataset.releaseAcceptance);
     if (!row || view.owner !== state.user?.id || view.saving || view.loading || view.error) return;
+    releaseQueueView = view;
     const previous = row.accepted;
     const accepted = input.checked;
     row.accepted = accepted;
@@ -2920,6 +2921,35 @@
     try { view.report = await api("/api/admin/release-queue"); }
     catch { view.report = { unavailable: "request" }; }
     finally { view.loading = false; paintReleaseQueue(view); }
+  }
+
+  let releaseQueuePolling;
+  async function syncVisibleReleaseQueue() {
+    const panel = $("adminReleaseQueue");
+    const view = releaseQueueView;
+    if (document.hidden || !panel || state.mode !== "admin" || state.user?.id !== view.owner ||
+        view.loading || view.saving || releaseQueuePolling === view) return;
+    releaseQueuePolling = view;
+    try {
+      const report = await api("/api/admin/release-queue");
+      if (releaseQueueView !== view || state.user?.id !== view.owner || panel !== $("adminReleaseQueue") || document.hidden) return;
+      const snapshot = ({ version, pending, unavailable, csrfToken } = {}) => JSON.stringify([version, pending, unavailable, csrfToken]);
+      if (!view.error && snapshot(report) === snapshot(view.report || undefined)) return;
+      const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+      const row = focused?.dataset.releaseAcceptance;
+      const refresh = focused?.dataset.action === "refresh-release-queue";
+      // Keep keyboard position while applying changes from another reviewer.
+      if (focused && !row && !refresh) return;
+      view.report = report;
+      view.error = false;
+      paintReleaseQueue(view);
+      if (focused) {
+        const selector = row ? `[data-release-acceptance="${CSS.escape(row)}"]` : '[data-action="refresh-release-queue"]';
+        const nextPanel = $("adminReleaseQueue");
+        (nextPanel?.querySelector(selector) || nextPanel?.querySelector('[data-action="refresh-release-queue"]'))?.focus({ preventScroll: true });
+      }
+    } catch { /* Retain visible marks on a transient background failure. */ }
+    finally { if (releaseQueuePolling === view) releaseQueuePolling = null; }
   }
 
   function adminPage() {
@@ -5468,6 +5498,10 @@
     document.addEventListener(event, () => { lastInteractionAt = Date.now(); void reportUserActivity(); }, { passive: true, capture: true });
   }
   setInterval(() => void reportUserActivity(), 15000);
+  document.addEventListener("visibilitychange", syncVisibleReleaseQueue);
+  window.addEventListener("focus", syncVisibleReleaseQueue);
+  setInterval(syncVisibleReleaseQueue, 30000);
+
   let adminActivityRefreshing = false;
   setInterval(async () => {
     if (document.hidden || !isAdmin() || state.page !== "admin" || adminActivityRefreshing) return;

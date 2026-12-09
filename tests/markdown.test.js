@@ -114,3 +114,50 @@ test("incremental blocks exactly match full Markdown, including late definitions
     assert.equal(markdown.renderBlocks(source).join(""), markdown.render(source));
   }
 });
+
+test("practice papers render title, questions, choices and ruled answer space in both rendering paths", () => {
+  const source = [
+    ":::exam", "# RSM222 — Practice Exam", "Choose one answer for each question.",
+    "## Section A — Multiple Choice", "### 1. **[2 marks]**", "Which cost is relevant?",
+    "- A. Sunk cost\n- B. Incremental cost", "## Section B — Short Answer",
+    "### 2. **[3 marks]**", "Explain your reasoning.", ":::answer 2",
+    "### 3.", "Calculate the value of \\(x^2\\)."
+  ].join("\n\n");
+  const html = markdown.render(source, true);
+  assert.match(html, /<h1 class="practice-paper-title">RSM222 — Practice Exam<\/h1>/);
+  assert.match(html, /<h3>1\. <strong>\[2 marks\]<\/strong><\/h3>/);
+  assert.match(html, /<li>A\. Sunk cost<\/li>\n<li>B\. Incremental cost<\/li>/);
+  assert.match(html, /<div class="practice-paper-answer-space" aria-hidden="true"><span><\/span><span><\/span><\/div>/);
+  assert.doesNotMatch(html, /:::|<script/);
+  for (let i = 0; i <= source.length; i++) {
+    assert.equal(markdown.renderBlocks(source.slice(0, i), true).join(""), markdown.render(source.slice(0, i), true), "prefix " + i);
+  }
+  assert.doesNotMatch(markdown.render(source), /practice-paper-title|practice-paper-answer-space/);
+  assert.doesNotMatch(markdown.render("# Ordinary reply\n\n:::answer 3", true), /practice-paper-answer-space/);
+  assert.match(markdown.render(":::exam\n# Paper\n\n:::answer 99", true), /:::answer 99/);
+  assert.doesNotMatch(markdown.render(":::exam\n# Paper\n\n![Example](https://en.wikipedia.org/wiki/Accounting)", true), /sb-reply-image/);
+});
+
+test("interactive paper choices, written fields and saved answers follow question numbers", () => {
+  const paper = [
+    ":::exam", "# Sample Paper", "## Multiple Choice", "### 1. **[2 marks]**", "Choose one.",
+    "- A. **First**\n- B. Second\n- C. Third", "## Written", "### 2.", "Explain both points.",
+    "- (a) First point\n- (b) Second point", ":::answer 2", "### 3.", "Show your reasoning.",
+    "## Sources", "Course notes"
+  ].join("\n\n");
+  assert.deepEqual(markdown.practiceQuestions(paper), [
+    { number: "1", choices: ["A", "B", "C"] }, { number: "2", choices: [] }, { number: "3", choices: [] }
+  ]);
+  const html = markdown.renderPractice(paper, { answers: { 1: "B", 2: '<img src=x>' }, locked: false });
+  assert.match(html, /name="q1" value="B" checked/);
+  assert.match(html, /<span>A\. <strong>First<\/strong><\/span>/);
+  assert.match(html, /name="q2"[^>]*>&lt;img src=x&gt;<\/textarea>/);
+  assert.match(html, /name="q3"[^>]*><\/textarea>\s*<h2>Sources<\/h2>/);
+  assert.doesNotMatch(html, /<img|practice-paper-answer-space/);
+  const locked = markdown.renderPractice(paper, { answers: { 1: "B" }, locked: true });
+  assert.match(locked, /name="q1" value="B" checked disabled/);
+  assert.match(locked, /name="q2"[^>]* readonly/);
+  assert.doesNotMatch(markdown.render(paper, true), /<input|<textarea/);
+  assert.equal(markdown.renderPractice("Ordinary answer", {}), null);
+  assert.deepEqual(markdown.practiceQuestions(paper.replace("### 3.", "### 2.")), []);
+});

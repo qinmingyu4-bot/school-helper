@@ -934,6 +934,56 @@ test("account, course, upload, and persistence health check", { timeout: 90000 }
     assert.ok(pdfChat.data.messages[1].content.includes("Essay due November 12, 2026 at 23:59"), "chat PDF extraction must retain document text too");
   });
 
+  await t.test("practice paper submissions stream a linked grade and optional detailed review", async () => {
+    await stop();
+    await start({ fakeAi: true });
+    const alice = await request("/api/auth/login", { method: "POST", body: { email: "alice@example.test", password: "HealthCheck-Password-123!" } });
+    const cookie = alice.cookie, ownerId = alice.data.user.id;
+    const { data: { course } } = await request("/api/courses", { method: "POST", cookie, body: { name: "RSM222 Practice Exam" } });
+    const chat = "/api/courses/" + course.id + "/chat";
+    const generated = await request(chat, { method: "POST", cookie, body: { mode: "exam", message: "PRACTICE_FORM_FIXTURE" } });
+    assert.equal(generated.status, 201);
+    const paper = generated.data.messages[1];
+    assert.match(paper.content, /^:::exam/);
+    assert.equal(paper.practiceGrade, undefined);
+    const submit = { ownerId, action: "submit", language: "en", paperId: paper.id, answers: { 1: "B", 2: "Variable cost changes with volume." } };
+    const send = (practice, conversationId) => request(chat, { method: "POST", cookie, body: { practice, conversationId } });
+    assert.equal((await send({ ...submit, ownerId: "different-account" })).status, 403);
+    assert.equal((await send({ ...submit, answers: { 1: "D" } })).status, 400);
+    assert.equal((await send({ ...submit, action: "explain" })).status, 404);
+    const { data: { conversation } } = await request("/api/courses/" + course.id + "/conversations", {
+      method: "POST", cookie, body: { title: "Other conversation" }
+    });
+    assert.equal((await send(submit, conversation.id)).status, 404);
+    async function stream(practice) {
+      const response = await fetch(base + chat, { method: "POST", headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ practice, stream: true }) });
+      assert.equal(response.status, 200);
+      let result;
+      await readEvents(response, ({ event, data }) => {
+        if (event === "error") assert.fail(data);
+        if (event === "done") result = JSON.parse(data).messages;
+      });
+      assert.equal(result?.length, 2);
+      return result;
+    }
+    const [attempt, grade] = await stream(submit);
+    assert.deepEqual(attempt.practiceAttempt, { paperId: paper.id, answers: submit.answers });
+    assert.deepEqual(grade.practiceGrade, { paperId: paper.id, attemptId: attempt.id });
+    const gradeInput = JSON.parse(grade.content.slice(grade.content.indexOf("{"))).messages;
+    assert.match(gradeInput[0].content, /ask once whether the student wants detailed step-by-step explanations/);
+    assert.deepEqual(JSON.parse(gradeInput[1].content), { paper: paper.content, answers: submit.answers });
+    const retry = await send({ ...submit, answers: { 1: "A" } });
+    assert.deepEqual(retry.data.messages.map(item => item.id), [attempt.id, grade.id]);
+    const [question, review] = await stream({ ownerId, paperId: paper.id, action: "explain", language: "en" });
+    assert.deepEqual(review.practiceReview, { paperId: paper.id, gradeId: grade.id, requestId: question.id });
+    const reviewInput = JSON.parse(review.content.slice(review.content.indexOf("{"))).messages;
+    assert.match(reviewInput[0].content, /worked explanation for every question/);
+    assert.equal(JSON.parse(reviewInput[1].content).earlierFeedback, grade.content);
+    const history = (await request("/api/courses/" + course.id + "/messages", { cookie })).data.messages;
+    assert.deepEqual(history.find(item => item.id === attempt.id).practiceAttempt, attempt.practiceAttempt);
+  });
+
   await t.test("creative APIs authenticate, gate video, and reject foreign jobs without provider calls", async () => {
     const cookie = (await request("/api/auth/login", { method: "POST", body: { email: "alice@example.test", password: "HealthCheck-Password-123!" } })).cookie;
     assert.equal((await request("/api/creative/capabilities", { cookie })).data.video, false);
@@ -1140,9 +1190,15 @@ test("account, course, upload, and persistence health check", { timeout: 90000 }
     assert.deepEqual((await request("/api/me", { cookie })).data.user.preferences, selected);
     const id = (await request("/api/courses", { method: "POST", cookie, body: { name: "Learning Style" } })).data.course.id;
     for (const mode of Object.keys(require("../public/study-modes").modes)) {
-      const result = await request(`/api/courses/${id}/chat`, { method: "POST", cookie, body: { mode, message: "怎么做" } });
+      const message = mode === "exam" ? "出5道题给我" : "怎么做";
+      const result = await request(`/api/courses/${id}/chat`, { method: "POST", cookie, body: { mode, message } });
       assert.equal(result.status, 201);
-      const system = JSON.parse(result.data.messages[1].content).messages[0].content;
+      const sent = JSON.parse(result.data.messages[1].content).messages;
+      const system = sent[0].content;
+      if (mode === "exam") {
+        assert.match(JSON.stringify(sent[1].content), /出5道题给我/);
+        assert.ok(system.includes(require("../public/study-modes").practiceExamInstruction));
+      }
       assert.match(system, /English answer ON/);
       assert.match(system, /Chinese explanation ON/);
       assert.match(system, /Combined checkboxes/);

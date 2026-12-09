@@ -88,10 +88,111 @@
       `<li><a href="${escape(href)}" data-study-source="">${escape(label)}</a></li>`).join("");
     return `<details class="study-source-disclosure"><summary>${escape(text("来源"))}</summary><ul>${rows}</ul></details>\n`;
   };
+  function readChoiceList(tokens, start, end) {
+    const choices = [];
+    let index = start + 1;
+    for (; index < end && tokens[index].type === "list_item_open"; index += 5) {
+      const [, paragraph, inline, close, itemClose] = tokens.slice(index, index + 5);
+      const key = inline?.content.match(/^([A-F])\.[ \t]+/)?.[1];
+      if (paragraph?.type !== "paragraph_open" || inline?.type !== "inline" ||
+          close?.type !== "paragraph_close" || itemClose?.type !== "list_item_close" ||
+          key !== String.fromCharCode(65 + choices.length)) return null;
+      choices.push({ key, children: inline.children });
+    }
+    return choices.length >= 2 && tokens[index]?.type === "bullet_list_close"
+      ? { from: start, to: index + 1, choices }
+      : null;
+  }
+
+  function paperQuestions(tokens) {
+    const questions = [];
+    for (let start = 0; start < tokens.length; start++) {
+      const heading = tokens[start];
+      if (heading.level !== 0 || heading.type !== "heading_open" || heading.tag !== "h3") continue;
+      const number = tokens[start + 1]?.content.match(/^([1-9]\d{0,2})\.(?:\s|$)/)?.[1];
+      if (!number) continue;
+      let end = start + 3;
+      while (end < tokens.length && !(tokens[end].level === 0 &&
+          ["heading_open", "hr", "study_source_disclosure"].includes(tokens[end].type))) end++;
+      let options, space = -1;
+      for (let i = start + 3; i < end; i++) {
+        if (tokens[i].level !== 0) continue;
+        if (!options && tokens[i].type === "bullet_list_open") options = readChoiceList(tokens, i, end);
+        if (space === -1 && tokens[i].type === "practice_paper_answer_space") space = i;
+      }
+      // A heading without a stem cannot be graded.
+      if (end > start + 3) questions.push({ number, options, space, end });
+      start = end - 1;
+    }
+    const unique = new Set(questions.map(question => question.number));
+    return unique.size === questions.length && unique.size <= 100 ? questions : [];
+  }
+
+  markdown.core.ruler.after("text_join", "practice_paper", (state) => {
+    if (!state.env?.practicePaper) return;
+    const title = state.tokens[0];
+    if (title?.type === "heading_open" && title.tag === "h1") title.attrJoin("class", "practice-paper-title");
+    const blocks = [];
+    for (let i = 0; i < state.tokens.length; i++) {
+      const token = state.tokens[i], inline = state.tokens[i + 1];
+      if (token.type === "paragraph_open" && token.level === 0 && inline?.type === "inline" &&
+          state.tokens[i + 2]?.type === "paragraph_close") {
+        const value = inline.content.trim();
+        const lines = /^:::answer ([1-8])$/.exec(value);
+        if (lines || (value.startsWith(":::") && ":::answer".startsWith(value))) {
+          if (lines) {
+            const space = new state.Token("practice_paper_answer_space", "", 0);
+            space.meta = Number(lines[1]);
+            blocks.push(space);
+          }
+          i += 2;
+          continue;
+        }
+      }
+      blocks.push(token);
+    }
+
+    if (title?.attrGet("class") === "practice-paper-title") {
+      const questions = paperQuestions(blocks);
+      state.env.questions = questions.map(({ number, options }) => ({
+        number, choices: options?.choices.map(choice => choice.key) || []
+      }));
+      if (state.env.form) {
+        for (const question of [...questions].reverse()) {
+          const { number, options, space, end } = question;
+          const token = new state.Token("practice_paper_input", "", 0);
+          token.meta = { number, choices: options?.choices };
+          if (options) blocks.splice(options.from, options.to - options.from, token);
+          else if (space !== -1) blocks.splice(space, 1, token);
+          else blocks.splice(end, 0, token);
+        }
+      }
+    }
+    state.tokens = blocks;
+  });
+  markdown.renderer.rules.practice_paper_answer_space = (tokens, index) =>
+    '<div class="practice-paper-answer-space" aria-hidden="true">' + "<span></span>".repeat(tokens[index].meta) + "</div>\n";
+
+  markdown.renderer.rules.practice_paper_input = (tokens, index, options, env, renderer) => {
+    const { number, choices } = tokens[index].meta;
+    const escape = markdown.utils.escapeHtml;
+    const name = "q" + number;
+    const label = escape(text("题目") + " " + number);
+    const answer = env.form.answers?.[number] || "";
+    if (choices) {
+      return '<fieldset class="practice-exam-choices"><legend class="practice-exam-sr">' + label + '</legend>' +
+        choices.map(({ key, children }) => '<label class="practice-exam-choice"><input type="radio" name="' + name + '" value="' + key +
+          '"' + (answer === key ? ' checked' : '') + (env.form.locked ? ' disabled' : '') +
+          '><span>' + renderer.renderInline(children, options, env) + '</span></label>').join("") + '</fieldset>\n';
+    }
+    return '<textarea class="practice-exam-written" name="' + name + '" aria-label="' + label + '" rows="3" maxlength="2000" placeholder="' +
+      escape(text("填写答案")) + '"' + (env.form.locked ? " readonly" : "") + ">" + escape(String(answer)) + "</textarea>\n";
+  };
+
   // Allow public article references only in assistant replies, at most once per topic.
   // Embedded Markdown links already have an anchor; avoid nesting a second one.
   markdown.core.ruler.after("inline", "reply_illustrations", state => {
-    if (!state.env?.illustrated || !illustrations) return;
+    if (!state.env?.illustrated || state.env.practicePaper || !illustrations) return;
     const seen = new Set();
     for (const block of state.tokens) {
       let linkDepth = 0;
@@ -119,9 +220,22 @@
   };
   markdown.renderer.rules.table_close = () => "</table></div>\n";
 
-  const render = (text, illustrated = false) => markdown.render(String(text || ""), { illustrated });
+  const practiceStart = /^\s*:::exam[^\S\r\n]*(?:\r?\n|$)/;
+  function replyMarkdown(text, illustrated) {
+    const source = String(text || "");
+    const marker = illustrated && practiceStart.exec(source);
+    if (marker) return { source: source.slice(marker[0].length), env: { illustrated, practicePaper: true } };
+    const partialMarker = illustrated && source.trim().startsWith(":::") && ":::exam".startsWith(source.trim());
+    return { source: partialMarker ? "" : source, env: { illustrated } };
+  }
+
+  function render(text, illustrated = false) {
+    const { source, env } = replyMarkdown(text, illustrated);
+    return markdown.render(source, env);
+  }
   function renderBlocks(text, illustrated = false) {
-    const env = { illustrated }, tokens = markdown.parse(String(text || ""), env);
+    const { source, env } = replyMarkdown(text, illustrated);
+    const tokens = markdown.parse(source, env);
     const renderer = markdown.renderer, blocks = [];
     let html = "";
     for (let i = 0; i < tokens.length; i++) {
@@ -160,5 +274,21 @@
     rendered.set(element, { source, illustrated, blocks });
   }
 
-  return { render, renderBlocks, renderInto };
+
+  function practiceQuestions(text) {
+    const { source, env } = replyMarkdown(text, true);
+    if (!env.practicePaper) return [];
+    markdown.parse(source, env);
+    return env.questions || [];
+  }
+
+  function renderPractice(text, form) {
+    const { source, env } = replyMarkdown(text, true);
+    if (!env.practicePaper) return null;
+    env.form = form;
+    const tokens = markdown.parse(source, env);
+    return env.questions?.length ? markdown.renderer.render(tokens, markdown.options, env) : null;
+  }
+
+  return { render, renderBlocks, renderInto, practiceQuestions, renderPractice };
 });

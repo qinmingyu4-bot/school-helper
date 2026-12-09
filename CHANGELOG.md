@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Interactive practice papers
+
+- Generate English exam-style papers in Study chat. Choose options or type written answers in the reply, then submit for AI grading with an optional detailed review. Retain draft answers in the current browser session.
+
 ## Unreleased — Classroom note ink colors
 
 - Show distinct pen and highlighter presets with a visible selection ring and keep a separate color for each tool. Custom colors remain available.

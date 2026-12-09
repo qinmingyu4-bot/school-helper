@@ -167,6 +167,7 @@
   let deferredStudyReply = null, deferredStudyTasks = false;
   const studySummaries = new Set();
   const studyDrafts = new Map();
+  const practiceDrafts = new Map();
   const studyThinkingChoices = { auto: "自动", low: "快速", medium: "标准", high: "深入" };
   const studyThinkingByAccount = new Map();
   const uploadPreviewUrls = new Map();
@@ -1413,13 +1414,59 @@
     dialog.showModal();
   }
 
+  function practiceDraftKey(paperId) {
+    return "studybridge.practice." + JSON.stringify([studyReplyKey(), paperId]);
+  }
+
+  function practiceDraft(paperId) {
+    const key = practiceDraftKey(paperId);
+    if (practiceDrafts.has(key)) return practiceDrafts.get(key);
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || "{}");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+    } catch { /* Drafts still survive navigation in this tab. */ }
+    return {};
+  }
+
+  function savePracticeDraft(paperId, answers) {
+    const key = practiceDraftKey(paperId);
+    practiceDrafts.set(key, answers);
+    try { sessionStorage.setItem(key, JSON.stringify(answers)); } catch { /* Keep the in-memory draft. */ }
+  }
+
+  function practicePaperHtml(message) {
+    const paperId = message.id;
+    if (!paperId || message.pending || message.interrupted || !/^\s*:::exam(?:[ \t]*\r?\n|$)/.test(message.content || "")) return "";
+    const grade = state.messages.findLast(item => item.practiceGrade?.paperId === paperId && !item.interrupted);
+    const pending = activeStudyReply()?.practice?.paperId === paperId;
+    const attempt = grade && state.messages.find(item => item.id === grade.practiceGrade.attemptId);
+    const answers = attempt?.practiceAttempt?.answers || practiceDraft(paperId);
+    const html = window.StudyBridgeMarkdown.renderPractice(message.content, { answers, locked: Boolean(grade || pending) });
+    if (!html) return "";
+    const label = grade ? "试卷已提交" : pending ? "正在批改试卷…" : "提交试卷";
+    return '<form class="reply-content practice-exam" data-practice-paper="' + esc(paperId) + '">' + html +
+      '<div class="practice-exam-actions"><button type="submit"' + (grade || pending ? " disabled" : "") + ">" + esc(ui.text(label)) +
+      '</button><span role="status" data-practice-status></span></div></form>';
+  }
+
+  function practiceDetailHtml(message) {
+    const paperId = message.practiceGrade?.paperId;
+    if (!paperId || message.pending || message.interrupted) return "";
+    const pending = activeStudyReply()?.practice?.action === "explain" && activeStudyReply().practice.paperId === paperId;
+    const reviewed = state.messages.some(item => item.practiceReview?.gradeId === message.id && !item.interrupted);
+    const label = reviewed ? "已生成逐题详解" : pending ? "正在生成逐题详解…" : "查看逐题详解";
+    return '<button type="button" class="practice-exam-detail" data-action="practice-explain" data-paper="' + esc(paperId) + '"' +
+      (pending || reviewed ? " disabled" : "") + ">" + esc(ui.text(label)) + "</button>";
+  }
+
   function replyBodyHtml(message) {
     if (message.studyTask && studyTasks) return `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content || "", true)}</div>${studyTasks.html(message.studyTask)}`;
-    const content = message.content || message.pending ? `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content, true)}</div>` : "";
+    const practice = practicePaperHtml(message);
+    const content = practice || (message.content || message.pending ? `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content, true)}</div>` : "");
     const status = message.pending
       ? `<div class="reply-status" role="status"><span class="reply-spinner" aria-hidden="true"></span><span>${esc(ui.text(replyPhases[message.phase] || replyPhases.thinking))}</span></div>`
       : message.interrupted ? ui.markup('<div class="reply-notice" role="status">回复已中断，可重新提问。</div>') : "";
-    return content + status;
+    return content + status + practiceDetailHtml(message);
   }
 
   function studyWorkspaceVisible() {
@@ -1459,12 +1506,15 @@
       body.insertAdjacentHTML("afterbegin", '<div class="reply-content"></div>');
       content = body.querySelector(".reply-content");
     }
-    window.StudyBridgeMarkdown.renderInto(content, reply.assistant.content, true);
+    const paper = practicePaperHtml(reply.assistant);
+    if (paper) content.outerHTML = paper;
+    else window.StudyBridgeMarkdown.renderInto(content, reply.assistant.content, true);
     if (reply.assistant.content) reply.hasDisplayedText = true;
     const status = body.querySelector(".reply-status");
     if (reply.assistant.pending && status) status.lastElementChild.textContent = ui.text(replyPhases[reply.assistant.phase] || replyPhases.thinking);
     if (!reply.assistant.pending) {
       status?.remove();
+      if (!body.querySelector(".practice-exam-detail")) body.insertAdjacentHTML("beforeend", practiceDetailHtml(reply.assistant));
       if (reply.assistant.interrupted && !body.querySelector(".reply-notice")) body.insertAdjacentHTML("beforeend", ui.markup('<div class="reply-notice" role="status">回复已中断，可重新提问。</div>'));
     }
     if (followLatest) chat.scrollTop = chat.scrollHeight;
@@ -1534,13 +1584,16 @@
     return messages.filter((message) => !ids.has(message.id)).concat(reply.user, reply.assistant);
   }
 
-  async function sendStudyChat() {
-    if (state.busy || activeStudyReply() || activeStudyTask()) return;
+  async function sendStudyChat(practice = null) {
+    if (state.busy || activeStudyReply() || activeStudyTask()) {
+      if (practice) throw new Error(ui.text("请等待当前回复完成，再提交试卷。"));
+      return;
+    }
     if (!state.activeCourseId) throw new Error(ui.text("请先选择或新增课程，然后再提问。"));
     const input = $("chatInput");
-    const text = input?.value || "";
-    const files = [...state.uploadFiles];
-    const references = draftReferences();
+    const text = practice ? ui.text(practice.action === "submit" ? "提交了模拟试卷。" : "请逐题详细解析这份模拟试卷。") : input?.value || "";
+    const files = practice ? [] : [...state.uploadFiles];
+    const references = practice ? [] : draftReferences();
     if (!text.trim() && !files.length && !references.length) throw new Error(ui.text("请输入问题或上传文件。"));
     const preferenceEditor = captureLearningStyle();
     const previewUrls = [];
@@ -1552,16 +1605,18 @@
     });
     const reply = {
       key: studyReplyKey(), userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId, mode: state.studyMode,
-      thinkingEffort: studyThinkingEffort(),
+      thinkingEffort: studyThinkingEffort(), practice,
       controller: new AbortController(), frame: 0, started: false,
       user: { role: "user", content: text || (references.length ? "" : ui.text("请分析我上传的文件。")), fileReferences: references, clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
     };
     studyReplies.set(reply.key, reply);
     state.messages.push(reply.user, reply.assistant);
-    setDraftReferences([]);
-    state.uploadFiles = [];
-    if (input) input.value = "";
+    if (!practice) {
+      setDraftReferences([]);
+      state.uploadFiles = [];
+      if (input) input.value = "";
+    }
     render();
     const refreshFiles = () => {
       if (files.length && studyReplyKey() === reply.key) document.querySelector(".chat-file-library")?.refreshFiles?.();
@@ -1569,10 +1624,12 @@
     let attempt;
     try {
       const attachments = await readFiles(files);
-      clearTimeout(learningStyleTimer);
-      try { await preferenceEditor.saver.flush(); }
-      catch { throw new Error(ui.text("偏好保存失败，尚未发送问题。请点击保存偏好后重试。")); }
-      reply.learningStyle = preferenceEditor.saver.snapshot().draft;
+      if (!practice) {
+        clearTimeout(learningStyleTimer);
+        try { await preferenceEditor.saver.flush(); }
+        catch { throw new Error(ui.text("偏好保存失败，尚未发送问题。请点击保存偏好后重试。")); }
+        reply.learningStyle = preferenceEditor.saver.snapshot().draft;
+      }
       reply.controller.signal.throwIfAborted();
       reply.assistant.phase = "preparing";
       scheduleStudyReply(reply);
@@ -1582,7 +1639,8 @@
         headers: { "content-type": "application/json", accept: "text/event-stream" },
         body: JSON.stringify({ conversationId: reply.conversationId, message: text, fileNumbers: references.map(file => file.number), mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
           thinkingEffort: reply.thinkingEffort,
-          background: Boolean(studyTasks), requestId: crypto.randomUUID() })
+          ...(practice ? { practice: { ...practice, ownerId: reply.userId, language: ui.getLanguage() } } : {}),
+          background: !practice && Boolean(studyTasks), requestId: crypto.randomUUID() })
       });
       attempt.requestId = response.headers.get("x-request-id");
       attempt.stream = response.ok;
@@ -1646,7 +1704,7 @@
         state.messages = state.messages.filter((message) => message !== reply.user && message !== reply.assistant);
         state.uploadFiles.unshift(...files);
         render();
-        if ($("chatInput") && !$("chatInput").value) $("chatInput").value = text;
+        if (!practice && $("chatInput") && !$("chatInput").value) $("chatInput").value = text;
         studyComposer.resize();
       }
       if (!reply.controller.signal.aborted && studyReplyKey() === reply.key) {
@@ -1671,8 +1729,8 @@
       if (reply.courseId !== chatSpaces.general.id && state.user?.id === reply.userId) {
         await refreshCourseConversations(reply.courseId).catch(() => {});
         if (state.page === "study") render();
-        if (!reply.assistant.interrupted && ["guided", "review", "preview", "cram"].includes(reply.mode) && studyReplyKey() === reply.key) learningLoop.offer("lesson");
-      }
+        if (!practice && !reply.assistant.interrupted && ["guided", "review", "preview", "cram"].includes(reply.mode) && studyReplyKey() === reply.key) learningLoop.offer("lesson");
+      } else if (practice && state.page === "study" && studyReplyKey() === reply.key) render();
     }
   }
 
@@ -4065,6 +4123,10 @@
         await sendStudyChat();
         return;
       }
+      if (action === "practice-explain") {
+        await sendStudyChat({ action: "explain", paperId: button.dataset.paper });
+        return;
+      }
       if (action === "stop-chat") {
         activeStudyReply()?.controller.abort();
         return;
@@ -4684,6 +4746,28 @@
   }
   window.addEventListener("pagehide", saveScheduleDraft);
   document.addEventListener("visibilitychange", () => { if (document.hidden) saveScheduleDraft(); });
+  root.addEventListener("input", event => {
+    const field = event.target, paperId = field.form?.dataset.practicePaper;
+    if (!paperId || !/^q[1-9]\d{0,2}$/.test(field.name)) return;
+    savePracticeDraft(paperId, { ...practiceDraft(paperId), [field.name.slice(1)]: field.value });
+    field.form.querySelector("[data-practice-status]").textContent = "";
+  });
+  root.addEventListener("submit", event => {
+    const form = event.target, paperId = form.dataset.practicePaper;
+    if (!paperId) return;
+    event.preventDefault();
+    if (form.querySelector('button[type="submit"]').disabled) return;
+    const status = form.querySelector("[data-practice-status]");
+    const answers = Object.fromEntries([...new FormData(form)].map(([name, value]) => [name.slice(1), String(value).trim()]).filter(([, value]) => value));
+    if (!Object.keys(answers).length) {
+      status.textContent = ui.text("请至少完成一道题再提交。");
+      return;
+    }
+    savePracticeDraft(paperId, answers);
+    void sendStudyChat({ action: "submit", paperId, answers }).catch(error => {
+      if (form.isConnected) status.textContent = error.message;
+    });
+  });
   root.addEventListener("input", () => queueMicrotask(saveScheduleDraft));
   root.addEventListener("change", () => queueMicrotask(saveScheduleDraft));
 
@@ -4713,6 +4797,11 @@
     const previousMobilePageScroll = root.querySelector(".workspace")?.scrollTop || 0;
     const previousSidebar = root.querySelector(".sidebar");
     const previousSidebarScroll = previousSidebar?.scrollTop || 0;
+    const practiceField = document.activeElement;
+    const previousPractice = practiceField?.form?.dataset.practicePaper && {
+      paper: practiceField.form.dataset.practicePaper, name: practiceField.name, value: practiceField.value,
+      selection: typeof practiceField.selectionStart === "number" ? [practiceField.selectionStart, practiceField.selectionEnd] : null
+    };
     const sidebarUsesPageScroll = previousSidebar
       && previousSidebar.scrollHeight <= previousSidebar.clientHeight;
     const previousPageScroll = { x: window.scrollX, y: window.scrollY };
@@ -4834,7 +4923,15 @@
       const sameChat = previousChatKey === studyReplyKey();
       const keepSourcePosition = sameChat && (openStudySources.size > 0 || source?.isOpen());
       if (sameChat) source?.restoreDisclosures(chat, openStudySources);
-      const showLatest = !sameChat || !keepSourcePosition && previousMessages !== chat.querySelector(".messages")?.innerHTML;
+      const restoredPractice = sameChat && previousPractice && [...chat.querySelectorAll("form[data-practice-paper]")].find(form =>
+        form.dataset.practicePaper === previousPractice.paper)?.querySelectorAll("input,textarea");
+      const activeField = restoredPractice && [...restoredPractice].find(field => field.name === previousPractice.name &&
+        (field.type !== "radio" || field.value === previousPractice.value) && !field.disabled && !field.readOnly);
+      if (activeField) {
+        activeField.focus({ preventScroll: true });
+        if (previousPractice.selection) activeField.setSelectionRange(...previousPractice.selection);
+      }
+      const showLatest = !sameChat || !activeField && !keepSourcePosition && previousMessages !== chat.querySelector(".messages")?.innerHTML;
       if (!state.messages.length) chat.scrollTop = 0;
       else {
         chat.scrollTop = showLatest ? chat.scrollHeight : previousScrollTop;

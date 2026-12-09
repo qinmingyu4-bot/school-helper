@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Course material deletion
+
+- Delete individual uploads or notes from the Course materials panel with confirmation. Update the material count across the course without reloading the chat.
+
 ## Unreleased — Weekly schedule draft counts
 
 - Expand weekly plans with a stated number of occurrences into dated drafts. Resolve next week from the account's local date and keep the stated time for each draft.

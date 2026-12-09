@@ -2,9 +2,12 @@
 .study-materials .section-title, .study-preferences .section-title { font-size: 14px; }
 .study-materials .section-title span, .study-preferences .section-title span { font-size: 11px; font-weight: 500; }
 .study-materials textarea, .study-preferences textarea { min-height: 88px; padding: 10px 12px; font-size: 13px; line-height: 1.6; }
-.study-material-list .study-material-open { width: 100%; text-align: start; font-weight: inherit; color: var(--ink); }
-.study-material-open b { min-width: 0; overflow-wrap: anywhere; }
-.study-material-open small { color: var(--muted); white-space: nowrap; }
+.study-material-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; min-width: 0; border-bottom: 1px solid var(--line); }
+.study-material-list .study-material-open { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 36px; padding: 6px 2px; border: 0; border-radius: 6px; background: transparent; text-align: start; font-weight: inherit; color: var(--ink); }
+.study-material-open b { min-width: 0; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; }
+.study-material-open small { flex-shrink: 0; color: var(--muted); white-space: nowrap; font-size: 11px; }
+.study-material-open:hover { background: var(--soft); }
+.study-material-open:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 .study-material-row { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 8px; }
 .study-material-row input { min-width: 0; height: 36px; padding: 8px 10px; font-size: 12px; }
 .study-side-icon { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 8px; flex: 0 0 36px; border-radius: 6px; }
@@ -14,9 +17,13 @@
 .study-file-row input { padding: 0; border: 0; border-radius: 0; line-height: 36px; color: var(--muted); background: transparent; }
 .study-file-row input::file-selector-button { height: 34px; margin-right: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); color: var(--ink); font: inherit; cursor: pointer; }
 .study-material-list { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; overflow-wrap: anywhere; }
-.study-material-list .mini-row { min-width: 0; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
-.study-material-list .mini-row b { min-width: 0; font-size: 12px; font-weight: 500; }
-.study-material-list .mini-row small { flex-shrink: 0; font-size: 11px; }
+.study-material-entry .study-material-delete { border: 0; background: transparent; color: var(--muted); }
+.study-material-entry .study-material-delete:is(:hover, :focus-visible) { background: var(--soft); color: var(--danger); }
+.study-material-entry .study-material-delete:focus-visible { outline-offset: -2px; }
+@media (pointer: coarse) {
+  .study-material-entry .study-material-delete { width: 44px; height: 44px; }
+  .study-material-list .study-material-open { min-height: 44px; }
+}
 .study-material-list p { margin: 0; padding: 2px 0; font-size: 12px; }
 .study-preference-options { display: grid; gap: 0; }
 .study-preference-scope { margin: 6px 0 8px; color: var(--muted); font-size: 11px; line-height: 1.6; }

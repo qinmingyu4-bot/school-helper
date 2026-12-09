@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-course-material-delete",
+    "commit": "1b14992b13fee29a1b3f55f45a2856645162427a",
+    "betaDate": "2026-12-09",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "删除单项课程资料",
+      "Delete individual course materials"
+    ],
+    "detail": [
+      "通过课程资料面板逐项删除上传文件或笔记。确认后立即更新列表和资料数量。",
+      "Delete an uploaded file or note from the Course materials panel. Confirm to update the list and its count immediately."
+    ]
+  },
+  {
     "id": "schedule-weekly-count",
     "commit": "32745a5006a388ad7738e95a39b1a6b680245edf",
     "betaDate": "2026-12-09",

@@ -560,6 +560,47 @@ test("slow materials and calendar do not block history or discard a draft on arr
   assert.equal(materials, 2); assert.equal(schedule, 1);
 });
 
+test("confirmed material deletion updates both chats and rejects an older materials response", async () => {
+  const h = harness(["/api/courses/kept/documents?summary=1"]);
+  const docs = [{ id: "remove", title: "Lecture.pdf" }, { id: "keep", title: "Notes" }];
+  const messages = [{ id: "history" }];
+  Object.assign(h.state, { page: "study", activeCourseId: "kept", activeConversationId: "second",
+    studyHistoryKey: h.context.studyReplyKey("alice", "kept", "second"), docs, messages });
+  h.context.rememberStudyHistory();
+  h.state.activeConversationId = "default";
+  h.state.studyHistoryKey = h.context.studyReplyKey();
+  h.context.rememberStudyHistory();
+  h.type("Unsent question");
+
+  h.context.courseMaterials = () => h.state.docs;
+  h.context.$ = () => ({ open: true, querySelectorAll: () => [], querySelector: () => null });
+  const read = h.context.api;
+  h.context.api = async (path, options) => {
+    if (options?.method !== "DELETE") return read(path);
+    h.requests.push({ path, method: options.method });
+    return { ok: true };
+  };
+  h.context.studyCourseDialog = async () => null;
+  await h.context.deleteStudyMaterial("remove");
+  assert.equal(h.state.docs, docs);
+  assert.equal(h.requests.length, 0);
+
+  const loading = h.context.loadStudyMaterials("kept", () => true);
+  h.context.studyCourseDialog = ({ submit }) => submit();
+  await h.context.deleteStudyMaterial("remove");
+  assert.deepEqual(h.requests[1], { path: "/api/courses/kept/documents/remove", method: "DELETE" });
+  h.requests[0].resolve({ documents: docs });
+  await loading;
+  assert.deepEqual(Array.from(h.state.docs, doc => doc.id), ["keep"]);
+  assert.equal(h.state.messages, messages);
+  assert.equal(h.draft(), "Unsent question");
+  assert.equal(h.renders.length, 0);
+
+  h.state.activeConversationId = "second";
+  h.context.restoreStudyHistory();
+  assert.deepEqual(Array.from(h.state.docs, doc => doc.id), ["keep"]);
+});
+
 test("material and calendar failures leave chat usable and material retry recovers independently", async () => {
   const h = harness(["/api/courses/kept/documents?summary=1", "/api/schedule/items"]);
   Object.assign(h.state, { uploadFiles: [], docs: [], messages: [] });

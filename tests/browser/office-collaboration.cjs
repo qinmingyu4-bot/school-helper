@@ -263,7 +263,23 @@ async function checkHeavyCourse(page, context, base) {
     await page.locator('[data-action="pick-course-file"]').click();
     await (await chooser).setFiles({ name: "sidebar-check.txt", mimeType: "text/plain", buffer: Buffer.from("Materials belong to this course.") });
     await materials.locator('[data-action="upload-doc"]').click();
-    await materials.locator(".study-material-open").filter({ hasText: "sidebar-check.txt" }).waitFor();
+    const uploaded = materials.locator(".study-material-entry").filter({ hasText: "sidebar-check.txt" });
+    const remove = uploaded.locator('[data-action="delete-study-material"]');
+    const confirmation = page.locator(".study-course-dialog");
+    await remove.click();
+    assert.match(await confirmation.locator("header p").textContent(), /sidebar-check\.txt/);
+    await confirmation.locator("[data-study-dialog-cancel]").click();
+    await confirmation.waitFor({ state: "hidden" });
+    assert.equal(await uploaded.count(), 1);
+    await remove.click();
+    await confirmation.locator('button[type="submit"]').click();
+    await uploaded.waitFor({ state: "detached" });
+    assert.equal(await materials.getAttribute("open"), "");
+    assert.equal(await materials.locator(".section-title span").textContent(), "24");
+    assert.equal(await page.locator("[data-material-count]").textContent(), "24");
+    assert.equal(await input.inputValue(), "Draft while materials load");
+    const remaining = await context.request.get(base + route + "?summary=1");
+    assert.equal((await remaining.json()).documents.length, 24);
     await page.reload();
     await page.locator('#workspace[data-course-id="general"]').waitFor();
   } finally {

@@ -739,7 +739,12 @@
     const materials = courseMaterials();
     const status = state.studyDocsError ? ui.html`<p class="muted" role="status">课程资料暂时无法刷新，聊天仍可使用。<button data-action="retry-study-materials">重试加载</button></p>`
       : state.studyDocsLoading && !materials.length ? ui.html`<p class="muted" role="status">正在加载课程资料…</p>` : "";
-    return status + (materials.length ? materials.map(doc => `<button type="button" class="mini-row study-material-open" data-action="open-study-material" data-id="${esc(doc.id)}"><b>${esc(doc.title)}</b><small>${esc(doc.blankNote ? ui.text("空白笔记") : doc.type || "Note")}</small></button>`).join("")
+    return status + (materials.length ? materials.map(doc => `
+      <div class="study-material-entry">
+        <button type="button" class="study-material-open" data-action="open-study-material" data-id="${esc(doc.id)}"><b>${esc(doc.title)}</b><small>${esc(doc.blankNote ? ui.text("空白笔记") : doc.type || "Note")}</small></button>
+        <button type="button" class="study-side-icon study-material-delete" data-action="delete-study-material" data-id="${esc(doc.id)}"
+          aria-label="${esc(ui.message`删除课程资料：${doc.title}`)}" title="${esc(ui.text("删除课程资料"))}"><svg aria-hidden="true"><use href="/classmates-icons.svg#trash"></use></svg></button>
+      </div>`).join("")
       : status ? "" : ui.html`<p class="muted">暂无课程资料</p>`);
   }
   function updateStudyMaterials() {
@@ -748,7 +753,10 @@
     const count = courseMaterials().length;
     for (const badge of root.querySelectorAll("[data-material-count]")) badge.textContent = count;
     section.querySelector(".section-title span").textContent = count;
-    section.querySelector(".study-material-list").innerHTML = studyMaterialListHtml();
+    const list = section.querySelector(".study-material-list");
+    const scrollTop = list.scrollTop;
+    list.innerHTML = studyMaterialListHtml();
+    list.scrollTop = scrollTop;
   }
   function updateStudySchedule() {
     const banner = root.querySelector(".study-workspace > :is(.study-upcoming, .deadline-banner)");
@@ -757,7 +765,7 @@
 
   function studyMaterialsDialogHtml() {
     return ui.html`<dialog id="courseMaterials" closedby="any" class="side-section study-materials" aria-labelledby="courseMaterialsLabel" data-owner="${esc(state.user.id)}" data-course="${esc(state.activeCourseId)}" data-lang="${ui.getLanguage()}">
-        <div class="section-title"><b id="courseMaterialsLabel">课程资料</b><span>${courseMaterials().length}</span><button type="button" data-action="close-course-materials">关闭</button></div>
+        <div class="section-title"><b id="courseMaterialsLabel">课程资料</b><span aria-live="polite">${courseMaterials().length}</span><button type="button" data-action="close-course-materials">关闭</button></div>
         <textarea id="docText" aria-label="课程资料内容" rows="3" placeholder="粘贴课程大纲、笔记或作业要求"></textarea>
         <div class="study-material-row">
           <input id="docTitle" aria-label="资料标题" placeholder="资料标题（选填）">
@@ -3022,6 +3030,42 @@
 
   const studyHistoryCache = new Map();
   const emptyCourseChatLoads = new Map();
+  async function deleteStudyMaterial(documentId) {
+    const { activeCourseId: courseId, user } = state;
+    if (!user || state.page !== "study" || isGeneralChat()) return;
+    const materials = courseMaterials();
+    const index = materials.findIndex(doc => doc.id === documentId);
+    if (index < 0) return;
+    const deleted = await studyCourseDialog({
+      title: ui.text("删除课程资料"),
+      description: ui.message`删除“${materials[index].title}”及其课堂批注？此操作无法撤销。`,
+      submitLabel: ui.text("删除课程资料"),
+      submit: () => {
+        if (state.user?.id !== user.id) throw new Error(ui.text("登录状态已变更，请重新登录。"));
+        return api(`/api/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
+      }
+    });
+    if (state.user?.id !== user.id) return;
+    if (deleted?.ok) {
+      for (const [key, saved] of studyHistoryCache) {
+        const [owner, course] = JSON.parse(key);
+        if (owner === user.id && course === courseId) saved.docs = saved.docs.filter(doc => doc.id !== documentId);
+      }
+    }
+    if (state.page !== "study" || state.activeCourseId !== courseId) return;
+    if (deleted?.ok) {
+      state.docs = state.docs.filter(doc => doc.id !== documentId);
+      updateStudyMaterials();
+      void root.querySelector(".chat-file-library")?.refreshFiles?.();
+    }
+    const dialog = $("courseMaterials");
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    if (!deleted?.ok) return;
+    const buttons = dialog.querySelectorAll('[data-action="delete-study-material"]');
+    (buttons[Math.min(index, buttons.length - 1)] || dialog.querySelector('[data-action="close-course-materials"]'))?.focus({ preventScroll: true });
+  }
+
   function rememberStudyHistory() {
     const key = studyReplyKey();
     if (state.studyHistoryKey !== key) return;
@@ -3147,14 +3191,14 @@
   }
 
   async function loadStudyMaterials(courseId, isCurrent) {
-    const docsAtStart = [...state.docs];
+    const docsAtStart = state.docs;
     state.studyDocsLoading = true; state.studyDocsError = false;
     updateStudyMaterials();
     try {
       const data = await api(`/api/courses/${encodeURIComponent(courseId)}/documents?summary=1`);
       if (!isCurrent() || state.activeCourseId !== courseId) return;
       if (!Array.isArray(data.documents)) throw new Error("Invalid course materials");
-      if (state.docs.length !== docsAtStart.length || state.docs.some((doc, index) => doc !== docsAtStart[index])) return;
+      if (state.docs !== docsAtStart) return;
       state.docs = data.documents;
       rememberStudyHistory();
     } catch {
@@ -3965,6 +4009,10 @@
           currentKey: () => state.user && state.page === "study" ? studyReplyKey() : null,
           material, pdfHref: `${course}/note-source/${id}`
         });
+        return;
+      }
+      if (action === "delete-study-material") {
+        await deleteStudyMaterial(button.dataset.id);
         return;
       }
       if (action === "retry-study-materials") {
@@ -4858,7 +4906,8 @@
     if (materials && oldMaterials && materials.dataset.owner === oldMaterials.dataset.owner
       && materials.dataset.course === oldMaterials.dataset.course && materials.dataset.lang === oldMaterials.dataset.lang) {
       for (const id of ["docText", "docTitle", "docFile"]) $(id).replaceWith(oldMaterials.querySelector("#" + id));
-      if (reopenMaterials) materials.showModal();
+      // The material action restores its panel after its confirmation closes.
+      if (reopenMaterials && !document.querySelector(".study-course-dialog[open]")) materials.showModal();
     }
     if (preferencesOpen && previousSidebar?.dataset.sidebarContext === root.querySelector(".sidebar")?.dataset.sidebarContext) {
       const prefs = root.querySelector(".study-preferences");

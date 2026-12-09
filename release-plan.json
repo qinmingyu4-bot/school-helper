@@ -1,13 +1,8 @@
 {
-  "previousCommit": "847d6bd93909458daaf71a1b817560dd71c7a8cc",
-  "previousVersion": "1.33.1",
-  "version": "1.34.0",
-  "level": "minor",
-  "reason": "Promote four accepted beta features for Study replies, classmate photos and classroom notes.",
-  "features": [
-    "study-reply-illustrations",
-    "study-answer-depth-and-bold-labels",
-    "classmate-inline-images",
-    "classroom-note-material-imports"
-  ]
+  "previousCommit": "6421dc437edcac4de441e23946b6e4bc228c71d3",
+  "previousVersion": "1.34.0",
+  "version": "1.34.1",
+  "level": "patch",
+  "reason": "Keep the existing daily AI cost display stable across total-cost range changes and show when the amounts were retrieved.",
+  "features": []
 }

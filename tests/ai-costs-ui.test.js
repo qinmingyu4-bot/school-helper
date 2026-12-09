@@ -64,64 +64,99 @@ test('official total stays authoritative and historical versus new gaps remain v
   assert.match(costs.content.innerHTML,/上次成功同步/);assert.doesNotMatch(usage.content.innerHTML,/0\.662639|AI 估算成本/);
 });
 
-test('daily costs are visible before the range report and distinguish zero from missing billing data', async () => {
+test('cost filters keep the daily snapshot until refresh and distinguish zero from missing billing data', async () => {
   i18n.setLanguage('en', false);
-  const usage = host(), costs = host(), calls = [];
+  const usage = host(), costs = host(), requests = [];
   const context = { StudyBridgeI18n: i18n, document: {}, AbortController };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(require.resolve('../public/admin-usage'), 'utf8'), context);
-  const through = '2026-11-22';
+  const through = '2026-12-09';
   const days = [
-    { day: '2026-11-15', amountUsd: 7.38 },
-    { day: through, amountUsd: 0 },
-    { day: '2026-11-21', amountUsd: 0.0142 },
-    { day: '2026-11-16', amountUsd: 2.37 }
+    { day: '2026-12-02', amountUsd: 7.38 },
+    { day: through, amountUsd: 0.068667 },
+    { day: '2026-12-08', amountUsd: 0.035609 },
+    { day: '2026-12-03', amountUsd: 0 }
   ];
-  const data = { from: '2026-11-16', through, since: '2026-11-16T00:00:00Z', trend: [], features: [],
+  const data = { from: '2026-12-03', through, since: '2026-11-20T00:00:00Z', trend: [], features: [],
     firstStudy: { reached: 0, eligible: 0 }, retention: { day1: { reached: 0, eligible: 0 }, day7: { reached: 0, eligible: 0 } },
-    aiCosts: { sources: [], official: { status: 'available', amountUsd: 9.7642, items: [], days } } };
-  let finishRange, refreshRange;
+    aiCosts: { sources: [], official: { status: 'available', amountUsd: 0.267362, items: [], days,
+      fetchedAt: '2026-12-09T04:29:00Z' } } };
+  const report = (official) => ({ ...data, aiCosts: { ...data.aiCosts, official: { ...data.aiCosts.official, ...official } } });
   const ui = context.StudyBridgeAdminUsage.create({
     root: { querySelector: (selector) => selector === '[data-admin-costs]' ? costs : usage }, getAdmin: () => 'owner',
-    api: (path) => {
-      calls.push(path);
-      if (path.includes('period=30')) return new Promise((resolve, reject) => {
-        if (finishRange) refreshRange = { resolve, reject };
-        else finishRange = resolve;
-      });
-      return Promise.resolve(data);
-    }
+    api: (path) => path.includes('/ai-costs?') ? new Promise((resolve, reject) => requests.push({ path, resolve, reject }))
+      : Promise.resolve(data)
   });
-  ui.sync(); await flush();
+  const click = (adminUsageDays) => costs.onclick({ target: { closest: () => ({ dataset: { adminUsageDays } }) } });
+
+  ui.sync();
+  assert.equal(requests[0].path, '/api/admin/ai-costs?period=7');
+  requests[0].resolve(data);
+  await flush();
   assert.match(ui.html(), /Today&#39;s AI cost[\s\S]*data-admin-daily-cost[\s\S]*Total AI cost/);
+  const initialDaily = costs.daily.innerHTML;
+  assert.match(initialDaily, /<strong>USD\s0\.068667<\/strong>/);
+  assert.match(initialDaily, /UTC.*Today&#39;s data may be delayed/);
+  assert.match(initialDaily, /Retrieved at <time datetime="2026-12-09T04:29:00Z"/);
+  assert.match(initialDaily, /2026-12-08.*USD\s0\.035609.*2026-12-03/);
+  assert.doesNotMatch(initialDaily, /2026-12-02|billing sync pending/);
+
+  click('30');
+  assert.equal(requests[1].path, '/api/admin/ai-costs?period=30');
+  assert.equal(costs.daily.innerHTML, initialDaily);
+  const newerDays = days.map(row => row.day === through ? { ...row, amountUsd: 0.227345 } : row);
+  const newerReport = report({ amountUsd: 0.42604, fetchedAt: '2026-12-09T04:34:00Z', days: newerDays });
+  requests[1].resolve({ ...newerReport, from: '2026-11-10', aiCosts: { ...newerReport.aiCosts,
+    official: { ...newerReport.aiCosts.official, amountUsd: 26.88107, from: '2026-11-10' } } });
+  await flush();
+  assert.match(costs.content.innerHTML, /Total AI cost \(official spend\)<\/dt><dd>USD\s26\.88107/);
+  assert.equal(costs.daily.innerHTML, initialDaily);
+
+  click('7');
+  requests[2].reject(new Error('Range request failed'));
+  await flush();
+  assert.match(costs.content.innerHTML, /refresh/i);
+  assert.equal(costs.daily.innerHTML, initialDaily);
+  click('7');
+  requests[3].resolve(data);
+  await flush();
+  assert.equal(costs.daily.innerHTML, initialDaily);
+
+  click();
+  requests[4].reject(new Error('Refresh failed'));
+  await flush();
+  assert.match(costs.daily.innerHTML, /Could not refresh daily costs/);
+  assert.match(costs.daily.innerHTML, /<strong>USD\s0\.068667<\/strong>/);
+  assert.match(costs.content.innerHTML, /USD\s0\.267362/);
+
+  click();
+  requests[5].resolve(newerReport);
+  await flush();
+  assert.match(costs.daily.innerHTML, /<strong>USD\s0\.227345<\/strong>/);
+  assert.match(costs.daily.innerHTML, /Retrieved at <time datetime="2026-12-09T04:34:00Z"/);
+  assert.doesNotMatch(costs.daily.innerHTML, /Could not refresh daily costs/);
+
+  click();
+  requests[6].resolve(report({ days: days.map(row => row.day === through ? { ...row, amountUsd: 0 } : row) }));
+  await flush();
   assert.match(costs.daily.innerHTML, /<strong>USD\s0\.00<\/strong>/);
-  assert.match(costs.daily.innerHTML, /UTC.*Today&#39;s data may be delayed/);
   assert.doesNotMatch(costs.daily.innerHTML, /billing sync pending/);
-  assert.match(costs.daily.innerHTML, /2026-11-21.*USD\s0\.0142.*2026-11-16/);
-  assert.doesNotMatch(costs.daily.innerHTML, /2026-11-15|<details|USD\s9\.7642/);
-  assert.deepEqual(calls, ['/api/admin/ai-costs?period=7', '/api/admin/usage?days=7']);
-  costs.onclick({ target: { closest: () => ({ dataset: { adminUsageDays: '30' } }) } });
-  assert.match(costs.daily.innerHTML, /<strong>USD\s0\.00<\/strong>/);
-  finishRange({ ...data, aiCosts: { ...data.aiCosts, official: { ...data.aiCosts.official,
-    from: '2026-11-16', through: '2026-11-21', coverageLimited: true, missingDays: 1, stale: true,
-    days: days.filter((row) => row.day !== through) } } });
+
+  click();
+  requests[7].resolve(report({ from: '2026-12-03', through: '2026-12-08', coverageLimited: true, missingDays: 1,
+    stale: true, days: days.filter(row => row.day !== through) }));
   await flush();
   assert.match(costs.daily.innerHTML, /<strong>USD\s0\.00<\/strong>/);
   assert.match(costs.daily.innerHTML, /billing sync pending/);
-  assert.match(costs.daily.innerHTML, /2026-11-21.*USD\s0\.0142/);
   assert.match(costs.content.innerHTML, /Synced official spend/);
   assert.match(costs.content.innerHTML, /with 1 still missing official data/);
-  const refresh = () => costs.onclick({ target: { closest: () => ({ dataset: {} }) } });
-  refresh();
-  assert.match(costs.content.innerHTML, /Synced official spend/);
-  refreshRange.reject(new Error('Temporary network failure'));
+
+  click('30');
+  const nextDay = '2026-12-10';
+  requests[8].resolve({ ...report({ through: nextDay, fetchedAt: '2026-12-10T00:05:00Z',
+    days: [...newerDays, { day: nextDay, amountUsd: 0.01 }] }), through: nextDay });
   await flush();
-  assert.match(costs.content.innerHTML, /Synced official spend/);
-  refresh();
-  refreshRange.resolve({ ...data, aiCosts: { ...data.aiCosts, official: { ...data.aiCosts.official,
-    days: days.map(row => row.day === through ? { ...row, amountUsd: 0.25 } : row) } } });
-  await flush();
-  assert.match(costs.daily.innerHTML, /<strong>USD\s0\.25<\/strong>/);
-  assert.doesNotMatch(costs.daily.innerHTML, /billing sync pending/);
+  assert.match(costs.daily.innerHTML, /<strong>USD\s0\.01<\/strong>/);
+  assert.match(costs.daily.innerHTML, /Retrieved at <time datetime="2026-12-10T00:05:00Z"/);
   i18n.setLanguage('zh-CN', false);
 });

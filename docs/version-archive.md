@@ -1,5 +1,10 @@
 # StudyBridge Version Archive
 
+## 1.34.1 — 2026-12-09 — Daily AI cost display
+
+- PATCH from 1.34.0 (`6421dc437edcac4de441e23946b6e4bc228c71d3`). Changing the total-cost range keeps the same daily OpenAI figures. The daily snapshot shows its read time and can be refreshed. Source: `bee0784868e7f43cc7cd0035025d41a491701dde`.
+- The targeted browser-logic regression covers range switches, request failures, explicit refresh, and UTC rollover. The release uses the existing CI and AWS health checks. Code rollback target: `6421dc437edcac4de441e23946b6e4bc228c71d3`.
+
 ## 1.34.0 — 2026-12-08 — Study replies, chat photos and classroom notes
 
 - MINOR from 1.33.1 (`847d6bd`). Study replies adapt their detail to the question and selected effort, render Chinese bold labels, and can include up to three optional reference images with source links.

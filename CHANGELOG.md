@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.34.1 — 2026-12-09 — Daily AI cost display
+
+- PATCH from 1.34.0 (`6421dc4`). Keep today's official AI cost and the daily figures stable while changing the total-cost range. Show the daily snapshot's read time and refresh it when requested.
+
 ## 1.34.0 — 2026-12-08 — Study replies, chat photos and classroom notes
 
 - MINOR from 1.33.1 (`847d6bd`). Study replies adapt their detail to the question and selected effort, render Chinese bold labels, and can include up to three optional reference images with source links.

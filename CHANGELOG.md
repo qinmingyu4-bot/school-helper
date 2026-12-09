@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Shared release acceptance
+
+- Sync pending-release acceptance across the private beta and production consoles. Refresh open review panels automatically and preserve valid existing beta marks without restoring marks explicitly cleared on production.
+
 ## 1.34.1 — 2026-12-09 — Daily AI cost display
 
 - PATCH from 1.34.0 (`6421dc4`). Keep today's official AI cost and the daily figures stable while changing the total-cost range. Show the daily snapshot's read time and refresh it when requested.

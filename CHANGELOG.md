@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Daily AI cost display (private beta)
+
+- Keep the daily official AI cost stable while switching total-cost ranges, and show when the daily amounts were retrieved.
+
 ## Unreleased — Upcoming tasks in Study (private beta)
 
 - Preview the next three upcoming tasks from the Study reminder card, then expand the full list or open Schedule. Preserve the disclosure level during schedule refreshes.

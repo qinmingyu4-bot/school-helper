@@ -1,5 +1,22 @@
 [
   {
+    "id": "admin-daily-ai-cost-range",
+    "commit": "bee0784868e7f43cc7cd0035025d41a491701dde",
+    "betaDate": "2026-12-09",
+    "area": [
+      "开发者端",
+      "Developer dashboard"
+    ],
+    "title": [
+      "今日 AI 成本显示稳定",
+      "Stable daily AI costs"
+    ],
+    "detail": [
+      "切换总成本的统计区间时保留今日金额，并显示官方账单读取时间。",
+      "Keep the displayed daily cost steady when switching the total-cost range, and show when the official figures were retrieved."
+    ]
+  },
+  {
     "id": "study-upcoming-tasks",
     "commit": "357219fa34f3d794b12a60ec9a55fe0f9489827e",
     "betaDate": "2026-12-08",

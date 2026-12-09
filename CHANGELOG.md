@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Classroom note ink colors
+
+- Show distinct pen and highlighter presets with a visible selection ring and keep a separate color for each tool. Custom colors remain available.
+
 ## Unreleased — Classroom notes lasso deletion
 
 - Delete selected pen and highlighter strokes from the toolbar or with Delete or Backspace. Undo or redo the deletion as one step.

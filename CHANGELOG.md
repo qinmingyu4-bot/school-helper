@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Shared release acceptance
+
+- Share pending-release acceptance across the production and private-beta consoles. Open workspaces refresh automatically, and the beta imports applicable older marks while preserving explicit clears.
+
 ## Unreleased — Weekly schedule draft counts
 
 - Expand weekly plans with a stated number of occurrences into dated drafts. Resolve next week from the account's local date and keep the stated time for each draft.

@@ -1095,6 +1095,9 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 重试加载|Retry loading
 课程资料暂时无法刷新，聊天仍可使用。|Course materials could not be refreshed. Chat is still available.
 正在加载课程资料…|Loading course materials…
+删除课程资料|Delete course material
+删除课程资料：{0}|Delete course material: {0}
+删除“{0}”及其课堂批注？此操作无法撤销。|Delete “{0}” and its classroom annotations? This cannot be undone.
 {0} 的对话|Chats for {0}
 在 {0} 下新增对话|New chat in {0}
 新增对话|New chat

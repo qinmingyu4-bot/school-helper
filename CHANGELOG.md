@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.36.0 — 2026-12-09 — Course and chat directory layout
+
+- MINOR from 1.35.0. Main chat has its own entry. Rounded course groups show their conversation histories and keep new chat one click away. Each course or conversation has its own menu for management actions.
+
 ## 1.35.0 — 2026-12-09 — Study chat and classroom notebooks
 
 - MINOR from 1.34.3 (`6a87b9a0cb6d6346d6b144661f74034d6b052de3`).

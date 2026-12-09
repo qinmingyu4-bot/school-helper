@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.35.0";
+  const VERSION = "1.36.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -769,11 +769,13 @@
     const courses = courseChats.visibleCourses(state.courses);
     return ui.html`
       <section class="side-section study-course-directory" data-doc-dropzone="true">
-        <div class="section-title"><b>课程与聊天</b><button data-action="add-course">新增</button></div>
+        <div class="directory-heading"><b>课程与聊天</b></div>
+        <button class="course-item directory-main-chat ${isGeneralChat() ? "active" : ""}" data-action="select-course" data-id="${chatSpaces.general.id}" ${isGeneralChat() ? 'aria-current="page"' : ""}>
+          <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H9l-5 2 1.2-4.5A7.5 7.5 0 0 1 11.5 4h1a7.5 7.5 0 0 1 7.5 7.5Z"/><path d="M9 10h7m-7 3h4"/></svg></i>
+          <b>${ui.text(chatSpaces.general.name)}</b><small>${ui.text(chatSpaces.general.term)}</small>
+        </button>
+        <div class="directory-section-title"><b>我的课程</b><button type="button" data-action="add-course"><i aria-hidden="true">＋</i>新增课程</button></div>
         <div class="course-list">
-          <button class="course-item ${isGeneralChat() ? "active" : ""}" data-action="select-course" data-id="${chatSpaces.general.id}">
-            <b>${ui.text(chatSpaces.general.name)}</b><small>${ui.text(chatSpaces.general.term)}</small>
-          </button>
           ${courses.length ? courses.map(courseFolderHtml).join("") : ui.html`<p class="muted">还没有课程。导入课表可自动添加，也可点击新增。</p>`}
         </div>
       </section>
@@ -964,19 +966,34 @@
     const rows = state.courseConversations[course.id] ?? [{ id: "default", title: ui.text("默认对话") }];
     const failed = state.courseConversationErrors[course.id];
     const pending = courseFolderLoads.has(course.id);
-    return ui.html`<section class="course-folder" aria-label="${esc(course.name)} 的对话">
+    const courseKey = encodeURIComponent(course.id);
+    const courseActionsId = "course-actions:" + courseKey;
+    return ui.html`<section class="course-folder" data-current-course="${state.activeCourseId === course.id}" aria-label="${esc(course.name)} 的对话">
       <div class="course-folder-heading">
-        <button data-action="toggle-course" data-id="${esc(course.id)}" aria-expanded="${open}" aria-label="${open ? ui.text("收起") : ui.text("展开")}${esc(course.name)}">${open ? "▾" : "▸"}</button>
+        <button class="directory-disclosure" data-action="toggle-course" data-id="${esc(course.id)}" aria-expanded="${open}" aria-label="${open ? ui.text("收起") : ui.text("展开")}${esc(course.name)}"><i aria-hidden="true"></i></button>
         <button class="course-folder-name" data-action="select-course" data-id="${esc(course.id)}"><b>${esc(course.name)}</b>${course.term && course.term !== "Current term" ? `<small>${esc(course.term)}</small>` : ""}</button>
-        <button data-action="new-conversation" data-id="${esc(course.id)}" aria-label="在 ${esc(course.name)} 下新增对话" title="新增对话">＋</button>
-        <button class="course-archive-action" data-action="archive-course" data-id="${esc(course.id)}" aria-label="存档课程 ${esc(course.name)}" title="存档课程"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9h16v11H4zM3 4h18v5H3zM9 13h6"/></svg></button>
-        <button data-action="delete-course" data-id="${esc(course.id)}" aria-label="删除课程 ${esc(course.name)}" title="删除课程">×</button>
+        <button class="directory-add-chat" data-action="new-conversation" data-id="${esc(course.id)}" aria-label="在 ${esc(course.name)} 下新增对话" title="新增对话">＋</button>
+        ${directoryMoreButton(courseActionsId, course.name)}
+      </div>
+      <div class="directory-actions" id="${esc(courseActionsId)}" hidden>
+        <button data-action="archive-course" data-id="${esc(course.id)}">存档课程</button>
+        <button data-action="delete-course" data-id="${esc(course.id)}">删除课程</button>
       </div>
       ${open ? `<div class="course-chat-list">${failed ? `<div class="course-chat-status" role="status">${esc(ui.text("对话列表暂时无法加载。"))}<button type="button" data-action="retry-course" data-id="${esc(course.id)}">${ui.text("重试刷新")}</button></div>` : !rows.length ? `<p class="course-chat-status" role="status">${esc(ui.text(pending ? "正在加载对话…" : "暂无对话，点击＋新建。"))}</p>` : ""}${rows.map((chat) => {
+        const chatActionsId = "chat-actions:" + courseKey + ":" + encodeURIComponent(chat.id);
         const renaming = state.renamingConversation?.courseId === course.id && state.renamingConversation.id === chat.id;
         return renaming ? ui.html`<div class="course-chat-rename"><input id="conversationRename" data-course="${esc(course.id)}" data-conversation="${esc(chat.id)}" aria-label="对话标题" maxlength="120" value="${esc(state.renamingConversation.title ?? chat.title)}"><div><button data-action="save-conversation-name" data-id="${esc(course.id)}" data-conversation="${esc(chat.id)}">保存标题</button><button data-action="cancel-conversation-name">取消</button></div></div>`
-          : ui.html`<div class="course-chat-row ${state.activeCourseId === course.id && state.activeConversationId === chat.id ? "active" : ""}"><button class="course-chat-title" data-action="select-conversation" data-id="${esc(course.id)}" data-conversation="${esc(chat.id)}" title="${esc(chat.title)}" ${state.activeCourseId === course.id && state.activeConversationId === chat.id ? 'aria-current="page"' : ""}>${esc(chat.title)}</button><button data-action="rename-conversation" data-id="${esc(course.id)}" data-conversation="${esc(chat.id)}" aria-label="重命名对话 ${esc(chat.title)}" title="重命名">✎</button><button data-action="delete-conversation" data-id="${esc(course.id)}" data-conversation="${esc(chat.id)}" aria-label="删除对话 ${esc(chat.title)}" title="删除对话">×</button></div>`;
+          : ui.html`<div class="directory-chat-entry"><div class="course-chat-row ${state.activeCourseId === course.id && state.activeConversationId === chat.id ? "active" : ""}"><button class="course-chat-title" data-action="select-conversation" data-id="${esc(course.id)}" data-conversation="${esc(chat.id)}" title="${esc(chat.title)}" ${state.activeCourseId === course.id && state.activeConversationId === chat.id ? 'aria-current="page"' : ""}>${esc(chat.title)}</button>${directoryMoreButton(chatActionsId, chat.title)}</div>
+            <div class="directory-actions" id="${esc(chatActionsId)}" hidden>
+              <button data-action="rename-conversation" data-id="${esc(course.id)}" data-conversation="${esc(chat.id)}">重命名</button>
+              <button data-action="delete-conversation" data-id="${esc(course.id)}" data-conversation="${esc(chat.id)}">删除对话</button>
+            </div></div>`;
       }).join("")}</div>` : ""}</section>`;
+  }
+
+  function directoryMoreButton(id, name) {
+    const label = esc(ui.text("更多") + " · " + name);
+    return `<button type="button" class="directory-more" data-action="directory-more" aria-label="${label}" title="${label}" aria-expanded="false" aria-controls="${esc(id)}"><svg aria-hidden="true" viewBox="0 0 20 16"><circle cx="4" cy="8" r="1.5"/><circle cx="10" cy="8" r="1.5"/><circle cx="16" cy="8" r="1.5"/></svg></button>`;
   }
 
   function courseHistoryPicker(courseId) {
@@ -3679,6 +3696,20 @@
         localStorage.setItem("studybridge.tool", state.tool);
         await loadPage("tools");
         if (state.user?.id === userId && state.page === "tools" && state.tool === "notes") await window.StudyBridgeCourseNotes.openCourse(courseId);
+        return;
+      }
+      if (action === "directory-more") {
+        const target = document.getElementById(button.getAttribute("aria-controls"));
+        const directory = button.closest(".study-course-directory");
+        if (!target || !directory?.contains(target)) return;
+        const open = target.hidden;
+        for (const other of directory.querySelectorAll('.directory-more[aria-expanded="true"]')) {
+          other.setAttribute("aria-expanded", "false");
+          const actions = document.getElementById(other.getAttribute("aria-controls"));
+          if (actions) actions.hidden = true;
+        }
+        button.setAttribute("aria-expanded", String(open));
+        target.hidden = !open;
         return;
       }
       if (action === "show-main-menu") {

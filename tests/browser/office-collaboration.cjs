@@ -240,6 +240,21 @@ async function checkHeavyCourse(page, context, base) {
     if (await materials.isVisible()) await materials.locator('[data-action="close-course-materials"]').click();
     const old = page.locator(`.course-chat-title[data-id="${id}"][aria-current="page"]`);
     const oldId = await old.getAttribute("data-conversation");
+    const folder = page.locator('.course-folder[data-current-course="true"]').filter({ has: old });
+    const courseMore = folder.locator(".course-folder-heading .directory-more");
+    const chatMore = folder.locator(".course-chat-row.active .directory-more");
+    const archive = folder.locator('[data-action="archive-course"]');
+    const rename = folder.locator('[data-action="rename-conversation"]:visible');
+    assert.equal(await archive.isVisible(), false);
+    await courseMore.press("Enter");
+    await archive.waitFor();
+    await chatMore.click();
+    await rename.waitFor();
+    assert.equal(await archive.isVisible(), false);
+    await chatMore.click();
+    assert.equal(await rename.count(), 0);
+    assert.ok(await folder.evaluate(node => parseFloat(getComputedStyle(node).borderTopLeftRadius) >= 12));
+
     await page.locator('.course-chat-actions [data-action="new-conversation"]').click();
     await page.waitForFunction(id => document.querySelector("#workspace").dataset.conversationId !== id, oldId);
     await page.locator(`.course-chat-title[data-id="${id}"][data-conversation="${oldId}"]`).click();

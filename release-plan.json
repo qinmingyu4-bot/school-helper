@@ -1,19 +1,10 @@
 {
-  "previousCommit": "6a87b9a0cb6d6346d6b144661f74034d6b052de3",
-  "previousVersion": "1.34.3",
-  "version": "1.35.0",
+  "previousCommit": "4e2c72fcd471a54a2bee3a6eae38b89dcbe3743e",
+  "previousVersion": "1.35.0",
+  "version": "1.36.0",
   "level": "minor",
-  "reason": "Release interactive practice exams, classroom notebook paper and ink tools, and accepted Study chat navigation and composer updates.",
+  "reason": "Release the redesigned course and chat directory with distinct course groups and contextual management menus.",
   "features": [
-    "interactive-practice-exams",
-    "classroom-note-ink-colors",
-    "classroom-lasso-delete",
-    "study-course-materials-button-layout",
-    "study-tool-previews",
-    "study-main-chat-entry",
-    "study-course-chat-sidebar",
-    "classroom-paper-templates",
-    "classroom-ink-navigation",
-    "study-composer-layout"
+    "study-course-directory-design"
   ]
 }

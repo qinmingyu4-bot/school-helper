@@ -1,5 +1,22 @@
 [
   {
+    "id": "interactive-practice-exams",
+    "commit": "2c247306bce3d3413a80fa49090a01ef632e3695",
+    "betaDate": "2026-12-09",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "对话内互动模拟试卷",
+      "Interactive practice exams in chat"
+    ],
+    "detail": [
+      "默认生成英文试卷，在 AI 回复中直接点选紧凑的选项或填写简答题。交卷后在同一段对话查看 AI 批改和参考答案，可按需获取逐题详解。",
+      "Generate English practice papers, select compact choices or enter written answers in the AI reply, then submit for in-chat feedback and an optional detailed review."
+    ]
+  },
+  {
     "id": "classroom-note-ink-colors",
     "commit": "36eb1bec20b643e4e997b175de8973549ffe46cd",
     "betaDate": "2026-12-09",

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep the developer dashboard’s daily OpenAI costs stable when switching total-cost ranges, and show the read time for the daily figures.
+
 ## 1.34.0 — 2026-12-08 — Study replies, chat photos and classroom notes
 
 - MINOR from 1.33.1 (`847d6bd`). Study replies adapt their detail to the question and selected effort, render Chinese bold labels, and can include up to three optional reference images with source links.

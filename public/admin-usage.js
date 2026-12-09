@@ -33,7 +33,7 @@
     const today = daily.find((row) => row.day === day)?.amountUsd;
     const todaySynced = Number.isFinite(today);
     const notes = ["OpenAI 官方消费", "UTC"];
-    if (target.error) notes.push("无法刷新每日成本");
+    if (target.dailyError) notes.push("无法刷新每日成本");
     else if (!report) notes.push("正在读取使用数据…");
     else if (official?.status === "not_configured") notes.push("尚未连接官方账单");
     else if (!available) notes.push("官方账单暂不可用");
@@ -45,9 +45,11 @@
     const first = Date.parse(day) - 6 * 86400000;
     const recent = daily.filter((row) => row.day < day && Date.parse(row.day) >= first && Number.isFinite(row.amountUsd))
       .sort((a, b) => b.day.localeCompare(a.day));
+    const fetchedAt = available && official.fetchedAt;
+    const readTime = fetchedAt ? `<time datetime="${esc(fetchedAt)}">${esc(date(fetchedAt, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }))}</time>` : "";
     return `<div class="admin-daily-cost-headline">
       <strong>${esc(money(todaySynced ? today : 0))}</strong>
-      <small>${[...(day ? [esc(dayLabel(day))] : []), ...notes.map(label)].join(" · ")}</small>
+      <small>${[...(day ? [esc(dayLabel(day))] : []), ...notes.map(label), ...(readTime ? [`${label("读取时间")} ${readTime}`] : [])].join(" · ")}</small>
     </div>${recent.length ? `<dl class="admin-daily-cost-days" aria-label="${label("近 7 天每日成本")}">${recent.map((row) =>
       `<div><dt><time datetime="${esc(row.day)}">${esc(dayLabel(row.day))}</time></dt><dd>${esc(money(row.amountUsd))}</dd></div>`).join("")}</dl>` : ""}`;
   }
@@ -206,12 +208,14 @@
       }
     }
 
-    async function load(target) {
+    async function load(target, refreshDaily = false) {
+      const updateDaily = target.costsOnly && (refreshDaily || !target.dailyReport);
       target.controller?.abort();
       const controller = new AbortController();
       target.controller = controller;
       target.pending = true;
       target.error = false;
+      if (updateDaily) target.dailyError = false;
       const request = ++target.request;
       render(target);
       try {
@@ -219,10 +223,16 @@
         const data = await api(`${path}?${target.costsOnly ? "period" : "days"}=${target.days}`, { signal: controller.signal });
         if (active() && request === target.request && (target === panel || target === costPanel || target === detail)) {
           target.data = data;
-          if (target.costsOnly) target.dailyReport = data;
+          if (updateDaily || (target.costsOnly && data.through > target.dailyReport.through)) {
+            target.dailyReport = data;
+            target.dailyError = false;
+          }
         }
       } catch {
-        if (!controller.signal.aborted) target.error = true;
+        if (!controller.signal.aborted) {
+          target.error = true;
+          if (updateDaily) target.dailyError = true;
+        }
       } finally {
         if (active() && request === target.request && (target === panel || target === costPanel || target === detail)) {
           target.pending = false;
@@ -243,7 +253,7 @@
         else if (!target.userId) period = days;
         target.data = null;
       }
-      void load(target);
+      void load(target, !selection);
     }
 
     function setExpanded(userId, expanded) {

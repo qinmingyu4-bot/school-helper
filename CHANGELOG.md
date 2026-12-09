@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Shared release acceptance
+
+- Sync pending-release acceptance across the private beta and production consoles. Refresh open review panels automatically and preserve valid existing beta marks without restoring marks explicitly cleared on production.
+
 ## Unreleased — Interactive practice papers
 
 - Generate English exam-style papers in Study chat. Choose options or type written answers in the reply, then submit for AI grading with an optional detailed review. Retain draft answers in the current browser session.

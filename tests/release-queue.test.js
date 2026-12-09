@@ -32,6 +32,85 @@ test("read live deployments on subsequent checks and distinguish missing evidenc
   assert.deepEqual(await createReleaseQueue({ beta:false, betaCatalogPath:"/nonexistent-beta/release-queue.json" })(), { unavailable:"beta" });
 });
 
+test("open review panels refresh quietly and ignore a read started before a local change", async () => {
+  const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
+  const section = source.slice(source.indexOf("  let releaseQueueView ="), source.indexOf("  function adminPage("));
+  const state = { user: { id: "reviewer" }, mode: "admin" };
+  const document = { hidden: false, activeElement: null };
+  let rendered = "";
+  let paints = 0;
+  const panel = {
+    contains: () => false, querySelector: () => null,
+    set outerHTML(html) { rendered = html; paints++; }
+  };
+  let accepted = false;
+  let starts = 0;
+  let resolveSlowRead;
+  let slow = false;
+  const checked = () => /data-release-acceptance="[^"]+"[^>]* checked/.test(rendered);
+  const report = accepted => ({ version: shipped().version, checkedAt: new Date().toISOString(),
+    pending: [{ ...catalog[0], accepted }], csrfToken: "session-token" });
+  const vm = require("node:vm");
+  const context = vm.createContext({
+    state, document, ui: require("../public/i18n"), esc: String, formatDate: String,
+    canAccessAdminConsole: () => true, canManageInvites: () => true, $: () => panel,
+    api: async (_, options) => {
+      if (options?.method === "PUT") {
+        accepted = options.body.accepted;
+        return { accepted };
+      }
+      starts++;
+      if (slow) return new Promise(resolve => { resolveSlowRead = resolve; });
+      return report(accepted);
+    }
+  });
+  vm.runInContext(section, context);
+  await context.refreshReleaseQueue();
+  assert.equal(checked(), false);
+  accepted = true;
+  document.hidden = true;
+  await context.syncVisibleReleaseQueue();
+  assert.equal(starts, 1);
+  document.hidden = false;
+  await context.syncVisibleReleaseQueue();
+  assert.equal(checked(), true);
+  const unchangedPaints = paints;
+  await context.syncVisibleReleaseQueue();
+  assert.equal(paints, unchangedPaints);
+
+  slow = true;
+  const refresh = context.syncVisibleReleaseQueue();
+  await context.saveReleaseAcceptance({ dataset: { releaseAcceptance: catalog[0].id }, checked: false });
+  resolveSlowRead(report(true));
+  await refresh;
+  assert.equal(checked(), false);
+});
+
+test("DynamoDB legacy import preserves saved marks and cannot overwrite a concurrent uncheck", async () => {
+  const { StudyBridgeDatabase } = require("../lib/database");
+  const { DynamoStore } = require("../lib/aws-dynamodb");
+  const store = Object.create(DynamoStore.prototype);
+  const rows = new Map([
+    ["old-mark", { revision: "old-mark" }],
+    ["cleared", { revision: "cleared", accepted: false }]
+  ]);
+  store.query = async () => [...rows.values()];
+  store.call = async (action, { Item, ConditionExpression }) => {
+    assert.equal(action, "PutItem");
+    assert.equal(ConditionExpression, "attribute_not_exists(pk)");
+    const revision = Item.sk.S;
+    if (revision === "raced") {
+      rows.set(revision, { revision, accepted: false });
+      throw Object.assign(new Error("Concurrent clear"), { code: "ConditionalCheckFailedException" });
+    }
+    rows.set(revision, JSON.parse(Item.data.S));
+  };
+  const db = new StudyBridgeDatabase();
+  db.dynamo = store;
+  const accepted = await db.acceptedReleaseRevisions(["cleared", "raced", "imported"]);
+  assert.deepEqual(accepted, ["old-mark", "imported"]);
+});
+
 test("private beta sample courses are not a pending main-site feature", () => {
   const row = { ...catalog[0], id: "beta-sample-courses" };
   assert.deepEqual(compare([row], { version: "1.29.1", ids: [] }, new Date()).pending, []);

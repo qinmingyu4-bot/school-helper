@@ -70,6 +70,59 @@ test("personal plans and deadlines retain end times, notes and incomplete fields
   assert.equal(parseInput('{"items":[],"clarification":"请补充重复结束日期"}', "UTC").clarification, "请补充重复结束日期");
 });
 
+test("counted weekly plans expand from next week in the account's local date, including across New Year", () => {
+  const text = "下周开始 每周3 下午五点都是开会 一共五次";
+  const context = inputContext({ text, selectedDate: "2026-12-18", timeZone: "Asia/Shanghai" }, new Date("2026-12-09T04:34Z"));
+  assert.match(inputMessages(context)[0].content, /repeatWeekly:true/);
+  assert.match(inputMessages(context)[0].content, /first occurrence on 2026-12-16/);
+  const result = parseInput(JSON.stringify({
+    items: [{ title: "开会", kind: "EVENT", repeatWeekly: true, startsAt: "2026-12-23T17:00", evidence: text }],
+    clarification: "请问这每周三的会议持续到哪一天？"
+  }), context.timeZone, text, context.today);
+  assert.deepEqual(result.items.map(item => item.startsAt), [
+    "2026-12-16T17:00", "2026-12-23T17:00", "2026-12-30T17:00", "2027-01-06T17:00", "2027-01-13T17:00"
+  ]);
+  assert.ok(result.items.every(item => item.title === "开会" && item.timeZone === context.timeZone));
+  assert.equal(result.clarification, "");
+  assert.throws(() => parseInput(JSON.stringify({
+    items: [], clarification: "请问这每周三的会议持续到哪一天？"
+  }), context.timeZone, text, context.today), /已指定次数/);
+});
+
+test("counted overnight meetings keep local start and end clocks across daylight saving", () => {
+  const text = "Starting next week, every Saturday 11 pm to Sunday 1 am for three sessions";
+  const result = parseInput(JSON.stringify({ items: [{
+    title: "Study group", kind: "EVENT", repeatWeekly: true, evidence: text,
+    startsAt: "2027-03-13T23:00", endsAt: "2027-03-14T01:00"
+  }] }), "America/Toronto", text, "2027-03-04");
+  assert.deepEqual(result.items.map(({ startsAt, endsAt }) => [startsAt, endsAt]), [
+    ["2027-03-13T23:00", "2027-03-14T01:00"],
+    ["2027-03-20T23:00", "2027-03-21T01:00"],
+    ["2027-03-27T23:00", "2027-03-28T01:00"]
+  ]);
+});
+
+test("weekly counts preserve incomplete clocks and apply only to the plan that states them", () => {
+  const first = "下周开始每周三五点开会，共2次";
+  const second = "每周五上午九点有小组讨论";
+  const result = parseInput(JSON.stringify({
+    items: [{ title: "开会", kind: "EVENT", repeatWeekly: true, date: "2026-12-16", evidence: first }],
+    clarification: "小组讨论要安排几次或持续到哪一天？"
+  }), "Asia/Shanghai", first + "。" + second, "2026-12-09");
+  assert.deepEqual(result.items.map(item => item.date), ["2026-12-16", "2026-12-23"]);
+  assert.ok(result.items.every(item => !item.startsAt && item.timeAmbiguity.text === "五点"));
+  assert.match(result.clarification, /小组讨论/);
+  const row = { title: "开会", kind: "EVENT", repeatWeekly: true, startsAt: "2026-12-16T17:00" };
+  assert.throws(() => parseInput(JSON.stringify({ items: [row] }), "UTC", "每周3次开会", "2026-12-09"));
+  assert.throws(() => parseInput(JSON.stringify({ items: [{ ...row, evidence: second }, { ...row, repeatWeekly: false }] }), "UTC", first + "。" + second, "2026-12-09"));
+  const source = "每周三下午五点开会共30次，另有一次考试";
+  const overflow = parseInput(JSON.stringify({ items: [
+    { ...row, evidence: "每周三下午五点开会共30次" }, { title: "考试", kind: "DDL", startsAt: "2026-12-17T09:00" }
+  ] }), "UTC", source, "2026-12-09");
+  assert.deepEqual(overflow.items, []);
+  assert.match(overflow.clarification, /30 条安排/);
+});
+
 const wav = Buffer.from("524946461400000057415645666d742000000000", "hex");
 test("voice uploads validate bytes and limits and send a named multipart audio file", async () => {
   const file = audioUpload({ fileData: `data:audio/wav;base64,${wav.toString("base64")}` });

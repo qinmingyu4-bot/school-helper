@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Weekly schedule draft counts
+
+- Expand weekly plans with a stated number of occurrences into dated drafts. Resolve next week from the account's local date and keep the stated time for each draft.
+
 ## Unreleased — Interactive practice papers
 
 - Generate English exam-style papers in Study chat. Choose options or type written answers in the reply, then submit for AI grading with an optional detailed review. Retain draft answers in the current browser session.

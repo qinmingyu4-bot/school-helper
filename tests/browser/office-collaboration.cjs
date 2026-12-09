@@ -207,7 +207,7 @@ async function checkHeavyCourse(page, context, base) {
   await page.route(history, messagesRoute);
   try {
     await page.goto(base + "/app?page=study");
-    await page.locator(`[data-action="select-course"][data-id="${id}"]`).click();
+    await page.locator(`.course-folder-name[data-id="${id}"]`).click();
     const chat = page.locator(".study-workspace .chat-area");
     await chat.getByText(/Course chat 79/).waitFor();
     const input = page.locator("#chatInput");

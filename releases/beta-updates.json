@@ -1,5 +1,22 @@
 [
   {
+    "id": "classroom-lasso-delete",
+    "commit": "ed5a0bbfc2281c5dbdcca83307da508207098981",
+    "betaDate": "2026-12-09",
+    "area": [
+      "课堂笔记",
+      "Class notes"
+    ],
+    "title": [
+      "套索删除选中笔迹",
+      "Delete selected ink with Lasso"
+    ],
+    "detail": [
+      "圈选画笔或高亮笔迹后，点击工具栏的「删除」，也可按 Delete 或 Backspace。整组删除可一步撤销或重做。",
+      "Circle pen or highlighter strokes and select Delete, or press Delete or Backspace. Undo or redo the deletion as one step."
+    ]
+  },
+  {
     "id": "admin-daily-ai-cost-range",
     "commit": "bee0784868e7f43cc7cd0035025d41a491701dde",
     "betaDate": "2026-12-09",

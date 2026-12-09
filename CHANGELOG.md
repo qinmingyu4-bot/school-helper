@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Classroom notes lasso deletion
+
+- Delete selected pen and highlighter strokes from the toolbar or with Delete or Backspace. Undo or redo the deletion as one step.
+
 ## Unreleased — Daily AI cost display (private beta)
 
 - Keep the daily official AI cost stable while switching total-cost ranges, and show when the daily amounts were retrieved.

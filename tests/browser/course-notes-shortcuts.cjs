@@ -188,10 +188,15 @@ async function run() {
       await page.mouse.up();
     };
     await drawPath([[30,40],[45,48]]);
+    await page.locator('[data-mode=highlight]').click();
     await drawPath([[45,60],[63,65]]);
+    await page.locator('[data-mode=pen]').click();
     await drawPath([[210,70],[230,72]]);
     await page.locator('[data-mode=lasso]').click();
-    await drawPath([[15,30],[83,30],[85,80],[15,80],[15,30]]);
+    const selectInk = () => drawPath([[15,30],[83,30],[85,80],[15,80],[15,30]]);
+    const deleteInk = page.locator('[data-note=ink-delete]');
+    assert.equal(await deleteInk.isVisible(),false);
+    await selectInk();
     await page.locator('[data-ink-selection]').waitFor();
     const lines=paper.locator(':scope > polyline');
     const ink=()=>lines.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('points')));
@@ -208,7 +213,30 @@ async function run() {
     assert.deepEqual(await ink(),moved);
     await page.locator('[data-note=undo]').click();
     assert.deepEqual(await ink(),before);
-    for(let i=0;i<3;i++)await page.locator('[data-note=undo]').click();
+
+    const undoInk = page.locator('[data-note=undo]');
+    await selectInk();
+    const savedBeforeDelete = await page.evaluate(() => window.saved.length);
+    await deleteInk.click();
+    assert.deepEqual(await ink(),[before[2]]);
+    assert.equal(await deleteInk.isVisible(),false);
+    await page.waitForFunction(previous => window.saved.length > previous && window.saved.at(-1)?.length === 1, savedBeforeDelete);
+    await undoInk.click();
+    assert.deepEqual(await ink(),before);
+    await page.keyboard.press(redo);
+    assert.deepEqual(await ink(),[before[2]]);
+    await undoInk.click();
+    await page.keyboard.press('Delete');
+    assert.deepEqual(await ink(),before);
+
+    for (const key of ['Delete', 'Backspace']) {
+      await selectInk();
+      await page.keyboard.press(key);
+      assert.deepEqual(await ink(),[before[2]]);
+      await undoInk.click();
+      assert.deepEqual(await ink(),before);
+    }
+    for(let i=0;i<3;i++)await undoInk.click();
     await page.locator('[data-mode=sticky]').click();
     const canvas = page.locator('svg.note-ink');
     await canvas.click({position:{x:80,y:100}});

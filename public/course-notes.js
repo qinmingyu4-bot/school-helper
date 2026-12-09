@@ -106,6 +106,7 @@
       svg.insertAdjacentHTML('beforeend', `<rect data-ink-selection data-lasso-overlay x="${x-pad}" y="${y-pad}" width="${(box.right-box.left)*1000+2*pad}" height="${(box.bottom-box.top)*1000*ratio+2*pad}"/>`);
     }
     $('[data-note=ink-copy]').hidden = !box;
+    $('[data-note=ink-delete]').hidden = !box;
     const selected=(erasePreview || items)[selectedSticky];
     const stickySelected=selected?.type==='sticky';
     $('[data-sticky-tools]').hidden=!stickySelected;
@@ -785,6 +786,7 @@
       const action = button.dataset.note;
       if(action==='cancel-export') {if(exportJob)exportJob.canceled=true;return;}
       if(busy || (!action && !button.dataset.mode && !button.dataset.pickerToggle && !button.dataset.pickerOption && !button.dataset.importAction))return;
+      if (action==='ink-delete' && (pointer!==undefined || !selectedInk.length)) return;
       let locked=false;const operationEpoch=epoch;
       try {
         if (button.dataset.pickerToggle) {
@@ -800,7 +802,7 @@
         }
         if(action==='paper-new' || action==='paper-change'){showPaperDialog(action==='paper-change');return;}
         // Disabling a focused toolbar button can move keyboard focus to the document body.
-        if ((button.dataset.mode || ['undo','redo','save','sticky-delete','sticky-text'].includes(action)) && pdf) {
+        if ((button.dataset.mode || ['undo','redo','save','ink-delete','sticky-delete','sticky-text'].includes(action)) && pdf) {
           svg.focus({preventScroll:true});
         }
         finishGesture(false);busy=true;locked=true;syncControls();
@@ -814,6 +816,13 @@
           model.validate({version, items:items.concat(copies)});
           remember(); items.push(...copies); selectedInk=copies; changed();
           svg.focus({preventScroll:true});
+        }
+        if (action==='ink-delete') {
+          const selection = new Set(selectedInk);
+          remember();
+          items = items.filter(item => !selection.has(item));
+          selectedInk = [];
+          changed();
         }
         if(action==='paper-choice'){await selectPaper(button.dataset.paperChoice);return;}
         if(action==='paper-cancel'){$('[data-paper-dialog]').close();return;}
@@ -1118,7 +1127,10 @@
           if (key==='delete' || key==='backspace') action='media-delete';
           if (key==='enter' && items[selectedSticky].type==='mindmap') action='map-edit';
         }
-        if (selected && (key === 'delete' || key === 'backspace')) action = 'sticky-delete';
+        if (key === 'delete' || key === 'backspace') {
+          if (selected) action = 'sticky-delete';
+          else if (selectedInk.length) action = 'ink-delete';
+        }
         if (selected && key === 'enter') action = 'sticky-text';
       }
       if (!action) return;
@@ -1207,7 +1219,7 @@
     const icon=id=>`<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icons[id]}</svg>`;
     const button=(id,zh,en)=>`<button type="button" data-note="${id}"${icons[id]?` class="note-icon-button" aria-label="${t(zh,en)}" title="${t(zh,en)}"`:''}>${icons[id]?icon(id):t(zh,en)}</button>`;
     host.innerHTML=`<div class="note-picker"><div class="note-location">${picker('course',t('课程','Course'),t('选择课程','Choose a course'))}${picker('document',t('课程内容','Course content'),documentPlaceholder())}</div><div class="note-picker-actions"><span class="note-create-paper">${button('new-blank','新建空白笔记','New blank note')}<button type="button" data-note="paper-new" aria-haspopup="dialog">${t('模板','Paper')}<span class="note-paper-value"> · <span data-new-paper-name>${t(...paperNames[preferredPaper()])}</span></span> ▾</button></span><label class="note-upload"><span aria-hidden="true">＋</span>${t('导入文件','Import file')}<input data-upload aria-label="${t('导入课件、文档、PDF 或图片','Import slides, a document, PDF or image')}" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg"></label>${button('study','在学习区查看','View in Study')}</div></div>
-    <div data-imports class="note-import-list" aria-live="polite" hidden></div><p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['lasso','套索','Lasso'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<button type="button" data-note="ink-copy" hidden>${t('复制选中笔迹','Duplicate selected ink')}</button><input type="color" data-color value="${color}" aria-label="${t('颜色','Color')}"><select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
+    <div data-imports class="note-import-list" aria-live="polite" hidden></div><p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['lasso','套索','Lasso'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<button type="button" data-note="ink-copy" hidden>${t('复制选中笔迹','Duplicate selected ink')}</button><button type="button" data-note="ink-delete" aria-label="${t('删除选中笔迹','Delete selected ink')}" aria-keyshortcuts="Delete Backspace" hidden>${t('删除','Delete')}</button><input type="color" data-color value="${color}" aria-label="${t('颜色','Color')}"><select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
     <div class="note-navigation">${button('pages','页面','Pages')}${button('add-page','添加空白页','Add blank page')}${button('prev','上一页','Previous')}<input type="number" data-page min="1" value="1" aria-label="${t('页码','Page')}"><span data-total></span>${button('next','下一页','Next')}${button('zoom-out','缩小','Zoom out')}${button('zoom-in','放大','Zoom in')}${button('save','保存','Save')}${button('pdf','导出完整 PDF','Export PDF')}<button type="button" data-note="cancel-export" hidden>${t('取消导出','Cancel export')}</button>${button('focus','专注书写','Focus')}<details><summary>${t('更多','More')}</summary>${button('paper-change','更换整本纸张','Change notebook paper')}<a data-download-original download hidden>${t('下载原文件','Download original file')}</a>${button('image','导出当前页图片','Export page image')}${button('backup','导出草稿','Export draft')}${button('reload','重新读取云端','Reload cloud')}</details></div>
     <div class="note-pages-work"><nav data-page-list hidden aria-label="${t('页面','Pages')}"></nav><div class="note-scroll"><div class="note-sheet"><canvas></canvas><svg class="note-ink" tabindex="0" aria-keyshortcuts="Delete Backspace" xmlns="http://www.w3.org/2000/svg" aria-label="${t('课件标注画布','Annotation canvas')}"></svg></div></div></div>
     <div data-media-tools class="note-sticky-tools" hidden>${button('map-edit','编辑导图','Edit map')}${button('media-delete','删除选中对象','Delete selection')}<span>${t('浏览模式下拖动可移动，拖动边角可缩放。','In Browse, drag to move or drag an edge to resize.')}</span></div>

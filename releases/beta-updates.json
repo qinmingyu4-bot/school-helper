@@ -1,5 +1,22 @@
 [
   {
+    "id": "workspace-session-confirmation",
+    "commit": "8e8ab897eb6955b0489bbff687d40979c2144a10",
+    "betaDate": "2026-12-10",
+    "area": [
+      "登录",
+      "Sign-in"
+    ],
+    "title": [
+      "刷新后保持登录",
+      "Keep the workspace signed in on reload"
+    ],
+    "detail": [
+      "打开工作区前确认会话，旧正式服入口跳转 HTTPS。",
+      "Confirm the session before opening the workspace and redirect old production links to HTTPS."
+    ]
+  },
+  {
     "id": "study-course-directory-design",
     "commit": "78f5acdcd9010eec1fab39ac00b93186c7eb5ad2",
     "betaDate": "2026-12-08",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.36.1 — 2026-12-10 — Reliable sign-in on refresh
+
+- Redirect old public HTTP links to the official HTTPS site and confirm the browser session before opening the signed-in workspace. Course dialogs offer sign-in when a session expires.
+
 ## 1.36.0 — 2026-12-09 — Course and chat directory layout
 
 - MINOR from 1.35.0. Main chat has its own entry. Rounded course groups show their conversation histories and keep new chat one click away. Each course or conversation has its own menu for management actions.

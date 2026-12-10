@@ -66,7 +66,7 @@ test('successful sign-out confirms invalidation before clearing private client s
 for (const [page, key, id] of [['classmates', 'classmateChat', 'chat_123'], ['schedule', 'scheduleItem', 'event_123']]) {
   test(`password login resumes the exact ${page} notification after URL rewriting`, async () => {
     const h = harness('login'); h.context.location.href = `https://example.test/login?page=${page}&${key}=${id}`;
-    await h.run(); assert.deepEqual(h.calls, ['request', page, id]);
+    await h.run(); assert.deepEqual(h.calls, ['request', 'request', page, id]);
   });
   test(`Google signed state preserves the allowlisted ${page} destination`, () => {
     const oauth = startGoogleOAuth({ mode: 'login', target: { page, [key]: id, redirect: 'https://evil.test' } });
@@ -90,8 +90,16 @@ test('main user management entry resumes through password and Google sign-in', a
   h.context.loadPage = async page => { h.state.page = page; h.calls.push(page); };
   await h.run();
   assert.equal(h.state.mode, 'admin');
-  assert.deepEqual(h.calls, ['request', 'admin', 'adminUsersTitle']);
+  assert.deepEqual(h.calls, ['request', 'request', 'admin', 'adminUsersTitle']);
 
   const oauth = startGoogleOAuth({ mode: 'login', target: { page: 'admin', section: 'users', redirect: 'ignored' } });
   assert.deepEqual(verifyGoogleOAuth(oauth.state, oauth.cookie).target, { page: 'admin', section: 'users' });
+});
+
+test('workspace sign-in requires the same account on a subsequent request', async () => {
+  const h = harness('login');
+  h.context.api = async () => { throw Object.assign(new Error('missing session'), { status: 401 }); };
+  await assert.rejects(h.context.confirmWorkspaceSession('alice'), /Cookie/);
+  h.context.api = async () => ({ user: { id: 'bob' } });
+  await assert.rejects(h.context.confirmWorkspaceSession('alice'), /登录状态已变更/);
 });

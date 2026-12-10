@@ -1,10 +1,8 @@
 {
-  "previousCommit": "4e2c72fcd471a54a2bee3a6eae38b89dcbe3743e",
-  "previousVersion": "1.35.0",
-  "version": "1.36.0",
-  "level": "minor",
-  "reason": "Release the redesigned course and chat directory with distinct course groups and contextual management menus.",
-  "features": [
-    "study-course-directory-design"
-  ]
+  "previousCommit": "11520bef1914408d472b4e21902d7ef293a5aa7f",
+  "previousVersion": "1.36.0",
+  "version": "1.36.1",
+  "level": "patch",
+  "reason": "Restore reliable sessions at the old public entry and verify browser session continuity.",
+  "features": []
 }

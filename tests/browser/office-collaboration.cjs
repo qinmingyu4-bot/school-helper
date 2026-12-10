@@ -290,7 +290,7 @@ async function checkHeavyCourse(page, context, base) {
     await materials.dispatchEvent("drop", { dataTransfer: transfer, clientX: -1, clientY: -1 });
     assert.equal(await attachments.count(), beforeAttachments);
     await materials.locator("#docText").dispatchEvent("dragover", { dataTransfer: transfer });
-    assert.ok(await materials.evaluate(node => node.classList.contains("drop-ready")));
+    assert.equal(await materials.evaluate(node => getComputedStyle(node).outlineStyle), "solid");
     await materials.locator("#docText").dispatchEvent("drop", { dataTransfer: transfer });
     await materials.locator(".study-material-entry").filter({ hasText: "tutorial-drop.txt" }).waitFor();
     const stored = await context.request.get(base + route + "?summary=1");

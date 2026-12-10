@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10 — Confirm browser sessions before opening the workspace
+
+- Sign-in and registration verify the account with the active session before opening any workspace. Course dialogs offer sign-in when a session expires.
+
 ## Unreleased — Shared release acceptance
 
 - Share pending-release acceptance across the production and private-beta consoles. Open workspaces refresh automatically, and the beta imports applicable older marks while preserving explicit clears.

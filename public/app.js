@@ -864,6 +864,12 @@
         dialog.close();
       } catch (error) {
         showError(ui.text(error.message));
+        if (error.status === 401) {
+          const loginLink = document.createElement("a");
+          loginLink.href = "/login?page=study";
+          loginLink.textContent = ui.text("重新登录");
+          errorMessage.replaceChildren(ui.text("登录状态已失效。"), " ", loginLink);
+        }
       } finally {
         pending = cancelButton.disabled = submitButton.disabled = false;
         if (nameField) nameField.readOnly = false;
@@ -3851,8 +3857,9 @@
         const entryUrl = new URL(location.href);
         state.toast = "";
         const data = await api("/api/auth/login?view=workspace", { method: "POST", body: { identifier: $("authEmail")?.value || "", password: $("authPassword")?.value || "" } });
+        const confirmedUser = await confirmWorkspaceSession(data.user?.id);
         if (entryUrl.searchParams.get("continue") === "testing_server") return location.replace("/testing_server");
-        state.user = data.user;
+        state.user = confirmedUser;
         state.mode = isAdmin() && feedbackView.hasLink() ? "admin" : "student";
         await loadPage(entryUrl.searchParams.get("page") || "study", { officeShare: officeTools.takeSharedLink() });
         if (entryUrl.searchParams.has("scheduleItem") || entryUrl.searchParams.has("classmateChat")) await openPushLink(entryUrl);
@@ -3875,8 +3882,9 @@
             emailCode: $("authEmailCode")?.value || ""
           }
         });
+        const confirmedUser = await confirmWorkspaceSession(data.user?.id);
         if (new URL(location.href).searchParams.get("continue") === "testing_server") return location.replace("/testing_server");
-        state.user = data.user;
+        state.user = confirmedUser;
         state.mode = "student";
         await loadPage("profile", { officeShare: officeTools.takeSharedLink() });
         return;
@@ -5074,6 +5082,18 @@
     } finally {
       window.clearTimeout(timeout);
     }
+  }
+
+  async function confirmWorkspaceSession(expectedId) {
+    let session;
+    try {
+      session = await apiWithTimeout("/api/me?view=workspace", { cache: "no-store" });
+    } catch (error) {
+      if (error.status === 401) throw new Error(ui.text("浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。"));
+      throw new Error(ui.text("暂时无法确认登录状态，请检查网络后刷新重试。"));
+    }
+    if (!expectedId || session?.user?.id !== expectedId) throw new Error(ui.text("登录状态已变更，请重新登录。"));
+    return session.user;
   }
 
   function loadLoginConfig() {

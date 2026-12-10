@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.37.0 — 2026-12-10 — Drag files into course materials
+
+- Drop files anywhere inside Course materials to upload them to the current course. The dialog highlights the drop target and keeps chat attachments separate.
+
 ## 1.36.2 — 2026-12-10 — Compact exam Cheat Sheets
 
 - PATCH from 1.36.1. Improve the existing Cheat Sheet PDF generator with question-led sections, formulas alongside their conditions and traps, and compact typography that respects the selected print settings.

@@ -127,6 +127,7 @@
 @media (max-width:380px) {
   /* Keep the right-aligned dropdown inside the viewport if its trigger wraps. */
   .composer-light .quick-prompts-more { margin-inline-start:auto; }
+  :root .study-workspace .composer-light .study-thinking-control > span { display:none; }
 }
 @media (pointer:coarse) {
   :root .study-workspace .composer-light :is(.quick-prompts button, .quick-prompts-more > summary, #studyMode, #studyThinkingEffort) { min-height:44px; }

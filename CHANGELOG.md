@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Five thinking levels in Study
+
+- Choose Quick, Standard, Deep, Extended or Max in Main chat and course chats. Standard is the default. Extended and Max are available to Plus, Pro, Co-admin and developer accounts.
+
 ## Unreleased — Automatic course material uploads
 
 - Upload files as soon as they are selected or dropped into Course materials. Remove the extra upload button and show upload progress and results in the dialog.

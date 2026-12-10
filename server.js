@@ -65,6 +65,7 @@ const { createStudyJobs } = require("./lib/study-jobs");
 const { createLearningLoop } = require("./lib/learning-loop");
 const { buildExerciseCoverage, coverageInstruction } = require("./lib/study-coverage");
 const { studyAnswerDetail } = require("./lib/study-answer-detail");
+const studyThinking = require("./public/study-thinking");
 const { selectAiModel } = require("./lib/ai-routing");
 const { SOL_MODEL, upgradeSolModel } = require("./lib/ai-models");
 const scheduleImport = require("./public/schedule-import");
@@ -276,6 +277,7 @@ function studyProvider(model) {
 }
 const studyJobs = createStudyJobs({ db, index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
+  resolveThinkingEffort: studyJobThinkingEffort,
   observe: (job, work) => aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work)),
   reportOutcome: (status) => {
     usage.outcome(status);
@@ -542,6 +544,18 @@ function withEffectiveRole(user, access) {
   if (!user) return null;
   if (hostedBeta && access) return { ...user, role: access.role, membershipTier: access.membershipTier };
   return hostedBeta ? user : { ...user, role: effectiveRole(user, adminEmails()) };
+}
+
+function canUseAdvancedStudyThinking(user) {
+  return studyThinking.canUseAdvanced(user.role, membershipTier(user));
+}
+
+async function studyJobThinkingEffort(userId, effort) {
+  if (!studyThinking.levels[effort]?.plusOnly) return effort;
+  const user = hostedBeta ? await betaAiUser(userId) : withEffectiveRole(await db.getUser(userId, { consistent: true }));
+  if (!user) throw Object.assign(new Error("Please log in first."), { statusCode: 401 });
+  if (!hostedBeta) user.paidMembershipExpiresAt = await alipay.entitlement(userId);
+  return canUseAdvancedStudyThinking(user) ? effort : studyThinking.highestFreeLevel;
 }
 
 async function signupRole(email, invite) {
@@ -4305,8 +4319,11 @@ if (directMessageMatch && method === "POST") {
       const email = course.chatType === "general" && body.mode === "email";
       if (email) usage.feature("mailbox");
       const requestedEffort = body.thinkingEffort ?? "auto";
-      if (!email && !["auto", "low", "medium", "high"].includes(requestedEffort)) return sendError(res, 400, "无效的思考强度。");
       const thinkingEffort = email || requestedEffort === "auto" ? undefined : requestedEffort;
+      if (thinkingEffort !== undefined) {
+        if (typeof thinkingEffort !== "string" || !Object.hasOwn(studyThinking.levels, thinkingEffort)) return sendError(res, 400, "无效的思考强度。");
+        if (studyThinking.levels[thinkingEffort].plusOnly && !canUseAdvancedStudyThinking(user)) return sendError(res, 403, "深度和极限思考仅限 Plus、Pro、Co-admin 和开发者使用。");
+      }
       const conversationId = body.conversationId ?? courseConversations.DEFAULT_ID;
       if (typeof conversationId !== "string" || conversationId.length > 100 || course.chatType === "general" && conversationId !== courseConversations.DEFAULT_ID) return sendError(res, 400, "Invalid conversation.");
       if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");

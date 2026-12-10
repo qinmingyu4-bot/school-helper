@@ -34,7 +34,7 @@
   ].join(",");
   const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
   const MAX_COURSE_UPLOAD_BYTES = window.StudyBridgeUploadLimits.courseFileBytes;
-  let courseUploadPending = false;
+  let courseUpload = null;
   const communityReplies = window.StudyBridgeCommunityReplies.createController({ api, getUser: () => state.user, onChange: updateCommunityThread });
   const communityEditor = window.StudyBridgeCommunityEditor.createController({ api, getUser: () => state.user,
     getDefaults: () => profile(), onChange: () => { if (state.page === "community") render(); }, onSaved: updateEditedCommunityPost });
@@ -771,10 +771,9 @@
           <input id="docTitle" aria-label="资料标题" placeholder="资料标题（选填）">
           <button class="study-side-icon" data-action="save-doc" title="保存课程资料" aria-label="保存课程资料"><svg aria-hidden="true"><use href="/classmates-icons.svg#save"></use></svg></button>
         </div>
-        <p class="muted">将文件拖到此窗口，松开即可添加到本课程。</p>
+        <p class="muted">选择文件或拖入此窗口，即可上传到当前课程。</p>
         <div class="study-material-row study-file-row">
-          <input id="docFile" type="file" aria-label="选择课程资料文件" accept="${SUPPORTED_UPLOAD_ACCEPT}" multiple>
-          <button class="study-side-icon" data-action="upload-doc" title="上传所选文件" aria-label="上传所选文件"><svg aria-hidden="true"><use href="/classmates-icons.svg#upload"></use></svg></button>
+          <input id="docFile" type="file" aria-label="选择课程资料文件" aria-describedby="courseUploadStatus" accept="${SUPPORTED_UPLOAD_ACCEPT}" multiple>
         </div>
         <div class="study-material-list">${studyMaterialListHtml()}</div>
         <p class="muted">课程资料每个文件最多 50 MB，多文件逐个上传。较大 PDF 优先使用提取文字；扫描件建议拆分或先做文字识别。</p>
@@ -3707,39 +3706,62 @@
     return true;
   }
 
+  function syncCourseUploadControls() {
+    const dialog = $("courseMaterials");
+    if (!dialog) return;
+    const busy = Boolean(courseUpload?.pending);
+    dialog.querySelectorAll('#docFile, [data-action="save-doc"]').forEach((control) => { control.disabled = busy; });
+    const matches = courseUpload && dialog.dataset.course === courseUpload.courseId && dialog.dataset.owner === courseUpload.owner;
+    $("courseUploadStatus").textContent = matches ? courseUpload.message : "";
+  }
+
   async function uploadCourseFiles(files) {
-    if (courseUploadPending) throw new Error(ui.text("课程资料正在上传，请等待当前上传完成。"));
-    if (isGeneralChat()) throw new Error(ui.text("请在对话输入区上传附件，或选择课程后上传课程资料。"));
-    if (!state.activeCourseId) throw new Error(ui.text("请先选择或新增课程。"));
-    const selectedFiles = Array.from(files || []);
-    if (!selectedFiles.length) throw new Error(ui.text("请先选择要上传的文件。"));
-    selectedFiles.forEach((file) => validateUploadFile(file, MAX_COURSE_UPLOAD_BYTES));
+    if (!files.length || !state.user) return;
+    let blocked;
+    if (courseUpload?.pending) blocked = ui.text("课程资料正在上传，请等待当前上传完成。");
+    else if (isGeneralChat()) blocked = ui.text("请在对话输入区上传附件，或选择课程后上传课程资料。");
+    else if (!state.activeCourseId) blocked = ui.text("请先选择或新增课程。");
+    if (blocked) {
+      setToast(blocked);
+      render();
+      return;
+    }
     const courseId = state.activeCourseId;
     const owner = state.user.id;
     const viewingCourse = () => state.user?.id === owner && state.mode === "student" && state.page === "study" && state.activeCourseId === courseId;
+    const upload = courseUpload = { courseId, owner, pending: true, message: "" };
     let uploaded = 0;
-    courseUploadPending = true;
-    root.querySelectorAll('[data-action="upload-doc"], [data-action="save-doc"]').forEach((button) => { button.disabled = true; });
+    let currentFile;
     try {
-      for (const selected of selectedFiles) {
-        try {
-          const status = $("courseUploadStatus");
-          if (status && viewingCourse()) status.textContent = ui.message`正在上传 ${uploaded + 1}/${selectedFiles.length}：${selected.name}`;
+      try {
+        files.forEach((file) => validateUploadFile(file, MAX_COURSE_UPLOAD_BYTES));
+        for (const selected of files) {
+          currentFile = selected;
+          upload.message = ui.message`正在上传 ${uploaded + 1}/${files.length}：${selected.name}`;
+          syncCourseUploadControls();
           const [file] = await readFiles([selected], MAX_COURSE_UPLOAD_BYTES);
+          if (state.user?.id !== owner) return;
           await api(`/api/courses/${courseId}/documents`, { method: "POST", body: { title: file.fileName, ...file } });
           uploaded += 1;
-        } catch (error) {
-          if (viewingCourse()) await loadPage("study").catch(() => {});
-          throw new Error(ui.message`已成功上传 ${uploaded}/${selectedFiles.length} 个文件；${selected.name} 上传失败：${error.message}。已成功上传的资料已保留。`);
         }
+        upload.message = ui.message`已上传 ${uploaded} 个文件。`;
+      } catch (error) {
+        const message = error.message || ui.text("文件上传失败。");
+        upload.message = currentFile
+          ? ui.message`已成功上传 ${uploaded}/${files.length} 个文件；${currentFile.name} 上传失败：${message}。已成功上传的资料已保留。`
+          : message;
       }
-      if (viewingCourse() && $("docFile")) $("docFile").value = "";
-      setToast(ui.message`已上传 ${uploaded} 个文件。`);
-      if (viewingCourse()) await loadPage("study");
-      if (viewingCourse()) { await learningLoop.refresh(); learningLoop.offer("upload"); }
+      if (state.user?.id !== owner) return;
+      syncCourseUploadControls();
+      if (!viewingCourse() || !$("courseMaterials")?.open) {
+        setToast(upload.message);
+        render();
+      }
+      if (uploaded && viewingCourse()) await loadPage("study");
+      if (uploaded && viewingCourse()) { await learningLoop.refresh(); learningLoop.offer("upload"); }
     } finally {
-      courseUploadPending = false;
-      root.querySelectorAll('[data-action="upload-doc"], [data-action="save-doc"]').forEach((button) => { button.disabled = false; });
+      upload.pending = false;
+      syncCourseUploadControls();
     }
   }
 
@@ -4156,11 +4178,6 @@
       }
       if (action === "save-doc") {
         if (!state.activeCourseId) throw new Error(ui.text("请先选择或新增课程。"));
-        const selectedFiles = $("docFile")?.files;
-        if (selectedFiles?.length) {
-          await uploadCourseFiles(selectedFiles);
-          return;
-        }
         const docText = $("docText")?.value || "";
         if (!docText.trim()) throw new Error(ui.text("请先粘贴资料文字，或选择 PDF / Word / PPT / Excel 文件上传。"));
         const courseId = state.activeCourseId;
@@ -4170,10 +4187,6 @@
         if ($("docTitle")) $("docTitle").value = "";
         await loadPage("study");
         await learningLoop.refresh(); learningLoop.offer("upload");
-        return;
-      }
-      if (action === "upload-doc") {
-        await uploadCourseFiles($("docFile")?.files);
         return;
       }
       if (action === "save-prefs") {
@@ -4948,6 +4961,7 @@
       // The material action restores its panel after its confirmation closes.
       if (reopenMaterials && !document.querySelector(".study-course-dialog[open]")) materials.showModal();
     }
+    syncCourseUploadControls();
     if (preferencesOpen && previousSidebar?.dataset.sidebarContext === root.querySelector(".sidebar")?.dataset.sidebarContext) {
       const prefs = root.querySelector(".study-preferences");
       if (prefs) prefs.open = true;
@@ -5265,6 +5279,12 @@
   }, true);
 
   document.addEventListener("change", (event) => {
+    if (event.target === $("docFile")) {
+      const files = Array.from(event.target.files);
+      event.target.value = "";
+      void uploadCourseFiles(files);
+      return;
+    }
     if (event.target.matches?.("[data-release-acceptance]")) {
       void saveReleaseAcceptance(event.target);
       return;
@@ -5676,21 +5696,15 @@
       render();
       return;
     }
+    if (docZone) {
+      await uploadCourseFiles(droppedFiles);
+      return;
+    }
     try {
-      if (docZone) {
-        await uploadCourseFiles(droppedFiles);
-        return;
-      }
       if (addChatFiles(droppedFiles)) render();
     } catch (error) {
-      const message = error.message || ui.text("文件上传失败。");
-      const dialog = $("courseMaterials");
-      if (docZone?.id === "courseMaterials" && dialog?.open && dialog.dataset.course === docZone.dataset.course && dialog.dataset.owner === docZone.dataset.owner) {
-        $("courseUploadStatus").textContent = message;
-      } else {
-        setToast(message);
-        render();
-      }
+      setToast(error.message || ui.text("文件上传失败。"));
+      render();
     }
   });
 

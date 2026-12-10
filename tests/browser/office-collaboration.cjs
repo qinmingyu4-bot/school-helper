@@ -293,8 +293,9 @@ async function checkHeavyCourse(page, context, base) {
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-action="pick-course-file"]').click();
     await (await chooser).setFiles({ name: "sidebar-check.txt", mimeType: "text/plain", buffer: Buffer.from("Materials belong to this course.") });
-    await materials.locator('[data-action="upload-doc"]').click();
     const uploaded = materials.locator(".study-material-entry").filter({ hasText: "sidebar-check.txt" });
+    await uploaded.waitFor();
+    await materials.locator("#docFile:enabled").waitFor();
     const remove = uploaded.locator('[data-action="delete-study-material"]');
     const confirmation = page.locator(".study-course-dialog");
     await remove.click();

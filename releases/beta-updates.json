@@ -1,5 +1,22 @@
 [
   {
+    "id": "course-material-auto-upload",
+    "commit": "c676ace3cb0acacb8adb1211429932d26f02f836",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "选择课程文件后自动上传",
+      "Automatic course file uploads"
+    ],
+    "detail": [
+      "在课程资料内选择或拖入文件即可开始上传，支持多文件并显示进度与结果。",
+      "Choose or drop files in Course materials to start uploading immediately. Follow progress and see results for each batch."
+    ]
+  },
+  {
     "id": "desktop-study-reading-space",
     "commit": "8774fddbb8414b027e0bc9be236158ae9f111fe2",
     "betaDate": "2026-12-10",

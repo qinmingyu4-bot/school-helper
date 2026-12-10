@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Automatic course material uploads
+
+- Upload files as soon as they are selected or dropped into Course materials. Remove the extra upload button and show upload progress and results in the dialog.
+
 ## Unreleased — Desktop Study reading space
 
 - Put Chat files beside the Study shortcuts and open the file list above the toolbar. Keep the attachment, draft, thinking level and send controls on one row that grows with longer drafts. Tighten the header and upcoming-task strip to give the conversation more vertical space.

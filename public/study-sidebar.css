@@ -13,7 +13,7 @@
 .study-side-icon { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 8px; flex: 0 0 36px; border-radius: 6px; }
 .study-side-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .study-side-icon:focus-visible, .study-file-row input:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.study-file-row { padding-top: 12px; border-top: 1px solid var(--line); }
+.study-file-row { grid-template-columns: minmax(0, 1fr); padding-top: 12px; border-top: 1px solid var(--line); }
 .study-file-row input { padding: 0; border: 0; border-radius: 0; line-height: 36px; color: var(--muted); background: transparent; }
 .study-file-row input::file-selector-button { height: 34px; margin-right: 8px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--soft); color: var(--ink); font: inherit; cursor: pointer; }
 .study-material-list { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; overflow-wrap: anywhere; }

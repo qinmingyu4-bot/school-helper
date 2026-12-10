@@ -12,8 +12,8 @@
       "Cheat Sheet result preview and generation progress"
     ],
     "detail": [
-      "点击成品缩略图可在站内居中查看整页，并打开 PDF 打印。生成时显示当前阶段，按任务查询进度，课程资料只读取一次。",
-      "Open completed page thumbnails in a centered viewer with access to the printable PDF. Generation shows the current stage, polls the active job and reads course materials once."
+      "点击成品缩略图可在站内居中查看整页，并打开 PDF 打印。生成时可看到制作 PDF、检查和保存文件的进度。页面只查询当前任务，课程资料只读取一次。",
+      "Open completed page thumbnails in a centered viewer with access to the printable PDF. See when the PDF is being produced and when files are being checked and saved. The page polls only the active job, and course materials are read once."
     ]
   },
   {

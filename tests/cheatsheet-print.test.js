@@ -13,7 +13,12 @@ test("browser/server share bounded print settings and physical sheet/page mappin
   assert.deepEqual(JSON.parse(JSON.stringify(context.StudyBridgeCheatsheetPrint.plan({}))), print.plan({}));
   assert.equal(print.plan({ sides: "double", sheets: 2 }).pages, 4);
   assert.equal(print.plan({ paper: "Letter", orientation: "landscape" }).width, 792);
-  assert.match(print.instruction({}), /no text smaller than 9 pt/);
+  const { columns, fontSize, marginMm } = print.normalize();
+  assert.deepEqual({ columns, fontSize, marginMm }, { columns: 2, fontSize: 8.5, marginMm: 6 });
+  const previousSettings = print.normalize({ fontSize: 9, marginMm: 8 });
+  assert.equal(previousSettings.fontSize, 9);
+  assert.equal(previousSettings.marginMm, 8);
+  assert.match(print.instruction({}), /margins at least 6 mm, and no text smaller than 8\.5 pt/);
   for (const input of [true, [], { paper: "fake" }, { fontSize: 4 }, { fontSize: 9.1 }, { sheets: 10 }, { monochrome: "false" }, { marginMm: 0 }]) assert.throws(() => print.normalize(input));
 });
 

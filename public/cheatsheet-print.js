@@ -3,7 +3,7 @@
   else root.StudyBridgeCheatsheetPrint = factory();
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-  const defaults = { paper: "A4", orientation: "portrait", sides: "single", sheets: 1, columns: 2, fontSize: 9, marginMm: 8, monochrome: true };
+  const defaults = { paper: "A4", orientation: "portrait", sides: "single", sheets: 1, columns: 2, fontSize: 8.5, marginMm: 6, monochrome: true };
   function normalize(input = {}) {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw Object.assign(new Error("Cheatsheet 打印参数无效。"), { statusCode: 400 });
     const result = { ...defaults, ...input };

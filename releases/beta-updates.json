@@ -1,5 +1,56 @@
 [
   {
+    "id": "course-material-concurrent-delete",
+    "commit": "8f269a7f9f7fc9eb608441e962080c0271eb0ac5",
+    "betaDate": "2026-12-10",
+    "area": [
+      "课程资料",
+      "Course materials"
+    ],
+    "title": [
+      "防止已删除资料被旧保存恢复",
+      "Keep deleted course materials deleted"
+    ],
+    "detail": [
+      "并发编辑会核对资料版本，删除后迟到的保存无法重新写入资料。",
+      "Reject stale writes and preserve deletions during concurrent saves, including chunked files."
+    ]
+  },
+  {
+    "id": "plus-checkout-creation-recovery",
+    "commit": "8f269a7f9f7fc9eb608441e962080c0271eb0ac5",
+    "betaDate": "2026-12-10",
+    "area": [
+      "会员付款",
+      "Membership billing"
+    ],
+    "title": [
+      "恢复未完成的 Plus 订单",
+      "Recover interrupted Plus checkout"
+    ],
+    "detail": [
+      "创建付款页中断后，过期订单会先与支付方核对，确认后可恢复权益或重新购买。",
+      "Verify expired checkout attempts with the provider before granting paid access or allowing a new order."
+    ]
+  },
+  {
+    "id": "sign-in-timeout-compatibility",
+    "commit": "8f269a7f9f7fc9eb608441e962080c0271eb0ac5",
+    "betaDate": "2026-12-10",
+    "area": [
+      "登录",
+      "Sign-in"
+    ],
+    "title": [
+      "旧浏览器首次登录兼容",
+      "First sign-in on older browsers"
+    ],
+    "detail": [
+      "浏览器缺少原生超时接口时，仍可使用邮箱或 SB ID 登录。",
+      "Allow email and SB ID sign-in when native timeout signals are unavailable."
+    ]
+  },
+  {
     "id": "first-visit-sign-in",
     "commit": "c0d01cfe32bd94c741cccbccbebe7d20d2c270c3",
     "betaDate": "2026-12-10",
@@ -479,190 +530,406 @@
     "id": "study-reply-illustrations",
     "commit": "cd060efda5be3864632f4e9827d139957c5f0b40",
     "betaDate": "2026-12-08",
-    "area": ["学习对话", "Study chat"],
-    "title": ["回复按需配图", "Illustrations in study replies"],
-    "detail": ["回复可按需展示最多三张参考图，点图可查看来源。图片单独加载，无法显示时保留正文与条目链接。", "Replies can include up to three reference images with source links. Images load separately, and the text and article link remain available if an image cannot load."]
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "回复按需配图",
+      "Illustrations in study replies"
+    ],
+    "detail": [
+      "回复可按需展示最多三张参考图，点图可查看来源。图片单独加载，无法显示时保留正文与条目链接。",
+      "Replies can include up to three reference images with source links. Images load separately, and the text and article link remain available if an image cannot load."
+    ]
   },
   {
     "id": "classroom-paper-templates",
     "commit": "5d323ba5e6c36161d2cabb417e3d73a3847efacb",
     "betaDate": "2026-12-08",
-    "area": ["课堂笔记", "Classroom notes"],
-    "title": ["五种笔记纸张模板", "Five notebook paper templates"],
-    "detail": ["新建笔记时可预览并选择空白、横线、方格、点阵或康奈尔纸。整本换纸会保留笔迹，加页与导出也会沿用模板。", "Preview and choose plain, ruled, grid, dotted or Cornell paper. Changing a notebook’s paper preserves ink, and new pages and exports use the same pattern."]
+    "area": [
+      "课堂笔记",
+      "Classroom notes"
+    ],
+    "title": [
+      "五种笔记纸张模板",
+      "Five notebook paper templates"
+    ],
+    "detail": [
+      "新建笔记时可预览并选择空白、横线、方格、点阵或康奈尔纸。整本换纸会保留笔迹，加页与导出也会沿用模板。",
+      "Preview and choose plain, ruled, grid, dotted or Cornell paper. Changing a notebook’s paper preserves ink, and new pages and exports use the same pattern."
+    ]
   },
   {
     "id": "classroom-ink-navigation",
     "commit": "5c92b5066c39307de72ac0ffb5415ba11be5daa5",
     "betaDate": "2026-12-08",
-    "area": ["课堂笔记", "Classroom notes"],
-    "title": ["套索编辑、笔迹同步与平板侧栏", "Lasso editing, ink sync and tablet navigation"],
-    "detail": ["套索可成组移动或复制笔迹并撤销。重新联网后会重试同步，宽屏平板进入工具时保留左侧目录。", "Move or duplicate selected ink and undo the action. Pending changes retry when connectivity returns, and wide tablets keep the sidebar when entering Tools."]
+    "area": [
+      "课堂笔记",
+      "Classroom notes"
+    ],
+    "title": [
+      "套索编辑、笔迹同步与平板侧栏",
+      "Lasso editing, ink sync and tablet navigation"
+    ],
+    "detail": [
+      "套索可成组移动或复制笔迹并撤销。重新联网后会重试同步，宽屏平板进入工具时保留左侧目录。",
+      "Move or duplicate selected ink and undo the action. Pending changes retry when connectivity returns, and wide tablets keep the sidebar when entering Tools."
+    ]
   },
   {
     "id": "study-answer-depth-and-bold-labels",
     "commit": "61af474825a8f363adaf3ff90ee2ddccc6f35330",
     "betaDate": "2026-12-08",
-    "area": ["学习对话", "Study chat"],
-    "title": ["按需展开回答与中文加粗修复", "Adaptive answer detail and Chinese bold labels"],
-    "detail": ["深入档会展开有分析空间的问题，简单确认保持简短。聊天中的中文加粗提示可在生成时和历史记录中正常显示。", "Deep expands substantive questions while keeping simple confirmations brief. Bold Chinese labels render in streaming replies and chat history."]
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "按需展开回答与中文加粗修复",
+      "Adaptive answer detail and Chinese bold labels"
+    ],
+    "detail": [
+      "深入档会展开有分析空间的问题，简单确认保持简短。聊天中的中文加粗提示可在生成时和历史记录中正常显示。",
+      "Deep expands substantive questions while keeping simple confirmations brief. Bold Chinese labels render in streaming replies and chat history."
+    ]
   },
   {
     "id": "returning-user-sbid",
     "commit": "28ad6b058224d31a3a98d935a14f392534bb958d",
     "betaDate": "2026-12-08",
-    "area": ["账号与主页", "Accounts and home"],
-    "title": ["首页跳转与 SB ID 登录", "Returning visitors and SB ID sign-in"],
-    "detail": ["登录有效时首页直接打开工作区，登录页支持邮箱或 SB ID 配合密码。", "The home address opens the workspace for signed-in visitors. Sign in with an email or SB ID and your password."]
+    "area": [
+      "账号与主页",
+      "Accounts and home"
+    ],
+    "title": [
+      "首页跳转与 SB ID 登录",
+      "Returning visitors and SB ID sign-in"
+    ],
+    "detail": [
+      "登录有效时首页直接打开工作区，登录页支持邮箱或 SB ID 配合密码。",
+      "The home address opens the workspace for signed-in visitors. Sign in with an email or SB ID and your password."
+    ]
   },
   {
     "id": "study-document-figures",
     "commit": "d23e6d289a637bbd98c0a0a71b252cda054363b0",
     "betaDate": "2026-12-08",
-    "area": ["学习对话", "Study chat"],
-    "title": ["读取课件内嵌图片", "Read embedded course figures"],
-    "detail": ["学习对话可读取新上传的 Word、PPT 和 Excel 中支持的内嵌图片，并在后续提问中引用。", "Study chat can read supported embedded figures in new Word, PowerPoint and Excel uploads and use them in follow-up questions."]
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "读取课件内嵌图片",
+      "Read embedded course figures"
+    ],
+    "detail": [
+      "学习对话可读取新上传的 Word、PPT 和 Excel 中支持的内嵌图片，并在后续提问中引用。",
+      "Study chat can read supported embedded figures in new Word, PowerPoint and Excel uploads and use them in follow-up questions."
+    ]
   },
   {
     "id": "wechat-web-signin",
     "commit": "3a05b6811827df4b2dbdbd9cd890d6b41fed663e",
     "betaDate": "2026-12-08",
-    "area": ["账号", "Account"],
-    "title": ["微信网页登录与账号绑定", "WeChat web sign-in and account linking"],
-    "detail": ["在微信内打开测试服，可绑定已有内测账号，再用微信登录。", "Link an eligible beta account inside WeChat and sign in with WeChat on subsequent visits."]
+    "area": [
+      "账号",
+      "Account"
+    ],
+    "title": [
+      "微信网页登录与账号绑定",
+      "WeChat web sign-in and account linking"
+    ],
+    "detail": [
+      "在微信内打开测试服，可绑定已有内测账号，再用微信登录。",
+      "Link an eligible beta account inside WeChat and sign in with WeChat on subsequent visits."
+    ]
   },
   {
     "id": "study-composer-layout",
     "commit": "eea5cd31e37d91d4eddc0b6b2353c2da27722085",
     "betaDate": "2026-12-08",
-    "area": ["学习对话", "Study chat"],
-    "title": ["双层聊天输入框", "Two-row chat input"],
-    "detail": ["上方输入问题，左下角添加附件，右下角选择思考强度并发送或停止回复。", "Type above the controls, add attachments at the lower left, and choose thinking effort or send and stop replies at the lower right."]
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "双层聊天输入框",
+      "Two-row chat input"
+    ],
+    "detail": [
+      "上方输入问题，左下角添加附件，右下角选择思考强度并发送或停止回复。",
+      "Type above the controls, add attachments at the lower left, and choose thinking effort or send and stop replies at the lower right."
+    ]
   },
   {
     "id": "classmate-inline-images",
     "commit": "e14055243feb0303e40939dfb6bcae88b8b936b9",
     "betaDate": "2026-12-08",
-    "area": ["同学聊天", "Classmate chat"],
-    "title": ["聊天中直接查看图片", "Inline photos in chat"],
-    "detail": ["聊天记录直接显示图片，点开可放大查看或下载原图。PPT、PDF 等文档显示为可下载的文件卡片。", "Photos appear directly in chat. Open a photo to view it at full size or download the original. Presentations, PDFs and other documents appear as downloadable file cards."]
+    "area": [
+      "同学聊天",
+      "Classmate chat"
+    ],
+    "title": [
+      "聊天中直接查看图片",
+      "Inline photos in chat"
+    ],
+    "detail": [
+      "聊天记录直接显示图片，点开可放大查看或下载原图。PPT、PDF 等文档显示为可下载的文件卡片。",
+      "Photos appear directly in chat. Open a photo to view it at full size or download the original. Presentations, PDFs and other documents appear as downloadable file cards."
+    ]
   },
   {
     "id": "classroom-note-material-imports",
     "commit": "a39997c25779814f8e9cf72e8b9c43a6d14d7938",
     "betaDate": "2026-12-08",
-    "area": ["工具 · 课堂笔记", "Tools · Classroom notes"],
-    "title": ["课件批注与空白笔记", "Course handouts and blank notebooks"],
-    "detail": ["导入 Word、PPT、PDF 或图片后，可在固定页面上批注并下载原文件。课件在后台准备时可以继续写当前笔记。新建空白笔记可立即落笔，后台同步，支持插图、思维导图和按页浏览。切换课程时可继续选择，返回看过的课程会先显示已有列表。", "Import Word, PowerPoint, PDF or images, annotate fixed pages and download the original. Keep writing while a handout is prepared. New blank notebooks are writable while cloud creation is pending and support images, mind maps and numbered pages. Course switching stays available while lists refresh, with previously viewed lists shown immediately."]
+    "area": [
+      "工具 · 课堂笔记",
+      "Tools · Classroom notes"
+    ],
+    "title": [
+      "课件批注与空白笔记",
+      "Course handouts and blank notebooks"
+    ],
+    "detail": [
+      "导入 Word、PPT、PDF 或图片后，可在固定页面上批注并下载原文件。课件在后台准备时可以继续写当前笔记。新建空白笔记可立即落笔，后台同步，支持插图、思维导图和按页浏览。切换课程时可继续选择，返回看过的课程会先显示已有列表。",
+      "Import Word, PowerPoint, PDF or images, annotate fixed pages and download the original. Keep writing while a handout is prepared. New blank notebooks are writable while cloud creation is pending and support images, mind maps and numbered pages. Course switching stays available while lists refresh, with previously viewed lists shown immediately."
+    ]
   },
   {
     "id": "study-thinking-effort",
     "commit": "428705884685ac08c18aa8177c03cc8e432403c0",
     "betaDate": "2026-12-08",
-    "area": ["学习对话", "Study chat"],
-    "title": ["AI 思考强度", "AI thinking effort"],
-    "detail": ["输入框右下角可切换自动、快速、标准和深入。普通回复和后台整套题解答采用发送时选择的档位。", "Choose Auto, Quick, Standard, or Deep beside Send. Regular replies and queued problem-set answers use the selected effort at send time."]
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "AI 思考强度",
+      "AI thinking effort"
+    ],
+    "detail": [
+      "输入框右下角可切换自动、快速、标准和深入。普通回复和后台整套题解答采用发送时选择的档位。",
+      "Choose Auto, Quick, Standard, or Deep beside Send. Regular replies and queued problem-set answers use the selected effort at send time."
+    ]
   },
   {
     "id": "sheets-zip-dependency-security",
     "commit": "1d7d8f8aebcdeeeb8c97725b0f26363e32c780a9",
     "betaDate": "2026-12-08",
-    "area": ["工具", "Tools"],
-    "title": ["SB Sheets 依赖安全更新", "SB Sheets dependency security update"],
-    "detail": ["更新 Excel 文件处理依赖，修复 CVE-2026-59972。", "Update the Excel file processing dependency to address CVE-2026-59972."]
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "SB Sheets 依赖安全更新",
+      "SB Sheets dependency security update"
+    ],
+    "detail": [
+      "更新 Excel 文件处理依赖，修复 CVE-2026-59972。",
+      "Update the Excel file processing dependency to address CVE-2026-59972."
+    ]
   },
   {
     "id": "office-file-deletion",
     "commit": "d0847ccec0948cde85c40a22b1308ee3df59ff40",
     "betaDate": "2026-12-08",
-    "area": ["工具", "Tools"],
-    "title": ["SB Docs、Sheets 和 Slides 文件删除", "File deletion in SB Docs, Sheets and Slides"],
-    "detail": ["三个文件库都可以删除自己的文件。确认框显示文件名，删除后分享链接会失效。", "Delete your files in all three libraries. The confirmation names the file, and existing share links stop working after deletion."]
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "SB Docs、Sheets 和 Slides 文件删除",
+      "File deletion in SB Docs, Sheets and Slides"
+    ],
+    "detail": [
+      "三个文件库都可以删除自己的文件。确认框显示文件名，删除后分享链接会失效。",
+      "Delete your files in all three libraries. The confirmation names the file, and existing share links stop working after deletion."
+    ]
   },
   {
     "id": "beta-sample-courses",
     "betaDate": "2026-12-04",
-    "area": ["测试服", "Private beta"],
-    "title": ["内置示例课程", "Sample courses"],
-    "detail": ["两门示例课的讲义、案例和练习可在对话文件库中选用。", "Each sample course conversation includes its readings, case and exercises in Chat files."]
+    "area": [
+      "测试服",
+      "Private beta"
+    ],
+    "title": [
+      "内置示例课程",
+      "Sample courses"
+    ],
+    "detail": [
+      "两门示例课的讲义、案例和练习可在对话文件库中选用。",
+      "Each sample course conversation includes its readings, case and exercises in Chat files."
+    ]
   },
   {
     "id": "pro-membership",
     "commit": "73d4dbd5f31e5c2ed48b8dd4bb99379be6c6f1ca",
     "betaDate": "2026-12-04",
-    "area": ["会员与开发者端", "Membership and developer console"],
-    "title": ["Pro 会员身份", "Pro membership"],
-    "detail": ["充值页展示 Pro，价格和权益待定。主站开发者端可分配 Pro，Co-admin 无此权限。", "Pro appears in membership plans while pricing and benefits are pending. Only the main-site creator can assign it."]
+    "area": [
+      "会员与开发者端",
+      "Membership and developer console"
+    ],
+    "title": [
+      "Pro 会员身份",
+      "Pro membership"
+    ],
+    "detail": [
+      "充值页展示 Pro，价格和权益待定。主站开发者端可分配 Pro，Co-admin 无此权限。",
+      "Pro appears in membership plans while pricing and benefits are pending. Only the main-site creator can assign it."
+    ]
   },
   {
     "id": "chat-file-reference-chips",
     "commit": "7cbbd871dcdb3739a6bf00c325a43e106858752f",
     "betaDate": "2026-12-04",
-    "area": ["学习对话", "Study chat"],
-    "title": ["输入框上方的文件引用", "File references above the chat input"],
-    "detail": ["选择文件后，输入框上方会显示可移除的编号和文件名，问题正文保留原样。", "Selecting a library file adds its number and name above the composer while preserving the question."]
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "输入框上方的文件引用",
+      "File references above the chat input"
+    ],
+    "detail": [
+      "选择文件后，输入框上方会显示可移除的编号和文件名，问题正文保留原样。",
+      "Selecting a library file adds its number and name above the composer while preserving the question."
+    ]
   },
   {
     "id": "plus-plans-five-gib",
     "betaDate": "2026-12-04",
-    "area": ["会员与空间", "Membership and storage"],
-    "title": ["Plus 套餐与 5 GiB 上传空间", "Plus plans and 5 GiB of storage"],
-    "detail": ["比较月卡与学期卡、体验模拟付款；已有 Plus 账号直接获得 5 GiB 基础上传空间。", "Compare monthly and semester passes, try simulated checkout, and use 5 GiB of base storage on active Plus accounts."]
+    "area": [
+      "会员与空间",
+      "Membership and storage"
+    ],
+    "title": [
+      "Plus 套餐与 5 GiB 上传空间",
+      "Plus plans and 5 GiB of storage"
+    ],
+    "detail": [
+      "比较月卡与学期卡、体验模拟付款；已有 Plus 账号直接获得 5 GiB 基础上传空间。",
+      "Compare monthly and semester passes, try simulated checkout, and use 5 GiB of base storage on active Plus accounts."
+    ]
   },
   {
     "id": "admin-users-before-invites",
     "commit": "16b47f98cc7beb843ed31e342ded13d056506ea7",
     "betaDate": "2026-12-04",
-    "area": ["开发者端", "Developer console"],
-    "title": ["用户与邀请码顺序调整", "Users and invitation codes"],
-    "detail": ["「用户」移到「邀请码」上方，「Plus 邀请码」更名为「邀请码」。", "Users now appears above the renamed Invitation code section."]
+    "area": [
+      "开发者端",
+      "Developer console"
+    ],
+    "title": [
+      "用户与邀请码顺序调整",
+      "Users and invitation codes"
+    ],
+    "detail": [
+      "「用户」移到「邀请码」上方，「Plus 邀请码」更名为「邀请码」。",
+      "Users now appears above the renamed Invitation code section."
+    ]
   },
   {
     "id": "admin-release-queue",
     "commit": "3e9420770d7ec2be82176c49c5a8aea766430056",
     "betaDate": "2026-12-04",
-    "area": ["开发者端", "Developer console"],
-    "title": ["待发布更新清单", "Pending releases"],
-    "detail": ["按功能核对测试服与正式服，查看首次上测试服的日期和等待天数。", "Compare features on beta and production and see when each first reached beta."]
+    "area": [
+      "开发者端",
+      "Developer console"
+    ],
+    "title": [
+      "待发布更新清单",
+      "Pending releases"
+    ],
+    "detail": [
+      "按功能核对测试服与正式服，查看首次上测试服的日期和等待天数。",
+      "Compare features on beta and production and see when each first reached beta."
+    ]
   },
   {
     "id": "numbered-chat-files",
     "betaDate": "2026-12-04",
     "commit": "83297d383dcc716fe743b4cc876a05e91a2b6ee4",
-    "area": ["学习对话", "Study chat"],
-    "title": ["按编号引用对话附件", "Numbered chat attachments"],
-    "detail": ["展开文件库，按编号、文件名或内容摘录搜索，也可以直接提问“请参考文件二”。", "Search chat attachments by number, name or excerpt, or refer to a file by number in a question."]
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "按编号引用对话附件",
+      "Numbered chat attachments"
+    ],
+    "detail": [
+      "展开文件库，按编号、文件名或内容摘录搜索，也可以直接提问“请参考文件二”。",
+      "Search chat attachments by number, name or excerpt, or refer to a file by number in a question."
+    ]
   },
   {
     "id": "beta-account-roles",
     "betaDate": "2026-12-04",
     "commit": "1042bfa5a3bb0ed7357fc7bef560ef5a1089e938",
-    "area": ["账号管理", "Account management"],
-    "title": ["按主站身份管理内测资格", "Role-based beta admission"],
-    "detail": ["已有和新注册的内测账号同步主站角色、会员等级和 AI 额度，Co-admin 可管理自己的 Plus 邀请码。", "Existing and new beta accounts follow main-site roles and membership for access, AI allowances and Plus invitations."]
+    "area": [
+      "账号管理",
+      "Account management"
+    ],
+    "title": [
+      "按主站身份管理内测资格",
+      "Role-based beta admission"
+    ],
+    "detail": [
+      "已有和新注册的内测账号同步主站角色、会员等级和 AI 额度，Co-admin 可管理自己的 Plus 邀请码。",
+      "Existing and new beta accounts follow main-site roles and membership for access, AI allowances and Plus invitations."
+    ]
   },
   {
     "id": "beta-entry",
     "betaDate": "2026-12-04",
     "commit": "c4d63dedf0db97c51a12e218fcabfdd13c865e5a",
-    "area": ["测试服", "Private beta"],
-    "title": ["主站内测入口", "Main-site beta entry"],
-    "detail": ["主站 Admin 和 Co-admin 从固定入口直接进入个人测试工作区，首次访问自动建立测试资料。", "Admins and Co-admins open their beta workspace with their main-site account, including on the first visit."]
+    "area": [
+      "测试服",
+      "Private beta"
+    ],
+    "title": [
+      "主站内测入口",
+      "Main-site beta entry"
+    ],
+    "detail": [
+      "主站 Admin 和 Co-admin 从固定入口直接进入个人测试工作区，首次访问自动建立测试资料。",
+      "Admins and Co-admins open their beta workspace with their main-site account, including on the first visit."
+    ]
   },
   {
     "id": "project-walkthrough",
     "betaDate": "2026-12-04",
     "commit": "07636c779f2602ecbd7f5c765dec7e662abe3589",
-    "area": ["学习对话", "Study chat"],
-    "title": ["项目分步指导", "Guided project walkthroughs"],
-    "detail": ["收到项目计划后，可在同一对话继续第一步。", "Continue with the first project task in the same conversation."]
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "项目分步指导",
+      "Guided project walkthroughs"
+    ],
+    "detail": [
+      "收到项目计划后，可在同一对话继续第一步。",
+      "Continue with the first project task in the same conversation."
+    ]
   },
   {
     "id": "isolated-private-beta",
     "betaDate": "2026-12-04",
     "commit": "bf214fb53e596eda5b20c3307dc013446c5007cd",
-    "area": ["测试服", "Private beta"],
-    "title": ["独立内测工作区", "Isolated beta workspace"],
-    "detail": ["测试版使用独立账号、数据和邮箱验证入口。", "The beta has separate accounts, data and email admission."]
+    "area": [
+      "测试服",
+      "Private beta"
+    ],
+    "title": [
+      "独立内测工作区",
+      "Isolated beta workspace"
+    ],
+    "detail": [
+      "测试版使用独立账号、数据和邮箱验证入口。",
+      "The beta has separate accounts, data and email admission."
+    ]
   }
 ]

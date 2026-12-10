@@ -1,6 +1,7 @@
 [
   {
     "id": "first-visit-sign-in",
+    "commit": "c0d01cfe32bd94c741cccbccbebe7d20d2c270c3",
     "betaDate": "2026-12-10",
     "area": [
       "登录",

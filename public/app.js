@@ -10,6 +10,7 @@
   const courseChats = window.StudyBridgeCourseConversations;
   const isGeneralChat = () => state.activeCourseId === chatSpaces.general.id;
   const studyModes = window.StudyBridgeStudyModes;
+  const studyThinking = window.StudyBridgeThinking;
   const scheduleImport = window.StudyBridgeScheduleImport;
   const scheduleCalendarView = window.StudyBridgeScheduleCalendar;
   const scheduleManagement = window.StudyBridgeScheduleManagement;
@@ -168,7 +169,6 @@
   const studySummaries = new Set();
   const studyDrafts = new Map();
   const practiceDrafts = new Map();
-  const studyThinkingChoices = { auto: "自动", low: "快速", medium: "标准", high: "深入" };
   const studyThinkingByAccount = new Map();
   const uploadPreviewUrls = new Map();
   const cheatsheetCourses = new Map();
@@ -1255,6 +1255,7 @@
 
   const studyModeStorageKey = () => `studybridge.studyMode.${state.user.id}.${state.activeCourseId}${state.activeConversationId === "default" ? "" : `.${state.activeConversationId}`}`;
   const studyThinkingStorageKey = () => `studybridge.studyThinking.${state.user.id}`;
+  const canUseAdvancedThinking = () => studyThinking.canUseAdvanced(state.user.role, state.user.membershipTier);
 
   function studyThinkingEffort() {
     const key = studyThinkingStorageKey();
@@ -1262,7 +1263,8 @@
     if (!value) {
       try { value = localStorage.getItem(key); } catch { /* Storage may be disabled. */ }
     }
-    return Object.hasOwn(studyThinkingChoices, value) ? value : "auto";
+    if (!Object.hasOwn(studyThinking.levels, value)) return studyThinking.defaultLevel;
+    return studyThinking.levels[value].plusOnly && !canUseAdvancedThinking() ? studyThinking.highestFreeLevel : value;
   }
 
   function loadStudyMode() {
@@ -1352,6 +1354,7 @@
 
   function composerHtml() {
     const thinkingEffort = studyThinkingEffort();
+    const advancedThinking = canUseAdvancedThinking();
     return ui.html`
       <footer class="composer composer-light" data-chat-dropzone="true">
         <div class="study-toolbar${isGeneralChat() ? " general-toolbar" : ""}">
@@ -1366,8 +1369,8 @@
           <textarea id="chatInput" rows="1" placeholder="输入问题…" aria-label="问题"></textarea>
           <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
           <input id="chatFile" class="hidden" type="file" multiple accept="${SUPPORTED_UPLOAD_ACCEPT},*/*">
-          <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort">
-            ${Object.entries(studyThinkingChoices).map(([effort, label]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""}>${esc(ui.text(label))}</option>`).join("")}
+          <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort" aria-label="思考强度">
+            ${Object.entries(studyThinking.levels).map(([effort, { label, plusOnly }]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""} ${plusOnly && !advancedThinking ? "disabled" : ""}>${esc(ui.text(label))}${plusOnly ? " · Plus" : ""}</option>`).join("")}
           </select></label>
           <button class="send" data-action="${activeStudyTask() ? "stop-study-task" : activeStudyReply() ? "stop-chat" : "send-chat"}" ${state.busy ? "disabled" : ""} ${activeStudyReply() || activeStudyTask() ? ui.text('title="正在生成，点击停止" aria-label="停止生成"') : ui.text('aria-label="发送"')}>${sendButtonContent(Boolean(activeStudyReply() || activeStudyTask()))}</button>
         </div>
@@ -5359,7 +5362,10 @@
     }
     if (event.target?.id === "studyThinkingEffort" && state.user) {
       const effort = event.target.value;
-      if (!Object.hasOwn(studyThinkingChoices, effort)) return;
+      if (!Object.hasOwn(studyThinking.levels, effort) || (studyThinking.levels[effort].plusOnly && !canUseAdvancedThinking())) {
+        event.target.value = studyThinkingEffort();
+        return;
+      }
       const key = studyThinkingStorageKey();
       studyThinkingByAccount.set(key, effort);
       try { localStorage.setItem(key, effort); } catch { /* Keep the selection for this session. */ }
@@ -5463,7 +5469,16 @@
 
   function applyMembership(tier) {
     if (!state.user || !["standard", "plus", "pro"].includes(tier)) return;
-    if (state.user.membershipTier !== tier) { state.user = { ...state.user, membershipTier: tier }; membershipGeneration++; }
+    if (state.user.membershipTier !== tier) {
+      state.user = { ...state.user, membershipTier: tier };
+      membershipGeneration++;
+      const select = $("studyThinkingEffort");
+      if (select) {
+        const advancedThinking = canUseAdvancedThinking();
+        for (const option of select.options) option.disabled = Boolean(studyThinking.levels[option.value]?.plusOnly && !advancedThinking);
+        select.value = studyThinkingEffort();
+      }
+    }
     root.querySelectorAll("[data-current-membership]").forEach((badge) => { badge.dataset.membership = tier; badge.textContent = ui.membershipLabel(tier); });
     appearanceController.refreshMembership(tier);
   }

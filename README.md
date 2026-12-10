@@ -474,6 +474,17 @@ normalized snapshot in the chat request; a failed save preserves the draft and
 stops the question from being sent with stale preferences. Other clients that omit
 the snapshot use the server's saved account preferences.
 
+The Study composer saves a thinking level per account in the browser. Quick,
+Standard, Deep, Extended and Max use `low`, `medium`, `high`, `xhigh` and `max`
+respectively. Standard replaces the previous Auto option in the composer. The
+chat API continues to accept legacy `auto` requests. The server requires Plus,
+Pro, Co-admin or developer access for Extended and Max. If access ends, a saved
+advanced selection and subsequent answer batches in an existing study task use
+Deep. The respective per-call output limits are 4,096, 8,192, 10,240, 12,288
+and 16,384 tokens, including reasoning and reply tokens. The account's available
+allowance can lower the cap. Study requests with a selected level settle on
+reported usage. A missing usable usage receipt releases the reservation.
+
 For academic problem-solving, a short request such as “怎么做” now defaults to a
 worked teaching explanation: introduce the necessary concept, interpret the given
 facts/diagram, explain the important steps, and state the conclusion and a useful

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Five thinking levels in Study
+
+- Choose Quick, Standard, Deep, Extended or Max in Main chat and course chats. Standard is the default. Extended and Max are available to Plus, Pro, Co-admin and developer accounts.
+- Each level sets a per-call output ceiling. Study chat settles from reported AI usage and releases unused allowance.
+
 ## 2026-12-10 — More compact Cheat Sheet defaults
 
 - New Cheat Sheets default to two columns, an 8.5 pt minimum font size and 6 mm margins. Revisions inherit the saved print settings.

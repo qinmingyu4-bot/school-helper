@@ -1147,7 +1147,10 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 自动|Auto
 快速|Quick
 深入|Deep
+深度|Extended
+极限|Max
 无效的思考强度。|Invalid thinking effort.
+深度和极限思考仅限 Plus、Pro、Co-admin 和开发者使用。|Extended and Max thinking are available to Plus, Pro, Co-admins, and developers.
 主聊天快捷问题|Main chat quick questions
 学习快捷指令|Study shortcuts
 正在生成，点击停止|Generating; click to stop

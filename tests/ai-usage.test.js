@@ -91,6 +91,39 @@ test("provider admission, actual JSON and trailing stream usage, failed requests
   const before = calls;
   await assert.rejects(send(), { statusCode: 429 }); assert.equal(calls, before);
 });
+test("Study thinking caps reserve headroom and settle only reported JSON or stream usage", async (t) => {
+  let withUsage = true, observed;
+  const f = await fixture(t, false, async (url, options) => {
+    if (url.endsWith("input_tokens")) return Response.json({ input_tokens: 100 });
+    assert.equal(options.requireReportedUsage, undefined, "the internal setting stays out of provider options");
+    observed = JSON.parse(options.body);
+    if (!observed.stream) return Response.json({
+      output_text: "Short answer",
+      ...(withUsage ? { usage: { input_tokens: 100, output_tokens: 20 } } : {})
+    });
+    const packets = [{ choices: [{ delta: { content: "Short answer" } }] }, { choices: [{ finish_reason: "stop" }] }];
+    if (withUsage) packets.push({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } });
+    return new Response(packets.map(value => `data: ${JSON.stringify(value)}\n\n`).join("") + "data: [DONE]\n\n");
+  });
+  const s = f.service;
+  f.paid("2026-12-06T00:00:00Z");
+  for (const stream of [false, true]) for (const reported of [true, false]) {
+    withUsage = reported;
+    const previous = (await s.status("alice")).usedUsd;
+    const response = await s.run("alice", () => s.fetch(`https://api.openai.com/v1/${stream ? "chat/completions" : "responses"}`, {
+      method: "POST", requireReportedUsage: true,
+      body: JSON.stringify({ model: "gpt-6.2-sol", ...(stream
+        ? { stream: true, messages: [{ role: "user", content: "Hello" }], max_completion_tokens: 16384 }
+        : { input: "Hello", max_output_tokens: 16384 }) })
+    }));
+    assert.equal(observed[stream ? "max_completion_tokens" : "max_output_tokens"], 16384);
+    await response.text();
+    const settled = await s.status("alice");
+    assert.equal(Math.round((settled.usedUsd - previous) * 1e6), reported ? 400 : 0);
+    assert.equal(settled.pendingUsd, 0);
+    assert.equal(settled.estimatedUsd, 0);
+  }
+});
 test("usage UI displays reset, balance, estimates and gated upgrade in both languages", () => {
   const ui = require("../public/i18n"), { markup } = require("../public/ai-usage");
   const data = { tier: "standard", remainingUsd: 0, limitUsd: 0.5, resetsAt: "2026-11-13T00:00:00Z" };

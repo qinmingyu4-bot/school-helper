@@ -1270,7 +1270,7 @@ test("account, course, upload, and persistence health check", { timeout: 180000 
     assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", body })).status, 401);
     assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", cookie: bob.cookie, body })).status, 404);
     assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", cookie: streamingCookie, body: { stream: true } })).status, 400);
-    assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", cookie: streamingCookie, body: { ...body, thinkingEffort: "max" } })).status, 400);
+    assert.equal((await request(`/api/courses/${id}/chat`, { method: "POST", cookie: streamingCookie, body: { ...body, thinkingEffort: "invalid" } })).status, 400);
     assert.deepEqual((await request(`/api/courses/${id}/messages`, { cookie: streamingCookie })).data.messages, []);
   });
 
@@ -1299,6 +1299,62 @@ test("account, course, upload, and persistence health check", { timeout: 180000 
       assert.equal(outbound.model, expected);
       assert.equal(final.model, expected);
     }
+  });
+
+  await t.test("Study chat accepts five efforts and verifies membership before calling AI", async () => {
+    const standard = await request("/api/auth/register", { method: "POST", body: registration("Thinking access", "thinking@example.test", "") });
+    assert.equal(standard.status, 201);
+    const send = (cookie, thinkingEffort, extras = {}) => request("/api/courses/general/chat", {
+      method: "POST", cookie, body: { message: "Hello", thinkingEffort, ...extras }
+    });
+    const caps = { low: 4096, medium: 8192, high: 10240, xhigh: 12288, max: 16384, auto: 8192 };
+    const assertEffort = async (cookie, effort) => {
+      const result = await send(cookie, effort);
+      assert.equal(result.status, 201);
+      const outbound = JSON.parse(result.data.messages[1].content);
+      assert.equal(outbound.reasoning?.effort, effort === "auto" ? undefined : effort);
+      assert.equal(outbound.max_output_tokens, caps[effort]);
+    };
+    for (const effort of ["xhigh", "max"]) {
+      const denied = await send(standard.cookie, effort, { stream: true, background: true });
+      assert.equal(denied.status, 403);
+      assert.match(denied.data.error, /Plus/);
+    }
+    assert.deepEqual((await request("/api/courses/general/messages", { cookie: standard.cookie })).data.messages, []);
+    for (const effort of ["low", "medium", "high", "auto"]) await assertEffort(standard.cookie, effort);
+
+    const overview = await request("/api/admin/overview", { cookie: admin.cookie });
+    const setAccess = (classification) => fetch(`${base}/api/admin/users/${standard.data.user.id}/membership`, {
+      method: "PATCH", headers: { cookie: admin.cookie, "content-type": "application/json", "x-csrf-token": overview.data.membershipCsrfToken },
+      body: JSON.stringify({ actorId: admin.data.user.id, ...classification })
+    });
+    let previous = "standard";
+    for (const level of ["plus", "pro", "co-admin"]) {
+      assert.equal((await setAccess({ expectedLevel: previous, accessLevel: level })).status, 200);
+      if (level === "co-admin") {
+        const roleOnly = await setAccess({ expectedTier: "plus", membershipTier: "standard" });
+        assert.equal(roleOnly.status, 200);
+        const { user } = await roleOnly.json();
+        assert.equal(user.role, "co-admin");
+        assert.equal(user.membershipTier, "standard");
+      }
+      for (const effort of ["xhigh", "max"]) await assertEffort(standard.cookie, effort);
+      previous = level;
+    }
+    assert.equal((await setAccess({ expectedLevel: previous, accessLevel: "standard" })).status, 200);
+    assert.equal((await send(standard.cookie, "max")).status, 403);
+    for (const effort of ["xhigh", "max"]) await assertEffort(admin.cookie, effort);
+
+    const response = await fetch(`${base}/api/courses/general/chat`, {
+      method: "POST", headers: { cookie: admin.cookie, "content-type": "application/json" },
+      body: JSON.stringify({ message: "STREAM_EARLY_FAIL Hello", thinkingEffort: "max", stream: true })
+    });
+    let fallback;
+    await readEvents(response, ({ event, data }) => {
+      if (event === "done") fallback = JSON.parse(JSON.parse(data).messages[1].content.split("\n\n")[1]);
+    });
+    assert.equal(fallback?.reasoning_effort, "max");
+    assert.equal(fallback?.max_completion_tokens, 16384);
   });
 
   await t.test("both AI APIs deliver incremental text before completion and persist one final reply", async () => {

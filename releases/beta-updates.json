@@ -1,5 +1,22 @@
 [
   {
+    "id": "cheatsheet-compact-exam-lookup",
+    "commit": "e5aa8b8c796fea8c9ae47aad3138cf0a16bddb9a",
+    "betaDate": "2026-12-10",
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "Cheat Sheet 紧凑速查排版",
+      "Compact exam Cheat Sheets"
+    ],
+    "detail": [
+      "按题型组织公式、适用条件和常见易错点，保留所选打印设置与最小字号。",
+      "Group formulas, conditions and common traps by question type while respecting print settings and the minimum font size."
+    ]
+  },
+  {
     "id": "workspace-session-confirmation",
     "commit": "8e8ab897eb6955b0489bbff687d40979c2144a10",
     "betaDate": "2026-12-10",

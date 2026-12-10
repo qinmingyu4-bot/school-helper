@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.36.2 — 2026-12-10 — Compact exam Cheat Sheets
+
+- PATCH from 1.36.1. Improve the existing Cheat Sheet PDF generator with question-led sections, formulas alongside their conditions and traps, and compact typography that respects the selected print settings.
+
 ## 1.36.1 — 2026-12-10 — Reliable sign-in on refresh
 
 - Redirect old public HTTP links to the official HTTPS site and confirm the browser session before opening the signed-in workspace. Course dialogs offer sign-in when a session expires.

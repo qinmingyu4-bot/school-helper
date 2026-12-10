@@ -119,6 +119,8 @@ test("cheatsheet revisions retain images and full requests across restart, refre
   assert.match(text, /SECOND_REQUIREMENT/);
   assert.match(text, /PERSISTED_COURSE_CONTEXT/);
   assert.match(payload.input[0].content, /Chinese explanation OFF/);
+  assert.match(payload.input[0].content, /Compact exam lookup is the default/);
+  assert.match(payload.input[0].content, /preserve unrelated content and settings on a targeted revision/);
   assert.equal(payload.input[1].content.filter((item) => item.type === "input_image").length, 2, "both the retained workspace image and course chat image must remain vision inputs");
   const uploaded = calls.filter((call) => call.url.endsWith("/files") && call.init.method === "POST").map((call) => call.init.body.get("file").name);
   assert.ok(uploaded.includes("workspace-notes.txt") && uploaded.includes("workspace-picture.png") && uploaded.includes("artifact.pdf") && uploaded.includes("old-picture.png"));
@@ -170,6 +172,9 @@ test("document revisions upload the prior editable file and preserve the previou
   assert.equal(revision.status, "ready");
   assert.equal(revision.parentId, first.id);
   assert.equal(revision.request, "Make it shorter");
+  for (const call of calls.filter((entry) => entry.url.endsWith("/responses"))) {
+    assert.doesNotMatch(JSON.parse(call.init.body).input[0].content, /Compact exam lookup/);
+  }
   const upload = calls.find((call) => call.url.endsWith("/files") && call.init.method === "POST");
   assert.equal(upload.init.body.get("file").name, "artifact.docx");
   assert.equal((await service.get("alice", first.id)).status, "ready");
@@ -295,6 +300,13 @@ test("course cheatsheet jobs enforce PDF settings, retain context and repair pri
   assert.equal(job.cheatsheet.columns, 2);
   const responses = calls.filter((call) => call.url.endsWith("/responses"));
   assert.equal(responses.length, 2);
-  assert.match(JSON.parse(responses[0].init.body).input[0].content, /Mandatory cheatsheet print contract/);
+  for (const response of responses) {
+    const instruction = JSON.parse(response.init.body).input[0].content;
+    assert.match(instruction, /Mandatory cheatsheet print contract: A4, portrait/);
+    assert.match(instruction, /Use 2 column\(s\)/);
+    assert.match(instruction, /no text smaller than 9 pt/);
+    assert.match(instruction, /question trigger first, then the formula, method or rule/);
+    assert.match(instruction, /condition, exception or common trap beside it/);
+  }
   assert.match(JSON.parse(responses[1].init.body).input[1].content, /Correct the previous print-validation failure/);
 });

@@ -58,6 +58,14 @@ workspace uploads and history stay separate per course when switching. Without a
 courses, add one in Study Area before generating. Revisions retain their original
 course and earlier files. Study Area no longer offers a Cheatsheet creation mode.
 
+The default layout groups course-specific material by common exam questions or
+tasks. Entries lead with a short cue, then put the formula or method beside its
+condition, exception or common mistake. Compact headings, balanced columns and
+small comparison tables use the available space. The generator trims repetition,
+long examples and optional derivations first, keeps required coverage and honors
+the selected paper, sides, columns, margins and minimum font size. Explicit
+content requirements and targeted revisions retain their scope.
+
 PDF generation and every revision apply the current saved Learning Style. The
 client waits for pending preference saves before submitting the PDF
 workspace, and each request snapshots the authenticated account's preferences.

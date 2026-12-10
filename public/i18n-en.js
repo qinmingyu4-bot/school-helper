@@ -5,6 +5,9 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+正在准备课程资料|Preparing course materials
+正在制作 PDF 和预览图|Creating the PDF and page previews
+正在检查并保存文件|Checking and saving the files
 选择文件或拖入此窗口，即可上传到当前课程。|Choose files or drop them into this window to upload them to the current course.
 浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。|Your browser did not retain the session. Allow cookies for this site on HTTPS and sign in again.
 登录状态已失效。|Your sign-in session has expired.

@@ -27,7 +27,7 @@ async function setup(t, options = {}) {
   delete process.env.OPENAI_IMAGE_MODEL;
   delete process.env.STUDYBRIDGE_VIDEO_ENABLED;
   const db = new StudyBridgeDatabase(); db.dynamo = null;
-  const calls = [], payloads = new Map();
+  const contextReads = [], calls = [], payloads = new Map();
   let responseCount = 0;
   let wait = options.wait || false;
   const request = async (url, init) => {
@@ -59,6 +59,7 @@ async function setup(t, options = {}) {
     throw new Error(`Unexpected provider route ${route}`);
   };
   const service = createCreativeService({ db, request, documentModel: () => "test-document-model", contextFor: async (userId, courseId) => {
+    contextReads.push(courseId);
     if (courseId !== "owned") throw Object.assign(new Error("Course not found"), { statusCode: 404 });
     return options.context || "OWNED_CONTEXT";
   } });
@@ -69,7 +70,7 @@ async function setup(t, options = {}) {
     for (const [key, value] of Object.entries(previous)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     await fs.rm(directory, { recursive: true, force: true });
   });
-  return { service, db, calls, request };
+  return { service, db, calls, request, contextReads };
 }
 async function done(service, job) {
   for (let i = 0; i < 200; i++) {
@@ -293,11 +294,12 @@ test("DynamoDB creative records and files isolate users and delete only the requ
 });
 
 test("course cheatsheet jobs enforce PDF settings, retain context and repair print failures once", async (t) => {
-  const { service, calls } = await setup(t, { printPdf: "cheatsheet-a4.pdf", repairFirst: true });
+  const { service, calls, contextReads } = await setup(t, { printPdf: "cheatsheet-a4.pdf", repairFirst: true });
   await assert.rejects(service.create({ id: "alice" }, { kind: "document", format: "docx", prompt: "Cheat", courseId: "owned", cheatsheet: {} }));
   await assert.rejects(service.create({ id: "alice" }, { kind: "document", format: "pdf", prompt: "Cheat", cheatsheet: {} }));
   const job = await done(service, await service.create({ id: "alice" }, { kind: "document", format: "pdf", prompt: "Only formulas", courseId: "owned", cheatsheet: {} }));
   assert.equal(job.status, "ready");
+  assert.deepEqual(contextReads, ["owned"]);
   assert.equal(job.printCheck.pages, 1);
   assert.equal(job.cheatsheet.columns, 2);
   assert.equal(job.printCheck.minFontSize, 8.5);

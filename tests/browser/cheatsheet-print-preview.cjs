@@ -6,7 +6,17 @@ async function main() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: {width: 1360, height: 900}, reducedMotion: 'reduce' });
-    await page.setContent('<main id="workspace"></main>');
+    await page.route('https://preview.test/', route => route.fulfill({ contentType: 'text/html', body: '<main id="workspace"></main>' }));
+    await page.goto('https://preview.test/');
+    const samplePng = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 210; canvas.height = 297;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 210, 297);
+      ctx.fillStyle = '#222'; ctx.fillText('Economics', 10, 20);
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+    await page.route('**/files/png?inline=1', route => route.fulfill({ contentType: 'image/png', body: Buffer.from(samplePng, 'base64') }));
     await page.addStyleTag({ path: path.join(root, 'public/creative-tools.css') });
     for (const file of ['i18n-en.js', 'i18n.js', 'cheatsheet-print.js', 'creative-tools.js']) await page.addScriptTag({ path: path.join(root, 'public', file) });
     await page.evaluate(() => {
@@ -14,9 +24,16 @@ async function main() {
       window.mockCreativeJobs = [];
       const ctx = {tool:'cheatsheet',userId:'preview',courseId:course.id,courses:[course],esc:String,
         visible:()=>true,
-        api:async (path) => path.endsWith('capabilities') ? {} : {jobs:window.mockCreativeJobs},
+        api:async (path) => {
+          window.creativeRoutes.push(path);
+          if (path.endsWith('capabilities')) return {};
+          if (path === '/api/creative') return {jobs:structuredClone(window.mockCreativeJobs)};
+          return {job:structuredClone(window.mockCreativeJobs.find(job => path.endsWith('/' + job.id)))};
+        },
         render() { document.querySelector('#workspace').innerHTML = StudyBridgeCreativeTools.html(ctx); }
       };
+      window.creativeRoutes = [];
+      window.pollPreview = () => StudyBridgeCreativeTools.load(ctx, true);
       window.renderPreview = async () => { await StudyBridgeCreativeTools.load(ctx); ctx.render(); };
       ctx.render();
     });
@@ -71,15 +88,40 @@ async function main() {
     await page.selectOption('#print-orientation','landscape');
     const landscape=await measure();
     assert.ok(landscape.pageWidth>landscape.pageHeight);
+    await page.evaluate(async () => {
+      window.mockCreativeJobs = [{id:'saved', kind:'document', format:'pdf', courseId:'stats', cheatsheet:{}, status:'generating', files:[]}];
+      await window.renderPreview();
+      window.creativeRoutes = [];
+    });
+    assert.equal(await paper.isVisible(), false);
+    await font.focus();
+    await page.evaluate(() => window.pollPreview());
+    assert.equal(await font.evaluate(el => el === document.activeElement), true);
+    assert.deepEqual(await page.evaluate(() => window.creativeRoutes), ['/api/creative/saved']);
     await page.evaluate(async ()=>{
       window.mockCreativeJobs = [{id:'saved',kind:'document',format:'pdf',courseId:'stats',cheatsheet:{},status:'ready',files:[{id:'pdf',extension:'pdf',name:'saved.pdf',size:1},{id:'png',extension:'png',name:'saved.png',size:1}]}];
-      await window.renderPreview();
+      await window.pollPreview();
     });
     assert.equal(await page.locator('.cheatsheet-printed-pages img').count(),1);
     await page.locator('#print-fontSize').hover();
     assert.equal(await page.locator('.cheatsheet-printed-pages').evaluate(el=>getComputedStyle(el).opacity),'0');
     await page.mouse.move(1325,50);
     assert.equal(await page.locator('.cheatsheet-printed-pages').evaluate(el=>getComputedStyle(el).opacity),'1');
+    const thumbnail = page.locator('[data-cheatsheet-open]');
+    await thumbnail.click();
+    const viewer = page.getByRole('dialog');
+    assert.equal(await viewer.isVisible(), true);
+    assert.match(await viewer.locator('img').getAttribute('src'), /files\/png\?inline=1$/);
+    assert.match(await viewer.locator('a').getAttribute('href'), /files\/pdf\?inline=1#/);
+    assert.equal(await viewer.locator('img').evaluate(img => getComputedStyle(img).objectFit), 'contain');
+    await viewer.locator('img').evaluate(img => img.decode());
+    const image = await viewer.locator('img').boundingBox();
+    assert.ok(Math.abs(image.x + image.width / 2 - 680) < 2);
+    await viewer.getByRole('button').click();
+    assert.equal(await viewer.isVisible(), false);
+    await thumbnail.click();
+    await page.keyboard.press('Escape');
+    assert.equal(await viewer.isVisible(), false);
     const touch = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
     await touch.setContent(await page.locator('#workspace').innerHTML());
     await touch.addStyleTag({ path: path.join(root, 'public/creative-tools.css') });

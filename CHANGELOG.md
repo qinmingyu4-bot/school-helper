@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Cheat Sheet preview and generation
+
+- Open completed page thumbnails in a centered, fit-to-window viewer with access to the printable PDF.
+- Show the generation stage, poll only the active job and reuse the course materials retrieved for the generation request.
+
 ## Unreleased — Five thinking levels in Study
 
 - Choose Quick, Standard, Deep, Extended or Max in Main chat and course chats. Standard is the default. Extended and Max are available to Plus, Pro, Co-admin and developer accounts.

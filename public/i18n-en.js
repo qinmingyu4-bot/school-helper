@@ -5,6 +5,7 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+将文件拖到此窗口，松开即可添加到本课程。|Drop files anywhere in this window to add them to this course.
 浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。|Your browser did not retain the session. Allow cookies for this site on HTTPS and sign in again.
 登录状态已失效。|Your sign-in session has expired.
 重新登录|Sign in again

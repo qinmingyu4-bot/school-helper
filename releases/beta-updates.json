@@ -1,5 +1,22 @@
 [
   {
+    "id": "course-material-dialog-drop",
+    "commit": "50fd61c3e1371b97e243574d9c9d5970a5fef42e",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "拖入文件添加课程资料",
+      "Drop files into course materials"
+    ],
+    "detail": [
+      "把一个或多个文件拖入课程资料窗口，松开即可上传到当前课程。",
+      "Drop one or more files into the Course materials window to upload them to the current course."
+    ]
+  },
+  {
     "id": "cheatsheet-compact-exam-lookup",
     "commit": "e5aa8b8c796fea8c9ae47aad3138cf0a16bddb9a",
     "betaDate": "2026-12-10",

@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.36.2";
+  const VERSION = "1.37.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -748,13 +748,14 @@
   }
 
   function studyMaterialsDialogHtml() {
-    return ui.html`<dialog id="courseMaterials" closedby="any" class="side-section study-materials" aria-labelledby="courseMaterialsLabel" data-owner="${esc(state.user.id)}" data-course="${esc(state.activeCourseId)}" data-lang="${ui.getLanguage()}">
+    return ui.html`<dialog id="courseMaterials" data-doc-dropzone="true" closedby="any" class="side-section study-materials" aria-labelledby="courseMaterialsLabel" data-owner="${esc(state.user.id)}" data-course="${esc(state.activeCourseId)}" data-lang="${ui.getLanguage()}">
         <div class="section-title"><b id="courseMaterialsLabel">课程资料</b><span>${courseMaterials().length}</span><button type="button" data-action="close-course-materials">关闭</button></div>
         <textarea id="docText" aria-label="课程资料内容" rows="3" placeholder="粘贴课程大纲、笔记或作业要求"></textarea>
         <div class="study-material-row">
           <input id="docTitle" aria-label="资料标题" placeholder="资料标题（选填）">
           <button class="study-side-icon" data-action="save-doc" title="保存课程资料" aria-label="保存课程资料"><svg aria-hidden="true"><use href="/classmates-icons.svg#save"></use></svg></button>
         </div>
+        <p class="muted">将文件拖到此窗口，松开即可添加到本课程。</p>
         <div class="study-material-row study-file-row">
           <input id="docFile" type="file" aria-label="选择课程资料文件" accept="${SUPPORTED_UPLOAD_ACCEPT}" multiple>
           <button class="study-side-icon" data-action="upload-doc" title="上传所选文件" aria-label="上传所选文件"><svg aria-hidden="true"><use href="/classmates-icons.svg#upload"></use></svg></button>
@@ -5507,13 +5508,28 @@
     restored?.setSelectionRange(start, end);
   });
 
+  function skipMaterialDrag(event) {
+    const dialog = $("courseMaterials");
+    if (!dialog?.open) return false;
+    if (!hasDataTransferFiles(event.dataTransfer)) return true;
+    // A native modal also receives events from its backdrop.
+    if (event.target !== dialog && dialog.contains(event.target)) return false;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.target === dialog && event.clientX >= bounds.left && event.clientX < bounds.right &&
+        event.clientY >= bounds.top && event.clientY < bounds.bottom) return false;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "none";
+    dialog.classList.remove("drop-ready");
+    return true;
+  }
+
   document.addEventListener("dragover", (event) => {
     if (state.user && state.page === "classmates" && state.classmateChatOpen && hasDataTransferFiles(event.dataTransfer)) {
       const zone = root.querySelector("[data-dm-dropzone]");
       if (zone) { event.preventDefault(); zone.classList.add("drop-ready"); }
       return;
     }
-    if (!state.user || state.page !== "study") return;
+    if (!state.user || state.page !== "study" || skipMaterialDrag(event)) return;
     const zone = event.target.closest("[data-chat-dropzone], [data-doc-dropzone]") || $("chatInput")?.closest("[data-chat-dropzone]");
     if (!zone) return;
     event.preventDefault();
@@ -5535,7 +5551,7 @@
       $("dmInput")?.focus({ preventScroll: true });
       return;
     }
-    if (!state.user || state.page !== "study") return;
+    if (!state.user || state.page !== "study" || skipMaterialDrag(event)) return;
     const docZone = event.target.closest("[data-doc-dropzone]");
     const chatZone = event.target.closest("[data-chat-dropzone]") || $("chatInput")?.closest("[data-chat-dropzone]");
     const zone = docZone || chatZone;
@@ -5555,8 +5571,14 @@
       }
       if (addChatFiles(droppedFiles)) render();
     } catch (error) {
-      setToast(error.message || ui.text("文件上传失败。"));
-      render();
+      const message = error.message || ui.text("文件上传失败。");
+      const dialog = $("courseMaterials");
+      if (docZone?.id === "courseMaterials" && dialog?.open && dialog.dataset.course === docZone.dataset.course && dialog.dataset.owner === docZone.dataset.owner) {
+        $("courseUploadStatus").textContent = message;
+      } else {
+        setToast(message);
+        render();
+      }
     }
   });
 

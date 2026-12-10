@@ -1,8 +1,10 @@
 {
-  "previousCommit": "77671db628039ca6ad3f16281dc17bccb8394c23",
-  "previousVersion": "1.36.1",
-  "version": "1.36.2",
-  "level": "patch",
-  "reason": "Improve content prioritization and print readability in the existing Cheat Sheet PDF generator.",
-  "features": []
+  "previousCommit": "f079f361b20dda86961d6e7010b38112ac967f1a",
+  "previousVersion": "1.36.2",
+  "version": "1.37.0",
+  "level": "minor",
+  "reason": "Add direct file drops throughout the course materials dialog.",
+  "features": [
+    "Drag one or more files into Course materials to upload them to the selected course."
+  ]
 }

@@ -1,5 +1,22 @@
 [
   {
+    "id": "cheatsheet-result-preview-generation",
+    "commit": "a57faef149aa58319db74e91e78b3f2ea70063ed",
+    "betaDate": "2026-12-10",
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "Cheat Sheet 成品预览与生成进度",
+      "Cheat Sheet result preview and generation progress"
+    ],
+    "detail": [
+      "点击成品缩略图可在站内居中查看整页，并打开 PDF 打印。生成时显示当前阶段，按任务查询进度，课程资料只读取一次。",
+      "Open completed page thumbnails in a centered viewer with access to the printable PDF. Generation shows the current stage, polls the active job and reads course materials once."
+    ]
+  },
+  {
     "id": "study-five-thinking-levels",
     "commit": "579f1b01196d839018e6d897460d4b09ece4cc24",
     "betaDate": "2026-12-10",

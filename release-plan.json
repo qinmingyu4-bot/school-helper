@@ -1,8 +1,8 @@
 {
-  "previousCommit": "365a93a5922cd74d14f45cffd228f124720ce2bb",
-  "previousVersion": "1.37.0",
-  "version": "1.37.1",
+  "previousCommit": "a0386ad2f177d9a8879c30409552c0a8126a2cba",
+  "previousVersion": "1.37.1",
+  "version": "1.37.2",
   "level": "patch",
-  "reason": "Tune default print settings for the existing course Cheat Sheet generator.",
+  "reason": "Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage.",
   "features": []
 }

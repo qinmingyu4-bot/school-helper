@@ -1,5 +1,21 @@
 [
   {
+    "id": "first-visit-sign-in",
+    "betaDate": "2026-12-10",
+    "area": [
+      "登录",
+      "Sign-in"
+    ],
+    "title": [
+      "首次打开登录页提速",
+      "Faster first sign-in"
+    ],
+    "detail": [
+      "从介绍页直接进入登录，账号和密码框随页面显示。",
+      "Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage."
+    ]
+  },
+  {
     "id": "cheatsheet-compact-print-defaults",
     "commit": "c300bd8f794cdbfef93fd75805378ff96cd94d9f",
     "betaDate": "2026-12-10",

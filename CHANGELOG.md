@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.37.2 — 2026-12-10 — Faster first sign-in
+
+- Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage.
+
 ## 1.37.1 — 2026-12-10 — More compact Cheat Sheet defaults
 
 - New Cheat Sheets default to two columns, an 8.5 pt minimum font size and 6 mm margins. Revisions inherit the saved print settings.

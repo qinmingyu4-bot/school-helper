@@ -729,6 +729,7 @@ async function serveStatic(req, res) {
     return pageRedirect(url.searchParams.has("authError") ? "/login" : "/app");
   }
   if (requested === "/index.html" || requested === "/" && url.searchParams.has("page")) return pageRedirect("/app");
+  if (requested === "/login.html") return pageRedirect("/login");
   if (requested === "/app/" || requested === "/login/") return pageRedirect(requested.slice(0, -1));
   if (requested === "/app" || requested === "/login") {
     const auth = await currentUser(req);
@@ -736,7 +737,8 @@ async function serveStatic(req, res) {
     if (requested === "/login" && auth) return url.searchParams.get("continue") === "testing_server"
       ? sendRedirect(res, "/testing_server") : pageRedirect("/app");
     if (auth) res.setHeader("set-cookie", returningBrowserCookie());
-    requested = "/index.html";
+    // Specialized callbacks and deep links keep the full authentication flow.
+    requested = !auth && !url.search ? "/login.html" : "/index.html";
   } else if (requested === "/") {
     if (await currentUser(req)) {
       res.setHeader("set-cookie", returningBrowserCookie());

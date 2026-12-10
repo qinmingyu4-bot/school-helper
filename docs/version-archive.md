@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.37.2 — 2026-12-10 — Faster first sign-in
+
+- PATCH from 1.37.1. Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage.
+
 ## 1.37.1 — 2026-12-10 — More compact Cheat Sheet defaults
 
 - PATCH from 1.37.0. Use two columns, an 8.5 pt minimum font size and 6 mm margins for new Cheat Sheets.

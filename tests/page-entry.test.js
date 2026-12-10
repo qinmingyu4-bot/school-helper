@@ -59,7 +59,7 @@ test("homepage, authenticated entry, legacy bookmarks and OAuth use distinct pag
     assert.equal(bundleResponse.status, 200);
     assert.match(await bundleResponse.text(), /StudyBridgeI18n/);
     const entryLinks = [...html.matchAll(/class="[^"]*button[^"\n]*" href="([^"]+)"/g)].map((match) => match[1]);
-    assert.deepEqual(new Set(entryLinks), new Set(["/app", "/sample-course"]));
+    assert.deepEqual(new Set(entryLinks), new Set(["/login", "/sample-course"]));
     assert.match(html, /href="\/sample-course">试用学习空间/);
     assert.match(html, /href="\/sample-course\?course=sample"/);
     for (const file of ["landing.css", "typography.css", "brand.css"]) assert.equal((await request(`/${file}`)).status, 200);
@@ -70,7 +70,15 @@ test("homepage, authenticated entry, legacy bookmarks and OAuth use distinct pag
     assert.match(html, /src="\/brand\/book-bridge-monochrome\.svg\?asset=[a-f0-9]+"/);
     const login = await request("/login");
     assert.equal(login.status, 200);
-    assert.match(await login.text(), /id="root"/);
+    const loginHtml = await login.text();
+    assert.match(loginHtml, /id="authEmail" autocomplete="username"/);
+    assert.match(loginHtml, /id="authPassword" type="password"/);
+    assert.match(loginHtml, /src="\/assets\/login\./);
+    assert.doesNotMatch(loginHtml, /\/assets\/app\.|Opening your workspace/);
+    for (const mode of ["register", "reset"]) {
+      const advanced = await request("/login?authMode=" + mode);
+      assert.match(await advanced.text(), /src="\/assets\/app\./);
+    }
     assert.equal((await request("/api/me")).status, 401);
     assert.match((await request("/api/me")).headers.get("cache-control"), /private.*no-store/);
     await redirect("/app", "/login");

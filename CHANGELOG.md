@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta — 2026-12-10 — Faster first sign-in
+
+- Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage.
+
 ## Unreleased — Cheat Sheet preview and generation
 
 - Open completed page thumbnails in a centered, fit-to-window viewer with access to the printable PDF.

@@ -5147,8 +5147,17 @@
         const authError = new URL(location.href).searchParams.get("authError");
         if (authError) state.toast = authError;
         else if (!authConfig) state.toast = ui.text("注册配置暂时无法读取，请刷新后重试。");
+        const requestedMode = entryUrl.searchParams.get("authMode");
+        if (requestedMode === "register" || requestedMode === "reset") state.authMode = requestedMode;
         document.title = ui.text("登录 · StudyBridge");
         render();
+        if (requestedMode === "reset") {
+          try {
+            const email = sessionStorage.getItem("studybridge.reset-email");
+            sessionStorage.removeItem("studybridge.reset-email");
+            if (email) $("authEmail").value = email;
+          } catch { /* Private browsing may disable session storage. */ }
+        }
         return;
       }
       if (!data?.user?.id) throw new Error(ui.text("暂时无法确认登录状态，请检查网络后刷新重试。"));

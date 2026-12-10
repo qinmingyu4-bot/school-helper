@@ -46,6 +46,62 @@
 :root .study-workspace .composer-light .send svg { width:20px; height:20px; stroke-width:2; }
 :root .study-workspace .composer-light :is(button, summary, select):focus-visible { outline:2px solid var(--green); outline-offset:2px; }
 :root .study-workspace .composer-light.drop-ready .compose-row { border-color:var(--green); background:var(--sb-tint, var(--soft)); }
+/* Give the conversation more height on desktop while keeping both tool areas visible. */
+@media (min-width:901px) and (pointer:fine) {
+  :root .app-shell > .study-workspace > .page-header { min-height:54px; padding-block:6px; }
+  .study-workspace .course-chat-heading small {
+    display:block;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  :root .study-workspace .deadline-banner { margin-top:8px; padding-block:5px; }
+  :root .study-workspace .deadline-banner > div { gap:2px 10px; }
+  :root .study-workspace .deadline-banner p { flex-basis:auto; }
+  :root .study-workspace .deadline-banner > strong {
+    padding:2px 8px;
+    font-size:15px;
+    line-height:22px;
+    white-space:nowrap;
+  }
+  :root .study-workspace .deadline-banner [data-countdown] { font-size:inherit; }
+
+  :root .study-workspace .composer-light {
+    grid-template-columns:minmax(0, 1fr) auto;
+    gap:5px 10px;
+    padding-block:6px 10px;
+  }
+  :root .study-workspace .composer-light > :is(.compose-row, .upload-list) { grid-column:1 / -1; }
+  :root .study-workspace .composer-light .study-toolbar { gap:2px 10px; }
+  .study-workspace .composer-light .chat-file-library { position:relative; align-self:center; }
+  .study-workspace .composer-light .chat-file-library > summary {
+    padding-block:8px;
+    line-height:20px;
+    white-space:nowrap;
+  }
+  .study-workspace .composer-light .file-library-body {
+    position:absolute;
+    z-index:15;
+    inset-inline-end:0;
+    bottom:calc(100% + 4px);
+    width:min(360px, 44vw);
+    max-height:min(320px, 45dvh);
+    overflow-y:auto;
+    box-shadow:var(--shadow);
+  }
+  :root .study-workspace .composer-light .compose-row {
+    grid-template:"attach input effort send" / auto minmax(0, 1fr) auto auto;
+    align-items:end;
+    padding-block:4px;
+    border-radius:18px;
+  }
+  :root .study-workspace .composer-light .compose-row textarea {
+    height:36px;
+    min-height:36px;
+    padding-block:6px;
+  }
+}
+
 @media (max-width:700px) {
   .app-shell:not(.admin-shell) > .study-workspace > .mobile-page-bar {
     grid-template-columns:auto minmax(0, 1fr) auto;

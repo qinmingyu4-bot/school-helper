@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.38.0 — 2026-12-10 — Course uploads, desktop reading and live print preview
+
+- MINOR from 1.37.2. Automatically upload selected course files, expand desktop chat reading space, and preview Cheat Sheet print settings as they change.
+
 ## 1.37.2 — 2026-12-10 — Faster first sign-in
 
 - PATCH from 1.37.1. Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage.

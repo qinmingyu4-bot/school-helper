@@ -17,6 +17,10 @@ on:
       - 'public/vendor/office-editor.min.js'
       - 'server.js'
       - 'tests/browser/office-collaboration.cjs'
+      - 'tests/browser/cheatsheet-print-preview.cjs'
+      - 'public/creative-tools.js'
+      - 'public/creative-tools.css'
+      - 'public/cheatsheet-print.js'
   pull_request:
     paths:
       - '.github/workflows/office-browser.yml'
@@ -32,6 +36,10 @@ on:
       - 'public/vendor/office-editor.min.js'
       - 'server.js'
       - 'tests/browser/office-collaboration.cjs'
+      - 'tests/browser/cheatsheet-print-preview.cjs'
+      - 'public/creative-tools.js'
+      - 'public/creative-tools.css'
+      - 'public/cheatsheet-print.js'
 
 permissions:
   contents: read
@@ -50,5 +58,6 @@ jobs:
       - run: npm install --prefix "$RUNNER_TEMP/office-test" --no-save --ignore-scripts playwright@1.62.1
       - run: node "$RUNNER_TEMP/office-test/node_modules/playwright/cli.js" install --with-deps chromium
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/office-collaboration.cjs
+      - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/cheatsheet-print-preview.cjs
       - name: Verify Study reply illustrations on a phone viewport
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/study-reply-illustrations.cjs

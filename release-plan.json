@@ -1,8 +1,12 @@
 {
-  "previousCommit": "a0386ad2f177d9a8879c30409552c0a8126a2cba",
-  "previousVersion": "1.37.1",
-  "version": "1.37.2",
-  "level": "patch",
-  "reason": "Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage.",
-  "features": []
+  "previousCommit": "09ff230fbb27edbea262af58324979377c7596e7",
+  "previousVersion": "1.37.2",
+  "version": "1.38.0",
+  "level": "minor",
+  "reason": "Automatically upload selected course files, expand desktop chat reading space, and preview Cheat Sheet print settings as they change.",
+  "features": [
+    "course-material-auto-upload",
+    "desktop-study-reading-space",
+    "cheatsheet-live-print-preview"
+  ]
 }

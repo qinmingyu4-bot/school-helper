@@ -157,3 +157,36 @@ test("a failed later DynamoDB page rejects the scan instead of returning an inco
   };
   await assert.rejects(store.scanType("user"), (error) => error === outage);
 });
+
+for (const storage of ["local", "dynamo"]) {
+  test(storage + ": a delayed material save cannot restore a deleted document", async t => {
+    const db = await localDatabase(t);
+    if (storage === "dynamo") {
+      db.dynamo = memoryDynamo().store;
+      const call = db.dynamo.call;
+      db.dynamo.call = (name, body) => call(name, name === "Query" ? { Limit: 100, ...body } : body);
+    }
+    const args = ["alice", "course", "doc"];
+    const before = await db.createDocument({ userId: args[0], courseId: args[1], id: args[2], text: "original" });
+    await db.updateDocument(...args, { text: "new" }, before.updatedAt);
+    await assert.rejects(db.updateDocument(...args, { text: "stale" }, before.updatedAt), { statusCode: 409 });
+    let entered, release;
+    const paused = new Promise(resolve => { entered = resolve; });
+    const resumed = new Promise(resolve => { release = resolve; });
+    const store = db.dynamo || db.local;
+    const method = db.dynamo ? "transactPut" : "write";
+    const original = store[method].bind(store);
+    store[method] = async (...values) => {
+      store[method] = original;
+      entered();
+      await resumed;
+      return original(...values);
+    };
+    const saving = db.updateDocument(...args, { text: "文".repeat(60001) });
+    await paused;
+    try { await db.deleteDocument(...args); } finally { release(); }
+    assert.equal(await saving, null);
+    assert.equal(await db.getDocumentHeader(...args), null);
+    if (db.dynamo) assert.deepEqual(await db.dynamo.query("MATERIAL#alice#course", "DOC#doc#"), []);
+  });
+}

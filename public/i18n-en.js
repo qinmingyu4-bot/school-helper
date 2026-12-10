@@ -909,6 +909,8 @@ PDF 页码|Physical PDF pages
 测试订阅请求无效，请刷新后重试。|Invalid test subscription request. Refresh and try again.
 已有测试订阅，请查看或管理当前订阅。|A test subscription already exists. View or manage the current subscription.
 测试付款状态无法确认，请重试。|Test payment status could not be confirmed. Please try again.
+资料已在另一处更新，请刷新后重试。|This material was updated elsewhere. Refresh and try again.
+上一笔付款已确认，请刷新会员状态。|Your previous payment was confirmed. Refresh your membership status.
 正在确认测试付款，请刷新订阅状态。|Confirming test payment. Please refresh subscription status.
 尚未建立测试订阅，请先开通测试订阅。|No test billing account exists. Start a test subscription first.
 测试账单管理尚未配置，请联系管理员。|Test billing management is not configured. Contact the administrator.

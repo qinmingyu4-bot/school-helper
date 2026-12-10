@@ -1,5 +1,11 @@
 # Changelog
 
+## Private beta — 2026-12-10 — Document saves, checkout recovery and first sign-in
+
+- Reject overlapping saves after course material deletion, including chunked documents.
+- Recover expired Plus checkout attempts from the payment provider before allowing a replacement.
+- Allow password and SB ID sign-in on browsers without native timeout signals.
+
 ## Private beta — 2026-12-10 — Faster first sign-in
 
 - Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage.

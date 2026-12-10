@@ -4199,7 +4199,7 @@ if (directMessageMatch && method === "POST") {
       };
       const originalId = ["DOCFILE", childId, previous.hasSourcePdf ? "PDF" : "FIGURES"].join("#");
       const document = await storageQuota.withUpload(user, documentBytes({ ...previous, ...patch }), async () => {
-        const updated = await db.updateDocument(user.id, courseId, childId, patch);
+        const updated = await db.updateDocument(user.id, courseId, childId, patch, previous.updatedAt);
         if (updated && discardOriginal) await db.deleteMaterials(user.id, courseId, originalId);
         return updated;
       }, { courseId, documentId: childId, ...(discardOriginal ? { id: originalId } : {}) });

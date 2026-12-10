@@ -17,14 +17,25 @@ jobs:
       - run: npm ci
       - run: npm install --prefix "$RUNNER_TEMP/record-player" --no-save --ignore-scripts playwright@1.62.1
       - run: node "$RUNNER_TEMP/record-player/node_modules/playwright/cli.js" install --with-deps chromium
-      - run: command -v ffmpeg
+      - run: sudo apt-get install -y ffmpeg fonts-noto-cjk
       - name: Record the real StudyBridge interface
         run: RECORD_PLAYWRIGHT="$RUNNER_TEMP/record-player/node_modules/playwright" node scripts/record-cheatsheet-demo.cjs
+      - name: Verify playback
+        run: |
+          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of json demo-output/StudyBridge_CheatSheet_Live_Demo.mp4
+          ffmpeg -v error -xerror -i demo-output/StudyBridge_CheatSheet_Live_Demo.mp4 -f null -
       - name: Upload demo
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: StudyBridge-CheatSheet-Live-Demo
-          path: demo-output/
-          if-no-files-found: warn
+          path: demo-output/StudyBridge_CheatSheet_Live_Demo.mp4
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload verification frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyBridge-CheatSheet-Verification-Frames
+          path: demo-output/*.png
+          if-no-files-found: ignore
           retention-days: 3

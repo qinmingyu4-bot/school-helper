@@ -1,0 +1,30 @@
+name: Record isolated Cheat Sheet demo
+on:
+  push:
+    branches: [codex/cheatsheet-screen-demo]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/record-player" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/record-player/node_modules/playwright/cli.js" install --with-deps chromium
+      - run: command -v ffmpeg
+      - name: Record the real StudyBridge interface
+        run: RECORD_PLAYWRIGHT="$RUNNER_TEMP/record-player/node_modules/playwright" node scripts/record-cheatsheet-demo.cjs
+      - name: Upload demo
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyBridge-CheatSheet-Live-Demo
+          path: demo-output/
+          if-no-files-found: warn
+          retention-days: 3

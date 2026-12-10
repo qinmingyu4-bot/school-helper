@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.38.0 — 2026-12-10 — Course uploads, desktop reading and live print preview
+
+- MINOR from 1.37.2. Automatically upload selected course files, expand desktop chat reading space, and preview Cheat Sheet print settings as they change.
+
 ## 1.37.2 — 2026-12-10 — Faster first sign-in
 
 - PATCH from 1.37.1. Show editable sign-in fields in the first HTML response and open sign-in directly from the public homepage.
@@ -1473,6 +1477,10 @@ Live checks used:
 - `http://3.98.63.195:3000/main-nav-stabilizer.js` returns the `1.0.95` script.
 - `http://3.98.63.195:3000/google-auth-patch.js` includes `main-nav-stabilizer` and no longer includes `six-zone-router-equalizer`.
 # StudyBridge Version Archive
+
+## 1.38.0 — 2026-12-10 — Course uploads, desktop reading and live print preview
+
+- MINOR from 1.37.2. Automatically upload selected course files, expand desktop chat reading space, and preview Cheat Sheet print settings as they change.
 
 ## 1.13.0 — 2026-11-20
 

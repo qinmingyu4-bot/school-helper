@@ -5,7 +5,7 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
-将文件拖到此窗口，松开即可添加到本课程。|Drop files anywhere in this window to add them to this course.
+选择文件或拖入此窗口，即可上传到当前课程。|Choose files or drop them into this window to upload them to the current course.
 浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。|Your browser did not retain the session. Allow cookies for this site on HTTPS and sign in again.
 登录状态已失效。|Your sign-in session has expired.
 重新登录|Sign in again
@@ -1050,7 +1050,6 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 资料标题（选填）|Material title (optional)
 保存课程资料|Save materials
 选择课程资料文件|Choose course files
-上传所选文件|Upload selected files
 课程资料每个文件最多 50 MB，多文件逐个上传。较大 PDF 优先使用提取文字；扫描件建议拆分或先做文字识别。|Up to 50 MB per course file. Files upload individually. Extract text from large PDFs; split scans or run OCR first.
 暂无课程资料|No materials yet
 保留英文术语|Keep English terms
@@ -2034,6 +2033,18 @@ PowerPoint 演示|PowerPoint presentation
 纸张数量|Page count
 分栏|Columns
 最小字号 (pt)|Minimum font size (pt)
+描述统计|Descriptive statistics
+均值 x̄ = Σx / n。先排序，再找中位数。数据偏斜或有离群值时，优先查看中位数和四分位距 IQR。|Mean x̄ = Σx / n. Sort the values before locating the median. For skew or outliers, check the median and interquartile range (IQR).
+概率规则|Probability rules
+已知 B，使用 P(A | B) = P(A ∩ B) / P(B)。先确认 P(B) > 0。独立事件可以相乘，互斥事件的交集为零。|Given B, use P(A | B) = P(A ∩ B) / P(B). Check that P(B) > 0. Multiply probabilities for independent events. Disjoint events have no intersection.
+抽样与标准误|Sampling and standard error
+独立抽样时，样本均值的标准误为 σ / √n。总体标准差未知时可用样本标准差 s 估计。|With independent observations, the standard error of the sample mean is σ / √n. When the population standard deviation is unknown, estimate it with s.
+置信区间|Confidence intervals
+估计值 ± 临界值 × 标准误。先判断参数是均值还是比例，再检查对应方法的使用条件。|Estimate ± critical value × standard error. Identify whether the parameter is a mean or proportion before checking the conditions.
+选择检验|Choosing a test
+同一对象测两次，先求差，再用配对 t 检验。两个互相独立的样本均值，可考虑 Welch t 检验。|For two measurements of the same subjects, take the differences and run a paired t test. For means from two independent groups, consider a Welch t test.
+线性回归|Linear regression
+预测值 ŷ = b₀ + b₁x。斜率是 x 每增加一个单位时，预测值的变化量。避免外推到观察范围之外。|The fitted value is ŷ = b₀ + b₁x. The slope is the change in predicted y for each one-unit increase in x. Avoid extrapolation beyond the observed range.
 边距 (mm)|Margins (mm)
 黑白版|Black and white
 纸张|Paper
@@ -2366,7 +2377,7 @@ AI 会直接修改我的文稿吗？|Does AI change my document directly?
 可以这样开始。|Start with these steps.
 登录后，从一门正在学的课开始。|Sign in and start with a course you are taking.
 新建课程，上传资料|Create a course and upload materials
-进入「学习」，在「对话与课程」点「新增」。选中课程后，在「课程资料」选择文件，再点上传按钮。|Open Study and choose Add under Chats and courses. Select your course, choose files under Course materials, then press the upload button.
+进入「学习」并新增课程。在「课程资料」选择或拖入文件，即可自动上传。|Open Study and add a course. Choose or drop files in Course materials to upload them automatically.
 选个学习场景，开始提问|Choose a study mode and ask a question
 在输入框上方选择预习、复习或作业辅导，再写下你的问题。需要核对时，沿回答中的课程引用回看资料；换个话题，可以点「＋ 新对话」。|Choose Prepare, Review or Assignment help above the input, then ask your question. Follow course references in the answer to check your materials. For a different topic, choose + New chat.
 打开 SB Docs，整理成果|Open SB Docs and develop your work

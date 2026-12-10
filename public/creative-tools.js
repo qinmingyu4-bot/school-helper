@@ -5,6 +5,8 @@
   const labels = { preparing: "准备中", generating: "生成中", checking: "检查文件中", ready: "已完成", failed: "生成失败", canceled: "已取消" };
   const active = (job) => ["preparing", "generating", "checking"].includes(job.status);
   const printSettings = window.StudyBridgeCheatsheetPrint;
+  const previewKeys = ["paper", "orientation", "columns", "fontSize", "marginMm", "monochrome"];
+  let previewInputMode = "keyboard";
   let userId = "", jobs = [], capabilities = { video: false, configured: true }, selectedId = "", timer = 0, focus = null;
   let accountVersion = 0, deletedIds = new Set(), deletingIds = new Set();
   let context, loading = false, submitting = false, error = "", drafts = {}, skipCapture = false;
@@ -68,7 +70,9 @@
     const parent = jobs.find((job) => job.id === draft.parentId);
     const missingCourse = cheat && !ctx.courses.some((course) => course.id === draft.courseId);
     const previews = selected?.status === "ready" ? selected.files?.filter((file) => file.extension === "png") || [] : [];
-    return ui.html`<section class="creative-workspace">
+    const printedPages = previews.map((file) => ui.html`<figure class="creative-preview"><a href="${fileUrl(selected, file, true)}" target="_blank" rel="noopener noreferrer" title="放大预览"><img src="${fileUrl(selected, file, true)}" alt="${esc(file.name)}" loading="lazy"></a></figure>`).join("");
+    const sample = cheat ? printSample(draft.print) : "";
+    return ui.html`<section class="creative-workspace${cheat ? " cheatsheet-workspace" : ""}">
       <div class="creative-input">
         <div class="creative-heading"><h2>${cheat ? "Cheatsheet PDF" : image ? ui.text("图片") : ctx.tool === "sheets" ? ui.text("Excel 表格") : ctx.tool === "slides" ? ui.text("PowerPoint 演示") : ui.text("文档")}</h2>${cheat ? `<p class="creative-course-label">${esc(ctx.courses.find((course) => course.id === ctx.courseId)?.name || ui.text("未选择课程"))}</p>` : ""}</div>
         ${cheat ? ui.markup('<p class="muted">选择课程后，AI 会结合该课程已上传的资料和历史图片，并使用已保存的 Learning Style。生成后可点“继续修改”。</p>') : ""}
@@ -79,6 +83,7 @@
         ${cheat ? printForm(draft.print) : `<div class="creative-settings">
           ${image ? ui.html`<label>尺寸<select id="creativeSize">${[["1024x1024", ui.text("正方形")], ["1536x1024", ui.text("横向")], ["1024x1536", ui.text("纵向")]].map(([value, label]) => `<option value="${value}" ${draft.size === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label>质量<select id="creativeQuality">${[["low", ui.text("标准")], ["medium", ui.text("精细")], ["high", ui.text("高质量")]].map(([value, label]) => `<option value="${value}" ${draft.quality === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>` : ui.html`${ctx.tool === "docs" ? ui.html`<label>格式<select id="creativeFormat"><option value="docx" ${draft.format === "docx" ? "selected" : ""}>Word (.docx)</option><option value="pdf" ${draft.format === "pdf" ? "selected" : ""}>PDF (.pdf)</option></select></label>` : ""}<label>课程资料<select id="creativeCourse"><option value="">不使用课程资料</option>${ctx.courses.map((course) => `<option value="${esc(course.id)}" ${draft.courseId === course.id ? "selected" : ""}>${esc(course.name)}</option>`).join("")}</select></label>`}
         </div>`}
+        ${cheat ? `<div class="cheatsheet-mobile-preview">${sample}</div>` : ""}
         <label class="creative-upload">${icon("attach")}<span>${image ? ui.text("参考图片") : ui.text("参考文件")}</span><input id="creativeFiles" type="file" multiple accept="${image ? ".png,.jpg,.jpeg,.webp" : ".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"}"></label>
         ${draft.files.length ? ui.html`<div class="creative-sources">${draft.files.map((file) => `<span>${esc(file.name)}</span>`).join("")}<button class="creative-icon" data-action="creative-clear-files" title="移除参考文件" aria-label="移除参考文件">${icon("trash")}</button></div>` : ""}
         <div class="creative-submit"><button class="primary" data-action="creative-generate" ${missingCourse || pending || submitting ? "disabled" : ""}>${icon("send")}${submitting ? ui.text("提交中") : parent ? ui.text("生成修改版") : ui.text("生成")}</button>${pending ? ui.html`<button class="creative-icon" data-action="creative-cancel" data-id="${pending.id}" title="取消生成" aria-label="取消生成">${icon("stop")}</button><span role="status"><span class="reply-spinner" aria-hidden="true"></span>${ui.text(labels[pending.status] || "准备中")}</span>` : ""}</div>
@@ -88,7 +93,8 @@
       </div>
       <div class="creative-result">
         <div class="creative-result-heading"><h2>${selected ? selected.format.toUpperCase() : ui.text("预览")}</h2>${selected ? `<div class="creative-result-actions">${selected.status === "ready" ? ui.html`${cheat ? ui.html`<a class="creative-icon" href="${fileUrl(selected, selected.files.find((file) => file.extension === "pdf"))}?inline=1#toolbar=1" target="_blank" rel="noopener noreferrer" title="打开 PDF 查看器预览和打印" aria-label="预览和打印 PDF">${icon("print")}</a>` : ""}<button class="creative-icon" data-action="creative-revise" data-id="${selected.id}" title="继续修改" aria-label="继续修改">${icon("refresh")}</button>` : ""}${!active(selected) ? ui.html`<button class="creative-icon" data-action="creative-delete" data-id="${selected.id}" title="删除作品" aria-label="删除作品">${icon("trash")}</button>` : ""}</div>` : ""}</div>
-        ${selected ? `<p class="creative-result-status" role="status">${active(selected) ? '<span class="reply-spinner" aria-hidden="true"></span>' : ""}${ui.text(labels[selected.status] || "准备中")}</p>${selected.error ? `<p class="creative-error" role="alert">${esc(selected.error)}</p>` : ""}${selected.allowanceRefund?.status === "refunded" ? `<p class="muted" role="status">${ui.text("本次失败任务不扣额度，预占及相关扣额已退还。")}</p>` : selected.allowanceRefund?.status === "needs_review" ? `<p class="muted" role="status">${ui.text("该历史任务的扣额需要核对，尚未自动退还。")}</p>` : ""}${selected.files?.length ? `<div class="creative-downloads">${selected.files.map((file) => ui.html`<a href="${fileUrl(selected, file)}" class="creative-download" title="下载 ${esc(file.name)}">${icon("download")}<span>${esc(file.name)}</span><small>${Math.max(1, Math.round(file.size / 1024))} KB</small></a>`).join("")}</div>` : ""}${selected.summary ? `<div class="creative-summary">${window.StudyBridgeMarkdown.render(selected.summary)}</div>` : ""}${previews.map((file) => ui.html`<figure class="creative-preview"><a href="${fileUrl(selected, file, true)}" target="_blank" rel="noopener noreferrer" title="放大预览"><img src="${fileUrl(selected, file, true)}" alt="${esc(file.name)}" loading="lazy"></a></figure>`).join("")}` : `<div class="creative-empty">${ui.text("暂无预览")}</div>`}
+        ${selected ? `<p class="creative-result-status" role="status">${active(selected) ? '<span class="reply-spinner" aria-hidden="true"></span>' : ""}${ui.text(labels[selected.status] || "准备中")}</p>${selected.error ? `<p class="creative-error" role="alert">${esc(selected.error)}</p>` : ""}${selected.allowanceRefund?.status === "refunded" ? `<p class="muted" role="status">${ui.text("本次失败任务不扣额度，预占及相关扣额已退还。")}</p>` : selected.allowanceRefund?.status === "needs_review" ? `<p class="muted" role="status">${ui.text("该历史任务的扣额需要核对，尚未自动退还。")}</p>` : ""}${selected.files?.length ? `<div class="creative-downloads">${selected.files.map((file) => ui.html`<a href="${fileUrl(selected, file)}" class="creative-download" title="下载 ${esc(file.name)}">${icon("download")}<span>${esc(file.name)}</span><small>${Math.max(1, Math.round(file.size / 1024))} KB</small></a>`).join("")}</div>` : ""}${selected.summary ? `<div class="creative-summary">${window.StudyBridgeMarkdown.render(selected.summary)}</div>` : ""}` : ""}
+        ${cheat ? `<div class="cheatsheet-preview-stage${previews.length ? " has-printed-pages" : ""}">${sample}${previews.length ? `<div class="cheatsheet-printed-pages">${printedPages}</div>` : ""}</div>` : selected ? printedPages : `<div class="creative-empty">${ui.text("暂无预览")}</div>`}
       </div>
     </section>`;
   }
@@ -142,7 +148,82 @@
     if (ctx.visible()) { refresh(ctx); if (action === "creative-delete") document.querySelector?.(".creative-history-item.selected, .creative-history-heading button")?.focus({ preventScroll: true }); }
     schedule();
   }
+  function printSampleStyle(settings) {
+    const { width, height, columns, fontSize, marginMm } = printSettings.plan(settings);
+    const margin = marginMm * 72 / 25.4;
+    return {
+      "--sheet-ratio": width / height,
+      "--sheet-columns": columns,
+      "--sheet-font": `${fontSize / width * 100}cqw`,
+      "--sheet-margin-x": `${margin / width * 100}%`,
+      "--sheet-margin-y": `${margin / height * 100}%`,
+      "--sheet-gutter": `${10 / width * 100}cqw`
+    };
+  }
+  function printSample(settings) {
+    const valid = {};
+    for (const key of previewKeys) {
+      try { valid[key] = printSettings.normalize({ [key]: settings[key] })[key]; }
+      catch { valid[key] = printSettings.defaults[key]; }
+    }
+    const style = Object.entries(printSampleStyle(valid)).map(([key, value]) => `${key}:${value}`).join(";");
+    const sections = [
+      ["描述统计", "均值 x̄ = Σx / n。先排序，再找中位数。数据偏斜或有离群值时，优先查看中位数和四分位距 IQR。"],
+      ["概率规则", "已知 B，使用 P(A | B) = P(A ∩ B) / P(B)。先确认 P(B) > 0。独立事件可以相乘，互斥事件的交集为零。"],
+      ["抽样与标准误", "独立抽样时，样本均值的标准误为 σ / √n。总体标准差未知时可用样本标准差 s 估计。"],
+      ["置信区间", "估计值 ± 临界值 × 标准误。先判断参数是均值还是比例，再检查对应方法的使用条件。"],
+      ["选择检验", "同一对象测两次，先求差，再用配对 t 检验。两个互相独立的样本均值，可考虑 Welch t 检验。"],
+      ["线性回归", "预测值 ŷ = b₀ + b₁x。斜率是 x 每增加一个单位时，预测值的变化量。避免外推到观察范围之外。"]
+    ].map(([title, text]) => `<p><strong>${ui.text(title)}</strong>　${ui.text(text)}</p>`).join("");
+    return `<div class="cheatsheet-sheet" data-print-sample data-monochrome="${valid.monochrome}" style="${style}" aria-hidden="true"><div class="cheatsheet-sheet-copy">${sections.repeat(16)}</div></div>`;
+  }
+  function updatePrintSample(event) {
+    const form = event.target.closest?.(".cheatsheet-settings");
+    if (!form || !previewKeys.some((key) => event.target.id === `print-${key}`)) return;
+    const settings = {};
+    for (const key of previewKeys) {
+      const field = form.querySelector(`#print-${key}`);
+      if (field.type === "number" && (!field.value || !field.validity.valid)) return;
+      settings[key] = field.type === "checkbox" ? field.checked : field.type === "number" ? field.valueAsNumber : field.value;
+    }
+    const workspace = form.closest(".cheatsheet-workspace");
+    const style = printSampleStyle(settings);
+    for (const sheet of workspace.querySelectorAll("[data-print-sample]")) {
+      for (const [key, value] of Object.entries(style)) sheet.style.setProperty(key, value);
+      sheet.dataset.monochrome = settings.monochrome;
+    }
+  }
+  function previewField(event) { return event.target.closest?.("[data-print-preview]"); }
+  for (const [eventName, active] of [["pointerover", true], ["pointerout", false]]) {
+    document.addEventListener(eventName, (event) => {
+      const label = previewField(event);
+      if (!label || event.pointerType === "touch" || label.contains(event.relatedTarget)) return;
+      label.closest(".cheatsheet-workspace").toggleAttribute("data-print-hover", active);
+    });
+  }
+  document.addEventListener("pointerdown", (event) => {
+    previewInputMode = event.pointerType === "touch" ? "touch" : "mouse";
+    const workspace = previewField(event)?.closest(".cheatsheet-workspace");
+    workspace?.toggleAttribute("data-print-focus", previewInputMode === "touch");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") previewInputMode = "keyboard";
+    const workspace = previewField(event)?.closest(".cheatsheet-workspace");
+    if (!workspace) return;
+    if (event.key === "Escape") workspace.removeAttribute("data-print-focus");
+    else if ((event.key.length === 1 || ["ArrowUp", "ArrowDown", "Backspace", "Delete"].includes(event.key)) && !workspace.hasAttribute("data-print-hover")) {
+      workspace.setAttribute("data-print-focus", "");
+    }
+  });
+  for (const [eventName, active] of [["focusin", true], ["focusout", false]]) {
+    document.addEventListener(eventName, (event) => {
+      const workspace = previewField(event)?.closest(".cheatsheet-workspace");
+      workspace?.toggleAttribute("data-print-focus", active && previewInputMode !== "mouse");
+    });
+  }
+  document.addEventListener("input", updatePrintSample);
   document.addEventListener("change", (event) => {
+    updatePrintSample(event);
     if (!context) return;
     if (event.target.id === "creativeCourse" && context.tool === "cheatsheet") {
       capture();
@@ -161,10 +242,10 @@
       ${select("orientation", ui.text("方向"), [["portrait", ui.text("纵向")], ["landscape", ui.text("横向")]])}
       ${select("sides", ui.text("打印面数"), [["single", ui.text("单面")], ["double", ui.text("双面")]])}
       <label>纸张数量<input id="print-sheets" type="number" min="1" max="4" step="1" value="${settings.sheets}"></label>
-      <label>分栏<input id="print-columns" type="number" min="1" max="3" step="1" value="${settings.columns}"></label>
-      <label>最小字号 (pt)<input id="print-fontSize" type="number" min="8" max="14" step="0.5" value="${settings.fontSize}"></label>
-      <label>边距 (mm)<input id="print-marginMm" type="number" min="5" max="20" step="1" value="${settings.marginMm}"></label>
-      <label class="cheatsheet-monochrome"><input id="print-monochrome" type="checkbox" ${settings.monochrome ? "checked" : ""}>黑白版</label>
+      <label data-print-preview>分栏<input id="print-columns" type="number" min="1" max="3" step="1" value="${settings.columns}"></label>
+      <label data-print-preview>最小字号 (pt)<input id="print-fontSize" type="number" min="8" max="14" step="0.5" value="${settings.fontSize}"></label>
+      <label data-print-preview>边距 (mm)<input id="print-marginMm" type="number" min="5" max="20" step="1" value="${settings.marginMm}"></label>
+      <label class="cheatsheet-monochrome" data-print-preview><input id="print-monochrome" type="checkbox" ${settings.monochrome ? "checked" : ""}>黑白版</label>
     </div>`;
   }
   window.StudyBridgeCreativeTools = { html, load, handle, capture, restoreFocus, select: id => { selectedId = id; }, stop: () => clearTimeout(timer), videoEnabled: () => false };

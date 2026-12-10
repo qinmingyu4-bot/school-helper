@@ -1,5 +1,56 @@
 [
   {
+    "id": "course-material-auto-upload",
+    "commit": "c676ace3cb0acacb8adb1211429932d26f02f836",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "选择课程文件后自动上传",
+      "Automatic course file uploads"
+    ],
+    "detail": [
+      "在课程资料内选择或拖入文件即可自动上传，支持多个文件。窗口会显示进度和结果。",
+      "Choose or drop one or more files in Course materials to upload them automatically. Progress and results appear in the dialog."
+    ]
+  },
+  {
+    "id": "desktop-study-reading-space",
+    "commit": "8774fddbb8414b027e0bc9be236158ae9f111fe2",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "桌面聊天扩大阅读区",
+      "More reading space in desktop Study"
+    ],
+    "detail": [
+      "把对话文件库移到快捷工具旁，附件、输入框、思考强度和发送按钮放在同一行。输入多行时输入框自动增高，顶部提醒栏缩短，聊天正文可显示更多内容。",
+      "Place Chat files beside the shortcuts and put the attachment, draft, thinking level, and send controls on one row. Drafts grow as needed, and a shorter upcoming-task strip leaves more room for the conversation."
+    ]
+  },
+  {
+    "id": "cheatsheet-live-print-preview",
+    "commit": "dd77a9a2d16a3faae8d86c2069fa52ffea1701af",
+    "betaDate": "2026-12-10",
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "Cheat Sheet 实时纸面预览",
+      "Live Cheat Sheet print preview"
+    ],
+    "detail": [
+      "调整字号、分栏或页边距时，右侧 A4 纸立即显示浅灰示例并更新排版。移开鼠标后，示例淡出并恢复原来的预览。",
+      "See a light gray sample reflow on the A4 preview as you adjust type size, columns, or margins. Move the pointer away to fade the sample and restore the previous preview."
+    ]
+  },
+  {
     "id": "first-visit-sign-in",
     "betaDate": "2026-12-10",
     "area": [

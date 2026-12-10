@@ -172,10 +172,41 @@ async function checkStudyComposerLayout(page) {
     ["#chatInput", ".attach", ".study-thinking-control", ".send"].map(selector => row.locator(selector).boundingBox())
   );
   assert.ok(input && attach && choice && send, "The input and all three controls must be visible");
-  assert.ok(input.y + input.height <= Math.min(attach.y, choice.y, send.y), "The question has its own row");
-  assert.ok(attach.x + attach.width <= choice.x && choice.x + choice.width <= send.x, "Controls must not overlap");
-  assert.ok(Math.abs(input.x - attach.x) < 2 && Math.abs(input.x + input.width - send.x - send.width) < 2,
-    "The input spans from the plus button to the send button");
+  const compact = await page.evaluate(() => matchMedia("(min-width:901px) and (pointer:fine)").matches);
+  if (compact) {
+    assert.ok(attach.x + attach.width <= input.x && input.x + input.width <= choice.x
+      && choice.x + choice.width <= send.x, "Desktop controls share one row without overlap");
+    for (const control of [attach, choice, send])
+      assert.ok(Math.abs(input.y + input.height - control.y - control.height) < 2, "Desktop controls align with the input");
+
+    const chat = page.locator(".study-workspace .chat-area");
+    const library = page.locator(".study-workspace .chat-file-library");
+    const trigger = library.locator("summary");
+    const panel = library.locator(".file-library-body");
+    const readingBox = await chat.boundingBox();
+    const triggerBox = await trigger.boundingBox();
+    const toolbar = await page.locator(".study-workspace .study-toolbar").boundingBox();
+    assert.ok(triggerBox && toolbar && triggerBox.x >= toolbar.x + toolbar.width
+      && triggerBox.y < toolbar.y + toolbar.height, "Chat files sits beside the shortcuts");
+    await trigger.click();
+    await panel.waitFor({ state: "visible" });
+    const panelBox = await panel.boundingBox();
+    assert.ok(panelBox && panelBox.y + panelBox.height <= triggerBox.y, "Chat files opens above the toolbar");
+    assert.deepEqual(await chat.boundingBox(), readingBox, "Opening Chat files keeps the reading area in place");
+    await trigger.click();
+    await panel.waitFor({ state: "hidden" });
+
+    const textarea = row.locator("#chatInput");
+    await textarea.fill("First line\nSecond line\nThird line");
+    assert.ok((await textarea.boundingBox()).height > input.height, "Desktop input grows with a multiline draft");
+    await textarea.fill("");
+    assert.equal((await textarea.boundingBox()).height, input.height, "Clearing the draft restores the compact input");
+  } else {
+    assert.ok(input.y + input.height <= Math.min(attach.y, choice.y, send.y), "The question has its own row in the touch layout");
+    assert.ok(attach.x + attach.width <= choice.x && choice.x + choice.width <= send.x, "Touch controls must not overlap");
+    assert.ok(Math.abs(input.x - attach.x) < 2 && Math.abs(input.x + input.width - send.x - send.width) < 2,
+      "The touch input spans from the plus button to the send button");
+  }
   await effort.selectOption("high");
   assert.equal(await effort.inputValue(), "high");
 }
@@ -262,8 +293,8 @@ async function checkHeavyCourse(page, context, base) {
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-action="pick-course-file"]').click();
     await (await chooser).setFiles({ name: "sidebar-check.txt", mimeType: "text/plain", buffer: Buffer.from("Materials belong to this course.") });
-    await materials.locator('[data-action="upload-doc"]').click();
     await materials.locator(".study-material-open").filter({ hasText: "sidebar-check.txt" }).waitFor();
+    await materials.locator("#docFile:enabled").waitFor();
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
       for (const name of ["lecture-drop.txt", "tutorial-drop.txt"]) data.items.add(new File(["Course reading"], name, { type: "text/plain" }));
@@ -279,7 +310,7 @@ async function checkHeavyCourse(page, context, base) {
     await materials.locator(".study-material-open").filter({ hasText: "tutorial-drop.txt" }).waitFor();
     const stored = await context.request.get(base + route + "?summary=1");
     const records = (await stored.json()).documents;
-    for (const name of ["lecture-drop.txt", "tutorial-drop.txt"]) assert.equal(records.filter(doc => doc.title === name).length, 1);
+    for (const name of ["sidebar-check.txt", "lecture-drop.txt", "tutorial-drop.txt"]) assert.equal(records.filter(doc => doc.title === name).length, 1);
     assert.equal(await input.inputValue(), "Draft while materials load");
     assert.equal(await materials.locator(".section-title span").textContent(), "27");
     assert.equal(await attachments.count(), beforeAttachments);

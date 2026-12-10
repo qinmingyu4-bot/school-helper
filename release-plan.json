@@ -1,8 +1,8 @@
 {
-  "previousCommit": "11520bef1914408d472b4e21902d7ef293a5aa7f",
-  "previousVersion": "1.36.0",
-  "version": "1.36.1",
+  "previousCommit": "77671db628039ca6ad3f16281dc17bccb8394c23",
+  "previousVersion": "1.36.1",
+  "version": "1.36.2",
   "level": "patch",
-  "reason": "Restore reliable sessions at the old public entry and verify browser session continuity.",
+  "reason": "Improve content prioritization and print readability in the existing Cheat Sheet PDF generator.",
   "features": []
 }

@@ -1,5 +1,22 @@
 [
   {
+    "id": "desktop-study-reading-space",
+    "commit": "f8af25815d895416e49b4fd0e8dbe58a8e704242",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "桌面聊天扩大阅读区",
+      "More reading space in desktop Study"
+    ],
+    "detail": [
+      "把对话文件库移到快捷工具旁，附件、输入框、思考强度和发送按钮放在同一行。输入多行时输入框自动增高，顶部提醒栏缩短，聊天正文可显示更多内容。",
+      "Place Chat files beside the shortcuts and put the attachment, draft, thinking level, and send controls on one row. Drafts grow as needed, and a shorter upcoming-task strip leaves more room for the conversation."
+    ]
+  },
+  {
     "id": "mobile-study-reading",
     "commit": "b7b5a4b4f985427b10488d2713839ee150f8623d",
     "betaDate": "2026-12-10",

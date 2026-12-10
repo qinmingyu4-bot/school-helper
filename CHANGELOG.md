@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.37.1 — 2026-12-10 — More compact Cheat Sheet defaults
+
+- New Cheat Sheets default to two columns, an 8.5 pt minimum font size and 6 mm margins. Revisions inherit the saved print settings.
+
 ## 1.37.0 — 2026-12-10 — Drag files into course materials
 
 - Drop files anywhere inside Course materials to upload them to the current course. The dialog highlights the drop target and keeps chat attachments separate.

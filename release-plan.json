@@ -1,10 +1,8 @@
 {
-  "previousCommit": "f079f361b20dda86961d6e7010b38112ac967f1a",
-  "previousVersion": "1.36.2",
-  "version": "1.37.0",
-  "level": "minor",
-  "reason": "Add direct file drops throughout the course materials dialog.",
-  "features": [
-    "Drag one or more files into Course materials to upload them to the selected course."
-  ]
+  "previousCommit": "365a93a5922cd74d14f45cffd228f124720ce2bb",
+  "previousVersion": "1.37.0",
+  "version": "1.37.1",
+  "level": "patch",
+  "reason": "Tune default print settings for the existing course Cheat Sheet generator.",
+  "features": []
 }

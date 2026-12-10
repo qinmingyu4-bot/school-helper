@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10 — Compact exam Cheat Sheets
+
+- Group Cheat Sheet entries by exam question or task, with short cues, formulas, use conditions and common traps. Preserve selected print settings.
+
 ## 2026-12-10 — Confirm browser sessions before opening the workspace
 
 - Sign-in and registration verify the account with the active session before opening any workspace. Course dialogs offer sign-in when a session expires.

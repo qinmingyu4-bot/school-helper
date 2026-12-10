@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Mobile chat spacing and clearer replies
+
+- Put Study shortcuts and AI help on the same toolbar row on phones and tighten the spacing around Chat files.
+- Lead everyday answers with a short takeaway and organize multi-point replies with Markdown lists and selective emphasis. Keep source links beside the claims they support.
+
 ## 1.37.0 — 2026-12-10 — Drag files into course materials
 
 - Drop files anywhere inside Course materials to upload them to the current course. The dialog highlights the drop target and keeps chat attachments separate.

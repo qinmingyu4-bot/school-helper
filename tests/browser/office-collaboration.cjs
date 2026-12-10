@@ -365,6 +365,22 @@ async function checkMobileNavigation(browser, base) {
     await draft.waitFor();
     await page.locator(".course-chat-status").waitFor({ state: "hidden" });
     await checkStudyComposerLayout(page);
+    const shortcuts = workspace.locator(".general-toolbar .quick-prompts");
+    const help = workspace.locator(".product-help-launch");
+    await help.waitFor();
+    const [shortcutBox, helpBox] = await Promise.all([shortcuts.boundingBox(), help.boundingBox()]);
+    assert.ok(shortcutBox && helpBox, "Shortcuts and AI help are visible");
+    assert.ok(shortcutBox.x + shortcutBox.width <= helpBox.x &&
+      helpBox.y < shortcutBox.y + shortcutBox.height && shortcutBox.y < helpBox.y + helpBox.height,
+      "AI help sits beside the shortcuts on the same row");
+
+    const more = shortcuts.locator(".quick-prompts-more > summary");
+    await page.setViewportSize({ width: 320, height: 844 });
+    await more.tap();
+    const menu = await shortcuts.locator(".quick-prompts-menu").boundingBox();
+    assert.ok(menu && menu.x >= 0 && menu.x + menu.width <= 320, "More menu fits a narrow phone");
+    await more.tap();
+    await page.setViewportSize({ width: 390, height: 844 });
     await draft.fill("Draft survives mobile back");
     const input = await draft.elementHandle();
     await shell.evaluate(node => {

@@ -1,0 +1,36 @@
+name: Retrieve the approved demo recording
+on:
+  push:
+    branches: [codex/cheatsheet-screen-demo]
+    paths: [.github/workflows/transfer-cheatsheet-recording.yml]
+permissions:
+  actions: read
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: StudyBridge-CheatSheet-Live-Demo
+          run-id: 48465718917
+          github-token: ${{ github.token }}
+      - name: Return the requested video bytes
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, os
+          from pathlib import Path
+          data = Path("StudyBridge_CheatSheet_Live_Demo.mp4").read_bytes()
+          part = int(os.environ["PART"])
+          stride = (len(data) + 11) // 12
+          portion = data[part * stride:(part + 1) * stride]
+          print("DEMO_DIGEST", hashlib.sha256(data).hexdigest(), len(data))
+          print("DEMO_PART", part, hashlib.sha256(portion).hexdigest(), len(portion))
+          for index in range(0, len(portion), 8192):
+              print("DEMO_DATA", base64.b64encode(portion[index:index+8192]).decode("ascii"))
+          PY

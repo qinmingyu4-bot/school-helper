@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Desktop Study reading space
+
+- Put Chat files beside the Study shortcuts and open the file list above the toolbar. Keep the attachment, draft, thinking level and send controls on one row that grows with longer drafts. Tighten the header and upcoming-task strip to give the conversation more vertical space.
+
 ## Unreleased — Mobile chat spacing and clearer replies
 
 - Put Study shortcuts and AI help on the same toolbar row on phones and tighten the spacing around Chat files.

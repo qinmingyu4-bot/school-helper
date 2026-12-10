@@ -1,5 +1,22 @@
 [
   {
+    "id": "cheatsheet-live-print-preview",
+    "commit": "dd77a9a2d16a3faae8d86c2069fa52ffea1701af",
+    "betaDate": "2026-12-10",
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "Cheat Sheet 实时纸面预览",
+      "Live Cheat Sheet print preview"
+    ],
+    "detail": [
+      "调整字号、分栏或页边距时，右侧 A4 纸立即显示浅灰示例并更新排版。移开鼠标后，示例淡出并恢复原来的预览。",
+      "See a light gray sample reflow on the A4 preview as you adjust type size, columns, or margins. Move the pointer away to fade the sample and restore the previous preview."
+    ]
+  },
+  {
     "id": "course-material-dialog-drop",
     "commit": "50fd61c3e1371b97e243574d9c9d5970a5fef42e",
     "betaDate": "2026-12-10",

@@ -40,6 +40,7 @@ async function main() {
     });
     const initial = await measure();
     assert.equal(initial.opacity,0);
+    assert.equal(await sample.evaluate(el => getComputedStyle(el).color), 'rgb(83, 96, 94)');
     assert.ok(Math.abs(initial.pageHeight / initial.pageWidth - 841.89/595.28)<0.02);
     await font.hover();
     assert.equal((await measure()).opacity,1);

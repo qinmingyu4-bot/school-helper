@@ -30,7 +30,6 @@
   justify-self: center;
   border: 1px solid var(--sb-border, #dce4e9);
   background: #fff;
-  color: #252a2d;
   overflow: hidden;
   pointer-events: none;
   transition: opacity 150ms ease;
@@ -43,6 +42,7 @@
   column-gap: var(--sheet-gutter);
   font-size: var(--sheet-font);
   line-height: 1.24;
+  color: #53605e;
   overflow: hidden;
   overflow-wrap: anywhere;
   opacity: 0;

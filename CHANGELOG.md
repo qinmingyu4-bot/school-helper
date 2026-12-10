@@ -2,7 +2,7 @@
 
 ## Unreleased — Live Cheat Sheet print preview
 
-- Show sample text on the print preview while users adjust columns, type size, margins or monochrome. Update the layout as values change and restore the blank page or saved preview when editing ends.
+- Show sample text on the print preview while users adjust columns, type size, margins or monochrome. Update the layout as values change and restore the blank page or saved preview when editing ends. Use a softer ink tone for the temporary sample.
 
 ## Unreleased — Drop files into course materials
 

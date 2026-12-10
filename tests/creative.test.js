@@ -95,7 +95,7 @@ test("cheatsheet revisions retain images and full requests across restart, refre
   const { service, db, calls, request } = await setup(t, { printPdf: "cheatsheet-a4.pdf", context });
   const style = { englishTerms: true, englishAnswers: true, chineseExplanations: true, customInstruction: "STYLE_MARKER" };
   const workspaceImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOZkAAAAASUVORK5CYII=";
-  const first = await done(service, await service.create({ id: "alice", preferences: style }, { kind: "document", format: "pdf", courseId: "owned", cheatsheet: {}, prompt: "INITIAL_REQUIREMENT_" + "x".repeat(1700) + "_KEEP_LATE_REQUIREMENT", attachments: [{ fileName: "workspace-notes.txt", fileData: `data:text/plain;base64,${Buffer.from("WORKSPACE_SOURCE").toString("base64")}` }, { fileName: "workspace-picture.png", fileData: workspaceImage }] }));
+  const first = await done(service, await service.create({ id: "alice", preferences: style }, { kind: "document", format: "pdf", courseId: "owned", cheatsheet: { fontSize: 9, marginMm: 8 }, prompt: "INITIAL_REQUIREMENT_" + "x".repeat(1700) + "_KEEP_LATE_REQUIREMENT", attachments: [{ fileName: "workspace-notes.txt", fileData: `data:text/plain;base64,${Buffer.from("WORKSPACE_SOURCE").toString("base64")}` }, { fileName: "workspace-picture.png", fileData: workspaceImage }] }));
   assert.equal(first.status, "ready", first.error);
   let payload = JSON.parse(calls.find((call) => call.url.endsWith("/responses")).init.body);
   assert.match(payload.input[0].content, /English answer ON/);
@@ -112,7 +112,9 @@ test("cheatsheet revisions retain images and full requests across restart, refre
   const second = await done(reopened, await reopened.create({ id: "alice", preferences: { ...style, chineseExplanations: false } }, { kind: "document", parentId: first.id, prompt: "SECOND_REQUIREMENT" }));
   assert.equal(second.status, "ready", second.error);
   assert.equal(second.courseId, "owned");
-  assert.ok(second.cheatsheet);
+  assert.deepEqual(second.cheatsheet, first.cheatsheet);
+  assert.equal(second.cheatsheet.fontSize, 9);
+  assert.equal(second.cheatsheet.marginMm, 8);
   payload = JSON.parse(calls.find((call) => call.url.endsWith("/responses")).init.body);
   const text = payload.input[1].content.filter((item) => item.type === "input_text").map((item) => item.text).join("\n");
   assert.match(text, /KEEP_LATE_REQUIREMENT/);
@@ -298,13 +300,15 @@ test("course cheatsheet jobs enforce PDF settings, retain context and repair pri
   assert.equal(job.status, "ready");
   assert.equal(job.printCheck.pages, 1);
   assert.equal(job.cheatsheet.columns, 2);
+  assert.equal(job.printCheck.minFontSize, 8.5);
+  assert.equal(job.printCheck.marginMm, 6);
   const responses = calls.filter((call) => call.url.endsWith("/responses"));
   assert.equal(responses.length, 2);
   for (const response of responses) {
     const instruction = JSON.parse(response.init.body).input[0].content;
     assert.match(instruction, /Mandatory cheatsheet print contract: A4, portrait/);
     assert.match(instruction, /Use 2 column\(s\)/);
-    assert.match(instruction, /no text smaller than 9 pt/);
+    assert.match(instruction, /margins at least 6 mm, and no text smaller than 8\.5 pt/);
     assert.match(instruction, /question trigger first, then the formula, method or rule/);
     assert.match(instruction, /condition, exception or common trap beside it/);
   }

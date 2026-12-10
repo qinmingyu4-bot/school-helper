@@ -1,5 +1,22 @@
 [
   {
+    "id": "cheatsheet-compact-print-defaults",
+    "commit": "c300bd8f794cdbfef93fd75805378ff96cd94d9f",
+    "betaDate": "2026-12-10",
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "Cheat Sheet 默认打印更紧凑",
+      "More compact Cheat Sheet defaults"
+    ],
+    "detail": [
+      "新建 Cheat Sheet 默认两栏、最小字号 8.5 pt、边距 6 mm。继续修改已有作品时沿用原来的设置。",
+      "New Cheat Sheets start with two columns, an 8.5 pt minimum font size and 6 mm margins. Revisions inherit their saved settings."
+    ]
+  },
+  {
     "id": "course-material-auto-upload",
     "commit": "c676ace3cb0acacb8adb1211429932d26f02f836",
     "betaDate": "2026-12-10",

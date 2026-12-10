@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10 — More compact Cheat Sheet defaults
+
+- New Cheat Sheets default to two columns, an 8.5 pt minimum font size and 6 mm margins. Revisions inherit the saved print settings.
+
 ## Unreleased — Automatic course material uploads
 
 - Upload files as soon as they are selected or dropped into Course materials. Remove the extra upload button and show upload progress and results in the dialog.

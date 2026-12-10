@@ -94,6 +94,9 @@ downloads/job metadata and are removed with the job or after generation failure.
 Existing older PDFs remain revisable; workspace originals discarded by earlier
 versions need re-upload, while already-retained course chat images remain usable.
 
+A new sheet starts with one portrait A4 page, two columns, an 8.5 pt minimum
+font size and 6 mm margins.
+
 Users control A4/Letter, portrait/landscape, single/double-sided printing, one to
 four physical sheets, one to three columns, minimum 8-14 pt text and 5-20 mm margins.
 Double-sided output has two PDF pages per sheet. The server checks every page's

@@ -42,10 +42,14 @@ test("course switching preserves isolated drafts, print settings, uploads, revis
   const h = harness();
   h.fields.creativePrompt.value = "Math formulas";
   h.fields["print-columns"].value = "3";
+  h.fields["print-fontSize"].value = "9";
+  h.fields["print-marginMm"].value = "8";
   h.upload("math-notes.txt");
   h.changeCourse("econ");
   assert.equal(h.fields.creativePrompt.value, "");
   assert.equal(h.fields["print-columns"].value, "2");
+  assert.equal(h.fields["print-fontSize"].value, "8.5");
+  assert.equal(h.fields["print-marginMm"].value, "6");
   assert.doesNotMatch(h.html(), /math-notes.txt/);
   h.fields.creativePrompt.value = "Economic definitions";
   await h.action("creative-generate");
@@ -61,6 +65,8 @@ test("course switching preserves isolated drafts, print settings, uploads, revis
   assert.equal(h.requests[1].courseId, "math");
   assert.equal(h.requests[1].attachments[0].fileName, "math-notes.txt");
   assert.equal(h.requests[1].cheatsheet.columns, 3);
+  assert.equal(h.requests[1].cheatsheet.fontSize, 9);
+  assert.equal(h.requests[1].cheatsheet.marginMm, 8);
   await h.action("creative-revise", "job-2");
   h.fields.creativePrompt.value = "Add derivatives";
   h.changeCourse("econ");

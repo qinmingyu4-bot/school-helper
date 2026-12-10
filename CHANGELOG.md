@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Redirect visits from the old public HTTP port to the official HTTPS site before sign-in and reject API requests on that port.
+
 ## 1.36.0 — 2026-12-09 — Course and chat directory layout
 
 - MINOR from 1.35.0. Main chat has its own entry. Rounded course groups show their conversation histories and keep new chat one click away. Each course or conversation has its own menu for management actions.

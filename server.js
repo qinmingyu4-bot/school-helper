@@ -5,6 +5,7 @@ const fs = require("fs/promises");
 const os = require("os");
 const path = require("path");
 const { redirectBetaEntry } = require("./lib/beta-entry");
+const { createProductionEntry } = require("./lib/production-entry");
 const { createStaticAssets } = require("./lib/static-assets");
 const {
   SESSION_COOKIE,
@@ -129,6 +130,11 @@ if (!privateBeta) {
   loadEnvFile();
 }
 
+const productionEntry = createProductionEntry({
+  environment: process.env.NODE_ENV,
+  privateBeta,
+  baseUrl: process.env.APP_BASE_URL || process.env.PUBLIC_BASE_URL
+});
 const releaseInventory = require("./lib/release-queue");
 const inspectReleaseQueue = releaseInventory.createReleaseQueue({
   beta: privateBeta,
@@ -4372,6 +4378,7 @@ const server = http.createServer((req, res) => aiUsage.run(null, async () => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
+  if (productionEntry(req, res)) return;
   if (betaGate) {
     const allowed = await handleRequest(res, () => betaGate(req, res));
     if (allowed !== true) return;

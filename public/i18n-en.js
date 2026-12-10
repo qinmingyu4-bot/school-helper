@@ -5,7 +5,7 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
-将文件拖到此窗口，松开即可添加到本课程。|Drop files anywhere in this window to add them to this course.
+选择文件或拖入此窗口，即可上传到当前课程。|Choose files or drop them into this window to upload them to the current course.
 浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。|Your browser did not retain the session. Allow cookies for this site on HTTPS and sign in again.
 登录状态已失效。|Your sign-in session has expired.
 重新登录|Sign in again
@@ -1050,7 +1050,6 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 资料标题（选填）|Material title (optional)
 保存课程资料|Save materials
 选择课程资料文件|Choose course files
-上传所选文件|Upload selected files
 课程资料每个文件最多 50 MB，多文件逐个上传。较大 PDF 优先使用提取文字；扫描件建议拆分或先做文字识别。|Up to 50 MB per course file. Files upload individually. Extract text from large PDFs; split scans or run OCR first.
 暂无课程资料|No materials yet
 保留英文术语|Keep English terms
@@ -2366,7 +2365,7 @@ AI 会直接修改我的文稿吗？|Does AI change my document directly?
 可以这样开始。|Start with these steps.
 登录后，从一门正在学的课开始。|Sign in and start with a course you are taking.
 新建课程，上传资料|Create a course and upload materials
-进入「学习」，在「对话与课程」点「新增」。选中课程后，在「课程资料」选择文件，再点上传按钮。|Open Study and choose Add under Chats and courses. Select your course, choose files under Course materials, then press the upload button.
+进入「学习」并新增课程。在「课程资料」选择或拖入文件，即可自动上传。|Open Study and add a course. Choose or drop files in Course materials to upload them automatically.
 选个学习场景，开始提问|Choose a study mode and ask a question
 在输入框上方选择预习、复习或作业辅导，再写下你的问题。需要核对时，沿回答中的课程引用回看资料；换个话题，可以点「＋ 新对话」。|Choose Prepare, Review or Assignment help above the input, then ask your question. Follow course references in the answer to check your materials. For a different topic, choose + New chat.
 打开 SB Docs，整理成果|Open SB Docs and develop your work

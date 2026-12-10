@@ -262,8 +262,8 @@ async function checkHeavyCourse(page, context, base) {
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-action="pick-course-file"]').click();
     await (await chooser).setFiles({ name: "sidebar-check.txt", mimeType: "text/plain", buffer: Buffer.from("Materials belong to this course.") });
-    await materials.locator('[data-action="upload-doc"]').click();
     await materials.locator(".study-material-open").filter({ hasText: "sidebar-check.txt" }).waitFor();
+    await materials.locator("#docFile:enabled").waitFor();
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
       for (const name of ["lecture-drop.txt", "tutorial-drop.txt"]) data.items.add(new File(["Course reading"], name, { type: "text/plain" }));
@@ -279,7 +279,7 @@ async function checkHeavyCourse(page, context, base) {
     await materials.locator(".study-material-open").filter({ hasText: "tutorial-drop.txt" }).waitFor();
     const stored = await context.request.get(base + route + "?summary=1");
     const records = (await stored.json()).documents;
-    for (const name of ["lecture-drop.txt", "tutorial-drop.txt"]) assert.equal(records.filter(doc => doc.title === name).length, 1);
+    for (const name of ["sidebar-check.txt", "lecture-drop.txt", "tutorial-drop.txt"]) assert.equal(records.filter(doc => doc.title === name).length, 1);
     assert.equal(await input.inputValue(), "Draft while materials load");
     assert.equal(await materials.locator(".section-title span").textContent(), "27");
     assert.equal(await attachments.count(), beforeAttachments);

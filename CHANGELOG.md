@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Automatic course material uploads
+
+- Upload files as soon as they are selected or dropped into Course materials. Remove the extra upload button and show upload progress and results in the dialog.
+
 ## 1.37.0 — 2026-12-10 — Drag files into course materials
 
 - Drop files anywhere inside Course materials to upload them to the current course. The dialog highlights the drop target and keeps chat attachments separate.

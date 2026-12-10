@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-five-thinking-levels",
+    "commit": "579f1b01196d839018e6d897460d4b09ece4cc24",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "五档 AI 思考强度",
+      "Five AI thinking levels"
+    ],
+    "detail": [
+      "主聊天和课程对话提供快速、标准、深入、深度、极限五档。最高两档面向 Plus、Pro、Co-admin 和开发者。单次 token 上限按档位设定，额度按实际用量扣除。",
+      "Main chat and course chats offer Quick, Standard, Deep, Extended and Max. The top two are available to Plus, Pro, Co-admins and developers. Each level caps tokens per model call and settles reported usage."
+    ]
+  },
+  {
     "id": "cheatsheet-compact-print-defaults",
     "commit": "c300bd8f794cdbfef93fd75805378ff96cd94d9f",
     "betaDate": "2026-12-10",

@@ -514,8 +514,11 @@ async function checkMobileNavigation(browser, base) {
   }
 }
 
-async function checkColdSignIn(browser, base) {
+async function checkColdSignIn(browser, base, { legacyTimeout = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "zh-CN" });
+  if (legacyTimeout) {
+    await context.addInitScript(() => Object.defineProperty(AbortSignal, "timeout", { value: undefined }));
+  }
   try {
     const page = await context.newPage();
     let workspaceRequested = false;
@@ -556,6 +559,7 @@ async function main() {
     const ownerUser = await signUp(owner, base, "Owner");
     await signUp(guest, base, "Guest");
     await checkColdSignIn(browser, base);
+    await checkColdSignIn(browser, base, { legacyTimeout: true });
     await guest.clearCookies();
     const first = await owner.newPage();
     const second = await guest.newPage();

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Live Cheat Sheet print preview
+
+- Show sample text on the print preview while users adjust columns, type size, margins or monochrome. Update the layout as values change and restore the blank page or saved preview when editing ends.
+
 ## Unreleased — Drop files into course materials
 
 - Drop one or more files anywhere inside the Course materials dialog to upload directly to the selected course.

@@ -32,7 +32,7 @@ function harness(courses = [{ id: "math", name: "Math" }, { id: "econ", name: "E
       return { job: { ...options.body, id: `job-${requests.length}`, status: "ready", files: [{ id: "pdf", name: "sheet.pdf", extension: "pdf", size: 100 }] } };
     } };
   render();
-  return { tools, fields, requests, html: () => output,
+  return { tools, fields, requests, html: () => output, dispatch: (type, event) => listeners[type](event),
     changeCourse: (value) => { fields.creativeCourse.value = value; listeners.change({ target: { id: "creativeCourse", value } }); },
     upload: (name) => listeners.change({ target: { id: "creativeFiles", files: [{ name }] } }),
     action: (action, id) => tools.handle({ dataset: { action, id } }, ctx) };
@@ -72,6 +72,57 @@ test("course switching preserves isolated drafts, print settings, uploads, revis
   assert.equal(h.requests[2].parentId, "job-2");
   assert.equal(h.requests[2].courseId, "math");
   h.tools.stop();
+});
+
+test("cheatsheet preview follows valid print edits and exits on pointer leave or keyboard blur", () => {
+  const h = harness();
+  const attributes = new Set();
+  const properties = new Map();
+  const sheet = { dataset: {}, style: { setProperty: (key, value) => properties.set(key, value) } };
+  const workspace = {
+    toggleAttribute: (key, on) => on ? attributes.add(key) : attributes.delete(key),
+    setAttribute: (key) => attributes.add(key),
+    removeAttribute: (key) => attributes.delete(key),
+    hasAttribute: (key) => attributes.has(key),
+    querySelectorAll: () => [sheet]
+  };
+  const fields = {
+    paper: { value: "Letter" }, orientation: { value: "landscape" },
+    fontSize: { type: "number", value: "12", valueAsNumber: 12, validity: { valid: true } },
+    marginMm: { type: "number", value: "6", valueAsNumber: 6, validity: { valid: true } },
+    columns: { type: "number", value: "3", valueAsNumber: 3, validity: { valid: true } },
+    monochrome: { type: "checkbox", checked: true }
+  };
+  const form = { querySelector: (selector) => fields[selector.replace("#print-", "")], closest: () => workspace };
+  const label = { contains: (target) => target === field, closest: () => workspace };
+  const field = { id: "print-fontSize", closest: (selector) => selector === ".cheatsheet-settings" ? form : label };
+  const mouse = { target: field, pointerType: "mouse", relatedTarget: null };
+
+  assert.match(h.html(), /data-print-sample data-monochrome="true"/);
+  h.dispatch("pointerover", mouse);
+  h.dispatch("pointerdown", mouse);
+  h.dispatch("focusin", mouse);
+  assert.deepEqual([...attributes], ["data-print-hover"]);
+  h.dispatch("input", { target: field });
+  assert.equal(properties.get("--sheet-columns"), 3);
+  assert.equal(properties.get("--sheet-ratio"), 792 / 612);
+  assert.equal(properties.get("--sheet-font"), `${12 / 792 * 100}cqw`);
+  assert.equal(properties.get("--sheet-margin-x"), `${6 * 72 / 25.4 / 792 * 100}%`);
+  fields.fontSize.value = "";
+  fields.fontSize.validity.valid = false;
+  h.dispatch("input", { target: field });
+  assert.equal(properties.get("--sheet-font"), `${12 / 792 * 100}cqw`);
+  h.dispatch("pointerout", { ...mouse, relatedTarget: field });
+  assert.ok(attributes.has("data-print-hover"));
+  h.dispatch("pointerout", mouse);
+  assert.equal(attributes.size, 0);
+
+  h.dispatch("keydown", { target: field, key: "Tab" });
+  h.dispatch("focusin", { target: field });
+  assert.ok(attributes.has("data-print-focus"));
+  h.dispatch("focusout", { target: field });
+  assert.equal(attributes.size, 0);
+  assert.equal(h.requests.length, 0);
 });
 
 test("cheatsheet cannot submit without an available course", async () => {

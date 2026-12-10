@@ -2047,6 +2047,18 @@ PowerPoint 演示|PowerPoint presentation
 纸张数量|Page count
 分栏|Columns
 最小字号 (pt)|Minimum font size (pt)
+描述统计|Descriptive statistics
+均值 x̄ = Σx / n。先排序，再找中位数。数据偏斜或有离群值时，优先查看中位数和四分位距 IQR。|Mean x̄ = Σx / n. Sort the values before locating the median. For skew or outliers, check the median and interquartile range (IQR).
+概率规则|Probability rules
+已知 B，使用 P(A | B) = P(A ∩ B) / P(B)。先确认 P(B) > 0。独立事件可以相乘，互斥事件的交集为零。|Given B, use P(A | B) = P(A ∩ B) / P(B). Check that P(B) > 0. Multiply probabilities for independent events. Disjoint events have no intersection.
+抽样与标准误|Sampling and standard error
+独立抽样时，样本均值的标准误为 σ / √n。总体标准差未知时可用样本标准差 s 估计。|With independent observations, the standard error of the sample mean is σ / √n. When the population standard deviation is unknown, estimate it with s.
+置信区间|Confidence intervals
+估计值 ± 临界值 × 标准误。先判断参数是均值还是比例，再检查对应方法的使用条件。|Estimate ± critical value × standard error. Identify whether the parameter is a mean or proportion before checking the conditions.
+选择检验|Choosing a test
+同一对象测两次，先求差，再用配对 t 检验。两个互相独立的样本均值，可考虑 Welch t 检验。|For two measurements of the same subjects, take the differences and run a paired t test. For means from two independent groups, consider a Welch t test.
+线性回归|Linear regression
+预测值 ŷ = b₀ + b₁x。斜率是 x 每增加一个单位时，预测值的变化量。避免外推到观察范围之外。|The fitted value is ŷ = b₀ + b₁x. The slope is the change in predicted y for each one-unit increase in x. Avoid extrapolation beyond the observed range.
 边距 (mm)|Margins (mm)
 黑白版|Black and white
 纸张|Paper

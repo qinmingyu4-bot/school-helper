@@ -9,8 +9,9 @@ const AdmZip = require("adm-zip");
 const { readEvents } = require("../public/chat-stream");
 
 const root = path.resolve(__dirname, "..");
-// Streaming fixtures echo the full teaching/file context with deliberate latency.
-test("account, course, upload, and persistence health check", { timeout: 90000 }, async (t) => {
+// This suite restarts the server and streams the full teaching/file context with deliberate latency.
+// Allow enough time for these fixtures on CI runners while keeping the full deployment test step bounded.
+test("account, course, upload, and persistence health check", { timeout: 180000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-server-"));
   let child;
   let base;

@@ -12,8 +12,8 @@
       "Automatic course file uploads"
     ],
     "detail": [
-      "在课程资料内选择或拖入文件即可开始上传，支持多文件并显示进度与结果。",
-      "Choose or drop files in Course materials to start uploading immediately. Follow progress and see results for each batch."
+      "在课程资料内选择或拖入文件即可自动上传，支持多个文件。窗口会显示进度和结果。",
+      "Choose or drop one or more files in Course materials to upload them automatically. Progress and results appear in the dialog."
     ]
   },
   {

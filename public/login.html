@@ -15,6 +15,8 @@
     button { cursor: pointer; }
     .auth-card, .auth-card label { display: grid; }
     .segmented { display: grid; grid-template-columns: 1fr 1fr; }
+    .auth-entry .segmented a, .auth-entry a.link-button { display: grid; place-items: center; min-height: 36px; font-size: 13px; }
+    .auth-entry a.link-button { font-size: 12px; }
     .or-line { display: flex; align-items: center; }
     .or-line::before, .or-line::after { content: ""; height: 1px; flex: 1; background: var(--line); }
   </style>
@@ -34,14 +36,14 @@
         <div class="auth-intro"><p class="auth-eyebrow">YOUR STUDY, CONNECTED</p><h1 id="authTitle">欢迎回到 StudyBridge</h1><p>Google 可直接进入，首次使用将自动创建普通账号。</p></div>
         <div class="segmented" role="group" aria-label="选择登录或注册">
           <button type="button" class="active" aria-pressed="true">登录</button>
-          <button type="button" data-action="auth-tab" data-tab="register" aria-pressed="false">注册</button>
+          <a href="/login?authMode=register" data-tab="register">注册</a>
         </div>
         <label>邮箱或 SB ID<input id="authEmail" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入邮箱或 SB ID" required></label>
         <label>密码<input id="authPassword" type="password" autocomplete="current-password" placeholder="至少 8 位" required></label>
         <button type="submit" class="primary" data-action="login" disabled>登录</button>
         <div class="or-line"><span>或</span></div>
         <button type="button" class="auth-google" data-action="google-login" disabled>使用 Google 继续</button>
-        <button type="button" class="link-button" data-action="forgot-password">忘记密码？</button>
+        <a class="link-button" href="/login?authMode=reset" data-action="forgot-password">忘记密码？</a>
         <p class="notice auth-feedback" role="status" aria-live="polite" hidden></p>
       </form>
       <p class="auth-footnote">课程、资料与对话，都在你的学习空间。</p>

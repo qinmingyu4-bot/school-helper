@@ -55,12 +55,22 @@
     text-overflow:ellipsis;
     text-align:center;
   }
-  :root .study-workspace .composer-light { padding:12px 16px max(12px, env(safe-area-inset-bottom)); }
-  :root .study-workspace .composer-light .quick-prompts { flex-basis:100%; }
+  :root .study-workspace .composer-light { gap:6px; padding:6px 16px max(12px, env(safe-area-inset-bottom)); }
+  :root .study-workspace .composer-light .study-toolbar {
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) auto;
+    gap:2px 8px;
+  }
+  :root .study-workspace .composer-light .study-mode-control { grid-column:1 / -1; justify-self:start; }
   :root .study-workspace .composer-light .compose-row { grid-template-columns:44px minmax(0, 1fr) 44px; padding:6px; gap:5px; }
   :root .study-workspace .composer-light :is(.attach, .send) { width:44px; min-width:44px; height:44px; margin:0; }
-  :root .study-workspace .composer-light :is(.quick-prompts button, .quick-prompts-more > summary) { min-height:40px; padding-inline:7px; font-size:12px; }
+  :root .study-workspace .composer-light :is(.quick-prompts button, .quick-prompts-more > summary) { min-height:40px; padding-inline:5px; font-size:12px; }
+  :root .study-workspace .composer-light .chat-file-library > summary { padding-block:12px; line-height:20px; }
   :root .study-workspace .composer-light :is(#studyMode, #studyThinkingEffort) { height:40px; font-size:16px; }
+}
+@media (max-width:380px) {
+  /* Keep the right-aligned dropdown inside the viewport if its trigger wraps. */
+  .composer-light .quick-prompts-more { margin-inline-start:auto; }
 }
 @media (pointer:coarse) {
   :root .study-workspace .composer-light :is(.quick-prompts button, .quick-prompts-more > summary, #studyMode, #studyThinkingEffort) { min-height:44px; }

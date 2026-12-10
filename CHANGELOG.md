@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Mobile chat spacing and clearer replies
+
+- Put Study shortcuts and AI help on the same toolbar row on phones and tighten the spacing around Chat files.
+- Lead everyday answers with a short takeaway and organize multi-point replies with Markdown lists and selective emphasis. Keep source links beside the claims they support.
+
 ## Unreleased — Live Cheat Sheet print preview
 
 - Show sample text on the print preview while users adjust columns, type size, margins or monochrome. Update the layout as values change and restore the blank page or saved preview when editing ends. Use a softer ink tone for the temporary sample.

@@ -1,5 +1,22 @@
 [
   {
+    "id": "mobile-study-reading",
+    "commit": "b7b5a4b4f985427b10488d2713839ee150f8623d",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "手机聊天缩减留白与清晰回复",
+      "Compact mobile chat and clearer replies"
+    ],
+    "detail": [
+      "手机端快捷指令和 AI 帮助并排，收紧对话文件库周围的留白。日常多要点回复先给结论，再用短段落或列表说明。",
+      "Place shortcuts alongside AI help and tighten Chat files spacing on phones. Lead everyday multi-point answers with a takeaway and organize the details in short paragraphs or lists."
+    ]
+  },
+  {
     "id": "cheatsheet-live-print-preview",
     "commit": "dd77a9a2d16a3faae8d86c2069fa52ffea1701af",
     "betaDate": "2026-12-10",

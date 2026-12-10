@@ -514,6 +514,37 @@ async function checkMobileNavigation(browser, base) {
   }
 }
 
+async function checkColdSignIn(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "zh-CN" });
+  try {
+    const page = await context.newPage();
+    let workspaceRequested = false;
+    page.on("request", request => { if (/\/assets\/app\./.test(request.url())) workspaceRequested = true; });
+    const delayed = gate();
+    await page.route("**/assets/login.*.js", async route => { await delayed.wait; await route.continue(); });
+    try {
+      await page.goto(base + "/login", { waitUntil: "commit" });
+      await page.locator("#authEmail").fill("guest@example.test");
+      await page.locator("#authPassword").fill(password);
+      assert.equal(workspaceRequested, false);
+      assert.equal(await page.locator('[data-action="login"]').isDisabled(), true);
+    } finally { delayed.release(); }
+    await page.locator('[data-action="login"]:enabled').waitFor();
+    await page.locator('[data-action="forgot-password"]').click();
+    await page.locator('[data-action="confirm-password-reset"]').waitFor();
+    assert.equal(await page.locator("#authEmail").inputValue(), "guest@example.test");
+    await page.goto(base + "/login");
+    await page.locator('[data-tab="register"]').click();
+    await page.locator("#authName").waitFor();
+    await page.goto(base + "/login");
+    await page.locator("#authEmail").fill("guest@example.test");
+    await page.locator("#authPassword").fill(password);
+    await page.locator("#authPassword").press("Enter");
+    await page.waitForURL(url => url.pathname === "/app");
+    await page.locator('.sidebar').first().waitFor({ state: "attached" });
+  } finally { await context.close(); }
+}
+
 async function main() {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "sb-office-browser-"));
   const { child, base } = await startServer(directory);
@@ -524,6 +555,7 @@ async function main() {
     const guest = await browser.newContext({ viewport: { width: 1360, height: 1000 } });
     const ownerUser = await signUp(owner, base, "Owner");
     await signUp(guest, base, "Guest");
+    await checkColdSignIn(browser, base);
     await guest.clearCookies();
     const first = await owner.newPage();
     const second = await guest.newPage();

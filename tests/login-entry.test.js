@@ -51,10 +51,9 @@ test("failed or unconfirmed login keeps the form editable and displays feedback"
 test("registration, reset, Google and Office sharing retain their destinations", () => {
   const h = harness();
   h.node("authEmail").value = "person@example.test";
-  h.node('[data-tab="register"]').onclick();
-  h.node('[data-action="forgot-password"]').onclick();
+  h.node('[data-action="forgot-password"]').click();
   h.node('[data-action="google-login"]').onclick();
-  assert.deepEqual(h.routes, ["/login?authMode=register", "/login?authMode=reset", "/api/auth/google/start?mode=login"]);
+  assert.deepEqual(h.routes, ["/api/auth/google/start?mode=login"]);
   assert.equal(h.saved.get("studybridge.reset-email"), "person@example.test");
   assert.deepEqual(harness({ hash: "#office=example" }).routes, ["/login?authMode=login#office=example"]);
 });

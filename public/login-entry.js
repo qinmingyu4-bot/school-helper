@@ -20,16 +20,9 @@
     feedback.textContent = message;
     feedback.hidden = !message;
   };
-  const changeMode = mode => {
-    const target = new URL(entry);
-    target.searchParams.set("authMode", mode);
-    if (mode === "reset") {
-      try { sessionStorage.setItem("studybridge.reset-email", identifier.value.includes("@") ? identifier.value.trim() : ""); } catch {}
-    }
-    location.assign("/login" + target.search + target.hash);
-  };
-  form.querySelector('[data-tab="register"]').onclick = () => changeMode("register");
-  form.querySelector('[data-action="forgot-password"]').onclick = () => changeMode("reset");
+  form.querySelector('[data-action="forgot-password"]').addEventListener("click", () => {
+    try { sessionStorage.setItem("studybridge.reset-email", identifier.value.includes("@") ? identifier.value.trim() : ""); } catch {}
+  });
   google.onclick = () => location.assign("/api/auth/google/start?mode=login");
   fetch("/api/auth/google/config", { signal: AbortSignal.timeout(10000) })
     .then(response => response.ok ? response.json() : null)

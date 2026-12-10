@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Drop files into course materials
+
+- Drop one or more files anywhere inside the Course materials dialog to upload directly to the selected course.
+
 ## 2026-12-10 — Compact exam Cheat Sheets
 
 - Group Cheat Sheet entries by exam question or task, with short cues, formulas, use conditions and common traps. Preserve selected print settings.

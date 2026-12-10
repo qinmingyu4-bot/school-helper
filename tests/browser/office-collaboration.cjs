@@ -280,6 +280,26 @@ async function checkHeavyCourse(page, context, base) {
     assert.equal(await input.inputValue(), "Draft while materials load");
     const remaining = await context.request.get(base + route + "?summary=1");
     assert.equal((await remaining.json()).documents.length, 24);
+    const transfer = await page.evaluateHandle(() => {
+      const data = new DataTransfer();
+      for (const name of ["lecture-drop.txt", "tutorial-drop.txt"]) data.items.add(new File(["Course reading"], name, { type: "text/plain" }));
+      return data;
+    });
+    const attachments = page.locator('[data-action="remove-chat-file"]');
+    const beforeAttachments = await attachments.count();
+    await materials.dispatchEvent("drop", { dataTransfer: transfer, clientX: -1, clientY: -1 });
+    assert.equal(await attachments.count(), beforeAttachments);
+    await materials.locator("#docText").dispatchEvent("dragover", { dataTransfer: transfer });
+    assert.ok(await materials.evaluate(node => node.classList.contains("drop-ready")));
+    await materials.locator("#docText").dispatchEvent("drop", { dataTransfer: transfer });
+    await materials.locator(".study-material-entry").filter({ hasText: "tutorial-drop.txt" }).waitFor();
+    const stored = await context.request.get(base + route + "?summary=1");
+    const records = (await stored.json()).documents;
+    for (const name of ["lecture-drop.txt", "tutorial-drop.txt"]) assert.equal(records.filter(doc => doc.title === name).length, 1);
+    assert.equal(await input.inputValue(), "Draft while materials load");
+    assert.equal(await materials.locator(".section-title span").textContent(), "26");
+    assert.equal(await attachments.count(), beforeAttachments);
+    await transfer.dispose();
     await page.reload();
     await page.locator('#workspace[data-course-id="general"]').waitFor();
   } finally {

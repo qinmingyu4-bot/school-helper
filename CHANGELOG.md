@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Give phone-sized Study chats more space for messages with a compact header, a chat actions menu and a single-row input. Open shortcuts and chat files without moving the conversation.
+- Make Study replies easier to scan with a direct takeaway and shorter Markdown blocks. Improve paragraph breaks and Chinese bold rendering in saved and streaming replies.
+
 ## 1.39.1 — 2026-12-11 — Workbench navigation
 
 - Return directly to the user main navigation from the developer console and Co-admin workbench.

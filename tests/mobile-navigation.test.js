@@ -87,6 +87,32 @@ test("all six destinations enter a page and return through history without navig
   }
 });
 
+test("leaving the workbench opens the main menu and lets the user enter Study explicitly", () => {
+  const h = harness({ url: "http://localhost/app?page=admin" });
+  h.sync({ mode: "admin", page: "admin" });
+  h.sync({ mode: "student", page: "menu" });
+  assert.deepEqual(h.controller.snapshot(), { view: "menu", page: "menu", panel: false, active: true });
+  assert.equal(h.win.location.href, "http://localhost/app");
+  assert.equal(h.workspace.inert, true);
+  assert.equal(h.sidebar.inert, false);
+  assert.equal(h.backCalls(), 0);
+  assert.deepEqual(h.navigations, []);
+
+  h.media.matches = false;
+  h.media.change();
+  h.media.matches = true;
+  h.media.change();
+  assert.equal(h.shell.dataset.mobileView, "menu");
+
+  assert.equal(h.controller.enter("study"), false);
+  h.sync({ page: "study" });
+  assert.equal(h.shell.dataset.mobileView, "page");
+  assert.equal(h.workspace.inert, false);
+  h.click("menu");
+  assert.equal(h.shell.dataset.mobileView, "menu");
+  assert.equal(h.backCalls(), 1);
+});
+
 test("direct links open the requested page and their back button can still reach the menu", () => {
   const h = harness({ url: "http://localhost/app?page=schedule" }); h.sync({ page: "schedule" });
   assert.equal(h.shell.dataset.mobileView, "page"); h.click("menu");

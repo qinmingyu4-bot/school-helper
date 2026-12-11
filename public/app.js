@@ -24,7 +24,7 @@
   let learningStyleTimer = 0;
   let lastInteractionAt = Date.now();
   let activityReport = { userId: "", time: 0, pending: false };
-  const STUDENT_PAGES = ["community", "classmates", "schedule", "study", "grades", "tools", "email", "profile"];
+  const STUDENT_PAGES = ["community", "classmates", "schedule", "study", "grades", "tools", "email", "profile", "menu"];
   const ADMIN_PAGES = ["admin"];
   const SCHEDULE_COURSE = "Schedule & Deadlines";
   const SCHEDULE_PREFIX = "[SCHEDULE_ITEM]";
@@ -971,6 +971,7 @@
     if (!state.user) return authHtml(state.authMode);
     if (state.mode === "admin" && canManageInvites()) return shellHtml(adminPage());
     const pages = {
+      menu: () => ui.html`<header class="page-header"><h1>主导航</h1></header>`,
       study: studyPage,
       grades: () => `<div id="grade-module" data-user-id="${esc(state.user.id)}" aria-label="${esc(ui.text("成绩规划"))}"></div>`,
       community: communityPage,
@@ -3427,8 +3428,8 @@
     // finally blocks must leave the newer page's data, drafts and busy state alone.
     const isCurrent = () => pageGeneration === pageLoadGeneration && state.user?.id === userId && state.page === page
       && (page !== "classmates" || generation === classmatesGeneration);
-    // Grades and direct Docs entry load their own content. Mount them once.
-    if (page === "grades" || officeDocumentId) { state.busy = false; render(); return; }
+    // The menu has no page data. Grades and direct Docs entry load their own content.
+    if (page === "menu" || page === "grades" || officeDocumentId) { state.busy = false; render(); return; }
     state.busy = true;
     if (page === "study") { state.studyHistoryLoading = true; state.studyHistoryError = ""; }
     if (page === "community") { state.community = null; state.communityError = ""; state.communityFocusedPost = null; state.communityMoreLoading = false; }
@@ -4092,9 +4093,11 @@
         return true;
       }
       if (action === "mode-student") {
+        const destination = state.mode === "admin" ? "menu" : "study";
         state.mode = "student";
         localStorage.setItem("studybridge.mode", "student");
-        await loadPage("study");
+        await loadPage(destination);
+        if (destination === "menu" && state.page === "menu") root.querySelector(".side-nav button")?.focus();
         return;
       }
       if (action === "mode-admin") {

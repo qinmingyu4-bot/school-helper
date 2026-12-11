@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Workbench navigation
+
+- Return directly to the user main navigation from both the developer console and the Co-admin workbench.
+
 ## Private beta — 2026-12-11 — Exact slide revisions and problem-set restart recovery
 
 - Route eligible exact SB Slides replacements to Terra, with literal preview validation and Sol fallback. Preserve existing Luna assignments.

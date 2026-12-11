@@ -60,6 +60,11 @@
         view = saved?.userId === userId ? saved.view : initialHasPage ? "page" : "menu";
         hasMenuEntry = saved?.userId === userId && Boolean(saved.hasMenuEntry);
         initialized = true;
+      }
+      if (context.page === "menu") {
+        stopSwipe();
+        view = "menu"; panel = false; hasMenuEntry = false;
+        returning = false; queuedPage = ""; entering = "";
       } else if (page && page !== context.page) {
         view = "page"; panel = Boolean(panel && entering === "study" && context.page === "study");
       }
@@ -215,7 +220,7 @@
       stopSwipe();
       panel = false;
       // Rotation/split view keeps the mounted page and drafts visible.
-      if (active() && !returning) {
+      if (active() && !returning && page !== "menu") {
         view = "page";
         hasMenuEntry = false;
         win.history.replaceState(marker(), "", `/app?page=${encodeURIComponent(page)}`);

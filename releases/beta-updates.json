@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-daily-checklist-timeline",
+    "commit": "d104c0c8253d873bf27aedd6d6ff688b8eeec957",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习区 · 日程",
+      "Study · Schedule"
+    ],
+    "title": [
+      "今日清单侧栏与时间线",
+      "Today’s checklist side panel and timeline"
+    ],
+    "detail": [
+      "学习区直接打开今日清单侧栏，可展开完整时间线并返回原聊天。待办完成后下移到「已完成」，可撤销。日程入口直达时间线。",
+      "Open the checklist in Study, expand to the full timeline, and return to the same chat. Completed tasks move to the bottom and can be undone. Schedule opens the timeline directly."
+    ]
+  },
+  {
     "id": "workbench-main-navigation",
     "commit": "33c5adc9479c4fadcd572f55db74bfc7d9896123",
     "betaDate": "2026-12-11",

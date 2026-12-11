@@ -1,5 +1,22 @@
 [
   {
+    "id": "main-chat-ai-allowance",
+    "commit": "24e45d7decdd9aab5bbbba732dd932d658c6c9f4",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习",
+      "Study"
+    ],
+    "title": [
+      "主聊天显示 AI 额度",
+      "AI allowance in Main chat"
+    ],
+    "detail": [
+      "主聊天标题下显示本周剩余 AI 额度。点击可查看用量和恢复时间。",
+      "See the weekly AI allowance under the Main chat title. Open the row to view usage and reset time."
+    ]
+  },
+  {
     "id": "course-material-concurrent-delete",
     "commit": "8f269a7f9f7fc9eb608441e962080c0271eb0ac5",
     "betaDate": "2026-12-10",

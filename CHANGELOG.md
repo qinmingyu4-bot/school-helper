@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Study task preview layout
+## Private beta — 2026-12-11 — Study task preview layout
 
 - Attach the compact task list to the next-task card and match its surface and keyboard focus to the account theme. Opening the list keeps the current chat position and composer in place.
 

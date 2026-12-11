@@ -426,8 +426,8 @@
   },
   {
     "id": "study-upcoming-tasks",
-    "commit": "b69d4dd360156927eae3fee9e2104fe5fa506da4",
-    "betaDate": "2026-12-08",
+    "commit": "faf1aab2ff042e3c2532c500aa75da725ebd80ed",
+    "betaDate": "2026-12-11",
     "area": [
       "学习区",
       "Study workspace"
@@ -437,8 +437,8 @@
       "Expandable upcoming tasks"
     ],
     "detail": [
-      "点击最近任务，在浮层中预览后续最多三项，也可展开全部或前往日程。展开和收起时保留聊天阅读位置。",
-      "Preview up to three upcoming tasks in a panel, expand the full list, or open Schedule. Opening and closing the panel preserves the chat reading position."
+      "展开「最近要做」后，任务列表贴合提醒卡并沿用账号配色。先显示后续最多三项，可继续展开全部任务或前往日程。聊天阅读位置和输入框保持原位。",
+      "Open the next-task card to preview up to three tasks in a compact list attached to the card. Expand all tasks or open Schedule while the chat position and composer stay in place."
     ]
   },
   {

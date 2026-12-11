@@ -1,0 +1,42 @@
+name: Verify public StudyBridge 1.39.0
+on:
+  push:
+    branches:
+      - codex/verify-live-accepted-139
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify production health, inventory and published frontend
+        run: |
+          python3 - <<'PY'
+          import json
+          import time
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          origin = 'https://studybridge.ink'
+          def read(path):
+              with urlopen(Request(origin + path, headers={'Cache-Control': 'no-cache'}), timeout=15) as response:
+                  assert response.status == 200, (path, response.status)
+                  return response.read()
+          accepted = set(json.loads(Path('release-plan.json').read_text())['features'])
+          expected = {row['id'] for row in json.loads(Path('releases/beta-updates.json').read_text())}
+          for attempt in range(4):
+              inventory = json.loads(read('/api/release-inventory'))
+              if inventory['version'] == '1.39.0':
+                  break
+              time.sleep(5)
+          assert inventory['version'] == '1.39.0', inventory['version']
+          assert accepted <= set(inventory['ids'])
+          assert set(inventory['ids']) == expected, 'Published inventory differs from approved release'
+          assert json.loads(read('/api/health'))['ok'] is True
+          print('Production HTTPS health, version 1.39.0 and exact feature inventory passed', flush=True)
+          for file in ['app.js', 'study-sidebar.css', 'study-composer.css', 'admin.css', 'ai-usage.js', 'ai-usage.css', 'login-entry.js', 'i18n-en.js', 'i18n.js']:
+              assert read('/' + file + '?v=1.39.0') == (Path('public') / file).read_bytes(), file
+              print('Verified live bytes:', file, flush=True)
+          PY

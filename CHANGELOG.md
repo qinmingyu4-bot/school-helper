@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta — 2026-12-11 — Workbench navigation
+
+- Return directly to the user main navigation from both the developer console and the Co-admin workbench.
+
 ## Private beta — 2026-12-11 — Study task preview layout
 
 - Attach the compact task list to the next-task card and match its surface and keyboard focus to the account theme. Opening the list keeps the current chat position and composer in place.

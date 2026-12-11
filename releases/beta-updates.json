@@ -1,5 +1,22 @@
 [
   {
+    "id": "workbench-main-navigation",
+    "commit": "33c5adc9479c4fadcd572f55db74bfc7d9896123",
+    "betaDate": "2026-12-11",
+    "area": [
+      "工作台",
+      "Admin console"
+    ],
+    "title": [
+      "从工作台返回主导航",
+      "Return from the workbench to main navigation"
+    ],
+    "detail": [
+      "开发者端和 Co-Admin 工作台的「用户端」入口直接打开用户端主导航。",
+      "Return directly to the user main navigation from the developer console and Co-admin workbench."
+    ]
+  },
+  {
     "id": "slides-terra-exact-revisions",
     "commit": "248b42a9a6a8046f22f2bb5c6ef599a6e2d016e4",
     "betaDate": "2026-12-11",

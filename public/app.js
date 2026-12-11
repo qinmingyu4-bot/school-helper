@@ -170,6 +170,14 @@
   const studyDrafts = new Map();
   const practiceDrafts = new Map();
   const studyThinkingByAccount = new Map();
+  const studyUpcomingByAccount = new Map();
+  const studyUpcomingTypes = {
+    all: "全部类型",
+    DDL: "仅 DDL",
+    LEC: "仅 Lecture",
+    EVENT: "仅活动",
+    TUT: "仅 Tutorial"
+  };
   const uploadPreviewUrls = new Map();
   const cheatsheetCourses = new Map();
   let nextStudyReplyId = 0;
@@ -441,10 +449,10 @@
     return date.toLocaleString(ui.locale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   }
 
-  function dueText(value) {
+  function dueText(value, now = Date.now()) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "";
-    const diff = date.getTime() - Date.now();
+    const diff = date.getTime() - now;
     if (diff <= 0) return ui.text("已到期");
     const minutes = Math.max(1, Math.ceil(diff / 60000));
     const hours = Math.floor(minutes / 60);
@@ -759,8 +767,14 @@
     list.scrollTop = scrollTop;
   }
   function updateStudySchedule() {
-    const banner = root.querySelector(".study-workspace > :is(.study-upcoming, .deadline-banner)");
-    if (banner) banner.outerHTML = upcomingBanner();
+    const banner = $("studyUpcoming");
+    if (!banner) return;
+    const type = studyUpcomingType();
+    const scrollTop = banner.dataset.type === type ? banner.querySelector(".study-upcoming-items").scrollTop : 0;
+    const pickerFocused = document.activeElement === $("studyUpcomingType");
+    banner.outerHTML = upcomingBanner();
+    $("studyUpcoming").querySelector(".study-upcoming-items").scrollTop = scrollTop;
+    if (pickerFocused) $("studyUpcomingType").focus({ preventScroll: true });
   }
 
   function studyMaterialsDialogHtml() {
@@ -1217,39 +1231,83 @@
     `;
   }
 
-  function upcomingBanner() {
-    const [due, ...later] = upcomingScheduleItems();
-    if (!due) return ui.html`<section class="deadline-banner deadline-empty"><div><span>暂无 upcoming deadline</span><b>添加作业、考试或课程提醒后，这里会显示最近时间。</b></div></section>`;
+  const studyUpcomingStorageKey = () => `studybridge.studyUpcomingType.${state.user.id}`;
 
+  function studyUpcomingType() {
+    const key = studyUpcomingStorageKey();
+    let type = studyUpcomingByAccount.get(key);
+    if (!type) {
+      try { type = localStorage.getItem(key); } catch { /* Storage may be disabled. */ }
+    }
+    return Object.hasOwn(studyUpcomingTypes, type) ? type : "all";
+  }
+
+  function studyUpcomingCountdown(value, kind, now = Date.now()) {
+    if (new Date(value).getTime() <= now) return ui.text(kind === "DDL" ? "已截止" : "已开始");
+    const duration = dueText(value, now);
+    return kind === "DDL" ? ui.message`${duration}后截止` : ui.message`${duration}后开始`;
+  }
+
+  function updateStudyUpcomingClock() {
+    const banner = $("studyUpcoming");
+    if (!banner) return;
+    const nextTime = banner.querySelector(".study-upcoming-summary [data-study-upcoming-time]")?.dataset.studyUpcomingTime;
+    const now = Date.now();
+    if (nextTime && new Date(nextTime).getTime() < now && !banner.contains(document.activeElement)) {
+      updateStudySchedule();
+      return;
+    }
+    banner.querySelectorAll("[data-study-upcoming-time]").forEach((element) => {
+      const { studyUpcomingTime, studyUpcomingKind } = element.dataset;
+      element.textContent = studyUpcomingCountdown(studyUpcomingTime, studyUpcomingKind, now);
+    });
+  }
+
+  function upcomingBanner() {
+    const type = studyUpcomingType();
+    const [due, ...later] = upcomingScheduleItems().filter((item) =>
+      type === "all" || scheduleImport.kind(item.kind) === type);
     const details = (item) => esc([item.course, formatDate(item.startsAt), item.location].filter(Boolean).join(" · "));
+    const countdown = (item) => {
+      const kind = scheduleImport.kind(item.kind);
+      return `<span data-study-upcoming-time="${esc(item.startsAt)}" data-study-upcoming-kind="${kind}">${esc(studyUpcomingCountdown(item.startsAt, kind))}</span>`;
+    };
     const rows = (items) => items.map((item) => `
-      <li><b>${esc(item.title)}</b><span>${details(item)}</span></li>
+      <li><b>${esc(item.title)}</b><div class="study-upcoming-meta">${countdown(item)}<span>${details(item)}</span></div></li>
     `).join("");
     const chevron = '<svg class="study-upcoming-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>';
     const previous = $("studyUpcoming");
     const sameUser = previous?.dataset.owner === state.user.id;
     const open = sameUser && previous.open;
-    const moreOpen = open && previous.querySelector(".study-upcoming-more")?.open;
-    const headline = ui.html`
+    const moreOpen = open && previous.dataset.type === type && previous.querySelector(".study-upcoming-more")?.open;
+    const headline = due ? ui.html`
       <div><span>最近要做</span><b>${esc(due.title)}</b><p>${details(due)}</p></div>
-      <strong><span data-countdown="${esc(due.startsAt)}">${esc(dueText(due.startsAt))}</span><small>${scheduleImport.kind(due.kind) === "DDL" ? ui.text("后截止") : ui.text("后开始")}</small></strong>
-    `;
-    if (!later.length) return ui.html`<a class="deadline-banner study-upcoming-summary" href="/app?page=schedule" data-page="schedule">${headline}</a>`;
+      <strong>${countdown(due)}</strong>
+    ` : ui.html`<div><span>最近要做</span><b>${ui.text(type === "all" ? "暂无即将开始的安排" : "该类型暂无即将开始的安排")}</b></div>`;
 
     const preview = later.slice(0, 3);
     const remaining = later.slice(3);
     return ui.html`
-      <details id="studyUpcoming" class="study-upcoming" data-owner="${esc(state.user.id)}" ${open ? "open" : ""}>
+      <details id="studyUpcoming" class="study-upcoming" data-owner="${esc(state.user.id)}" data-type="${type}" ${open ? "open" : ""}>
         <summary class="deadline-banner study-upcoming-summary">${headline}${chevron}</summary>
         <div class="study-upcoming-panel">
-          <ul>${rows(preview)}</ul>
-          ${remaining.length ? ui.html`
-            <details class="study-upcoming-more" ${moreOpen ? "open" : ""}>
-              <summary><span>展开全部任务</span><span>收起其余任务</span>${chevron}</summary>
-              <ul>${rows(remaining)}</ul>
-            </details>
-          ` : ""}
-          <a href="/app?page=schedule" data-page="schedule">前往日程</a>
+          <div class="study-upcoming-items">
+            ${preview.length ? `<ul>${rows(preview)}</ul>` : ""}
+            ${remaining.length ? ui.html`
+              <details class="study-upcoming-more" ${moreOpen ? "open" : ""}>
+                <summary><span>展开全部任务</span><span>收起其余任务</span>${chevron}</summary>
+                <ul>${rows(remaining)}</ul>
+              </details>
+            ` : ""}
+          </div>
+          <div class="study-upcoming-footer">
+            <a href="/app?page=schedule" data-page="schedule">前往日程</a>
+            <label for="studyUpcomingType">设置
+              <select id="studyUpcomingType" aria-label="最近要做显示类型">
+                ${Object.entries(studyUpcomingTypes).map(([value, label]) => `<option value="${value}"${value === type ? " selected" : ""}>${esc(ui.text(label))}</option>`).join("")}
+              </select>
+            </label>
+          </div>
         </div>
       </details>
     `;
@@ -5342,6 +5400,15 @@
   }, true);
 
   document.addEventListener("change", (event) => {
+    if (event.target.id === "studyUpcomingType" && state.user && state.page === "study") {
+      const type = event.target.value;
+      if (!Object.hasOwn(studyUpcomingTypes, type)) return;
+      const key = studyUpcomingStorageKey();
+      studyUpcomingByAccount.set(key, type);
+      try { localStorage.setItem(key, type); } catch { /* Keep the selection for this session. */ }
+      updateStudySchedule();
+      return;
+    }
     if (event.target === $("docFile")) {
       const files = Array.from(event.target.files);
       event.target.value = "";
@@ -5659,6 +5726,7 @@
         if ($("scheduleAgendaView")) $("scheduleAgendaView").innerHTML = parts.agenda;
       }
     }
+    updateStudyUpcomingClock();
     root.querySelectorAll("[data-countdown]").forEach((element) => {
       element.textContent = dueText(element.dataset.countdown);
     });

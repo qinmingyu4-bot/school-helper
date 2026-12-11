@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Show a live start or deadline countdown for each item in Study’s Up next list. Add an account-specific display setting for all types, deadlines, lectures, events, or tutorials.
+
 ## Private beta — 2026-12-11 — Workbench navigation
 
 - Return directly to the user main navigation from both the developer console and the Co-admin workbench.

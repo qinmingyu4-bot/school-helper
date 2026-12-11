@@ -1147,11 +1147,19 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 暂无 upcoming deadline|No upcoming deadlines
 添加作业、考试或课程提醒后，这里会显示最近时间。|Add an assignment, exam or reminder to see the next deadline here.
 最近要做|Up next
+最近要做显示类型|Up next event type
+该类型暂无即将开始的安排|No upcoming events of this type
+仅 DDL|Deadlines only
+仅活动|Events only
+已截止|Deadline passed
+已开始|Started
 展开全部任务|Show all tasks
 收起其余任务|Hide remaining tasks
 前往日程|Open schedule
 后截止|until due
 后开始|until start
+{0}后截止|{0} until due
+{0}后开始|{0} until start
 更多|More
 上传附件|Attach files
 上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图|Attach files, drag and drop, or paste a screenshot with Ctrl+V

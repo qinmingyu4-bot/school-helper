@@ -191,17 +191,17 @@
 :root .study-workspace .study-upcoming[open] > .study-upcoming-summary {
   border-end-end-radius: 0;
 }
-.study-workspace :is(.study-upcoming-summary, .study-upcoming-more > summary, .study-upcoming-panel > a):focus:not(:focus-visible) {
+.study-workspace :is(.study-upcoming-summary, .study-upcoming-more > summary, .study-upcoming-footer a):focus:not(:focus-visible) {
   outline: none;
 }
-.study-workspace :is(.study-upcoming-summary, .study-upcoming-more > summary, .study-upcoming-panel > a):focus-visible {
+.study-workspace :is(.study-upcoming-summary, .study-upcoming-more > summary, .study-upcoming-footer a, .study-upcoming-footer select):focus-visible {
   outline: 2px solid var(--green);
   outline-offset: -2px;
 }
 .study-upcoming-summary > div { flex: 1; }
 :root .study-workspace .study-upcoming-summary > div > span { color: var(--green); }
 .study-upcoming-summary > strong { white-space: nowrap; }
-.study-upcoming-summary > strong [data-countdown] { font-size: inherit; }
+.study-upcoming-summary > strong [data-study-upcoming-time] { color: inherit; font-size: inherit; }
 :root .study-workspace .study-upcoming-summary > strong {
   background: var(--sb-tint, var(--panel));
   color: var(--green);
@@ -213,18 +213,23 @@
 .study-upcoming-panel {
   position: absolute;
   z-index: 5;
+  display: flex;
+  flex-direction: column;
   inset-block-start: 100%;
   inset-inline-end: var(--study-upcoming-inset);
   width: min(348px, calc(100% - 2 * var(--study-upcoming-inset)));
   max-height: min(35dvh, 300px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 14px;
   border: 1px solid var(--line);
   border-block-start: 0;
   border-radius: 0 0 12px 12px;
   background: var(--soft);
   box-shadow: 0 4px 10px rgb(0 0 0 / 8%);
+}
+.study-upcoming-items {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: 14px;
 }
 .study-upcoming-panel ul { list-style: none; margin: 0; padding: 0; }
 .study-upcoming-panel li {
@@ -238,9 +243,18 @@
   overflow-wrap: anywhere;
 }
 .study-upcoming-panel li b { font-size: 13px; font-weight: 600; }
-.study-upcoming-panel li span { font-size: 12px; color: var(--muted); }
+.study-upcoming-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: 12px;
+  color: var(--muted);
+}
+.study-upcoming-meta [data-study-upcoming-time] { color: var(--green); font-weight: 600; }
 .study-upcoming-more > summary,
-.study-upcoming-panel > a {
+.study-upcoming-footer a {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -250,7 +264,34 @@
   text-decoration: none;
   cursor: pointer;
 }
-.study-upcoming-panel > a { border-top: 1px solid var(--line); }
+.study-upcoming-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 10px;
+  padding-inline: 14px;
+  border-top: 1px solid var(--line);
+}
+.study-upcoming-footer label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.study-workspace .study-upcoming-footer select {
+  width: auto;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 2px 6px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+}
 .study-upcoming-more > summary span:nth-child(2),
 .study-upcoming-more[open] > summary span:first-child { display: none; }
 .study-upcoming-more[open] > summary span:nth-child(2) { display: inline; }
@@ -260,11 +301,11 @@
 }
 @media (max-width: 700px) {
   .study-upcoming { --study-upcoming-inset: 12px; }
-  .study-upcoming-panel { padding-inline: 12px; }
+  .study-upcoming-items, .study-upcoming-footer { padding-inline: 12px; }
 }
 @media (max-width: 372px) {
   :root .study-workspace .study-upcoming[open] > .study-upcoming-summary { border-end-start-radius: 0; }
 }
 @media (pointer: coarse) {
-  .study-upcoming-more > summary, .study-upcoming-panel > a { min-height: 44px; }
+  .study-upcoming-more > summary, .study-upcoming-footer a, .study-workspace .study-upcoming-footer select { min-height: 44px; }
 }

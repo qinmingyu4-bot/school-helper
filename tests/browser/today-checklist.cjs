@@ -86,6 +86,7 @@ test("Study opens the compact checklist, shares completion with the timeline, an
   assert.equal(await draft.inputValue(), "Draft still here");
   assert.deepEqual(await chat.boundingBox(), initialRect);
 
+  await page.locator('[data-action="show-main-menu"]').click();
   await page.locator('button[data-page="schedule"]').click();
   await page.locator('.schedule-page-actions [data-action="daily-open"]').click();
   await page.locator(".daily-filters").waitFor();
@@ -95,9 +96,9 @@ test("Study opens the compact checklist, shares completion with the timeline, an
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + "/app?page=study");
-  if (!await trigger.isVisible()) {
-    await page.locator('button[data-page="study"]:visible').first().click();
-  }
+  const mobileStudy = page.locator('button[data-page="study"]:visible').first();
+  await page.locator('[data-action="daily-study-open"]:visible, button[data-page="study"]:visible').first().waitFor();
+  if (!await trigger.isVisible()) await mobileStudy.click();
   await trigger.click();
   await panel.waitFor();
   const mobileRect = await panel.boundingBox();

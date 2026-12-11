@@ -96,7 +96,7 @@
       clock: true, next: item === upcoming[0], compact
     })).join("");
     return `<section class="daily-checklist${compact ? " daily-compact" : ""}" id="dailyChecklist" data-day="${e(m.today)}">
-      <header class="daily-date"><div><h2><time datetime="${e(m.today)}">${e(m.today)}</time></h2><p>
+      <header class="daily-date"><div><h2>${t("今天", "Today")} · <time datetime="${e(m.today)}">${e(m.today)}</time></h2><p>
         ${m.tasks.length ? `${m.done} / ${m.tasks.length} ${t("项待办已完成", "tasks completed")}` : t("暂无待办", "No tasks yet")} · ${m.events.length} ${t("项安排", "events")}
       </p></div><button type="button" class="daily-quiet" data-action="daily-refresh">${t("刷新", "Refresh")}</button></header>
       <div class="daily-toolbar">

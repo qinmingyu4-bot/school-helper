@@ -20,12 +20,28 @@
         if (focus) menu.querySelector("summary")?.focus();
       });
     }
+    function closeActions(toggle, focus = false) {
+      toggle.setAttribute("aria-expanded", "false");
+      if (focus) toggle.focus();
+    }
     doc.addEventListener("input", (event) => { if (event.target.id === "chatInput") resize(); });
     doc.addEventListener("click", (event) => {
+      const toggle = root.querySelector(".study-actions-toggle");
+      if (toggle?.contains(event.target)) {
+        toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+      } else if (toggle && (!event.target.closest?.(".course-chat-actions") || event.target.closest("button"))) {
+        closeActions(toggle);
+      }
       if (!event.target.closest?.(".quick-prompts-more") || event.target.closest?.(".quick-prompts-more button")) closeMenus();
     });
     doc.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && event.target.closest?.(".quick-prompts-more")) { event.preventDefault(); closeMenus(true); }
+      if (event.key !== "Escape") return;
+      if (event.target.closest?.(".quick-prompts-more")) { event.preventDefault(); closeMenus(true); }
+      const toggle = root.querySelector('.study-actions-toggle[aria-expanded="true"]');
+      if (toggle && toggle.getClientRects().length && !doc.querySelector("dialog[open]")) {
+        event.preventDefault();
+        closeActions(toggle, true);
+      }
     });
     win.addEventListener("resize", resize);
     doc.fonts?.addEventListener("loadingdone", resize);

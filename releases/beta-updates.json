@@ -1,5 +1,39 @@
 [
   {
+    "id": "slides-terra-exact-revisions",
+    "commit": "248b42a9a6a8046f22f2bb5c6ef599a6e2d016e4",
+    "betaDate": "2026-12-11",
+    "area": [
+      "SB Slides",
+      "SB Slides"
+    ],
+    "title": [
+      "幻灯片精确替换使用 Terra",
+      "Terra for exact slide replacements"
+    ],
+    "detail": [
+      "原本使用 Sol 的精确文字或备注替换可使用 Terra，预览会逐字校验，校验失败回退 Sol。保留 Luna 的现有分工。",
+      "Eligible exact text and speaker-note replacements use Terra with literal preview validation and a Sol fallback. Existing Luna routing is preserved."
+    ]
+  },
+  {
+    "id": "study-job-restart-provider-settlement",
+    "commit": "fb7bc8d34829f6c68273bdfd4086bb56bea7f0f2",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "题集重启恢复修复",
+      "Problem-set restart recovery"
+    ],
+    "detail": [
+      "关闭服务时等待取消中的 AI 调用结算用量，保留已完成题目并减少重启后题集只恢复到部分完成的情况。",
+      "Graceful shutdown allows interrupted AI requests to settle usage so unfinished problems can resume while completed answers stay saved."
+    ]
+  },
+  {
     "id": "default-sbid-backfill",
     "commit": "d2436e02af71db67f2d7012f8ce2fd0e781b51ee",
     "betaDate": "2026-12-11",

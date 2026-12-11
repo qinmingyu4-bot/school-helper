@@ -1060,6 +1060,16 @@ settings no longer override this policy. The admin status panel shows runtime
 model configuration, web routing, and the last completed request's model/API;
 it does not record question text in that diagnostic.
 
+SB Slides preserves existing Luna assignments. A Slides preview that would
+otherwise use Sol can use GPT-6.1 Terra when the request supplies the entire
+replacement in quotes and identifies one editable object: the selected text
+box, an existing uniquely matching text value on a numbered slide, or the
+speaker notes on a numbered slide. The server checks the exact target and
+replacement before returning the preview and retries with Sol if the Terra
+draft cannot be accepted. If the text already matches, the preview is empty
+without a model call. General revisions and slide generation retain the
+existing routing.
+
 For AWS DynamoDB:
 
 ```text

@@ -56,7 +56,9 @@ test("private beta protects the complete site and revokes existing access across
   await fs.writeFile(config, `APP_BASE_URL=${origin}\nBETA_DATA_DIR="${dir}"\nBETA_OWNER_EMAIL=${owner}\nBETA_ROLE_ORIGIN=${mainOrigin}\nBETA_ROLE_KEY=${roleKey}\nGOOGLE_CLIENT_ID=test-client\nGOOGLE_CLIENT_SECRET=test-secret\nOPENAI_API_KEY=test-only\nOPENAI_WEB_SEARCH=false\n`);
   const start = async () => {
     const child = spawn(process.execPath, ["--require", path.resolve(__dirname, "fixtures/beta-providers.js"), path.resolve(__dirname, "../scripts/start-private-beta.js")],
-      { env: { ...process.env, NODE_ENV: "test", BETA_CONFIG_FILE: config,
+      // The test authority is loopback. Don't initialize Node's proxy agent
+      // from the parent shell before the isolated beta launcher loads config.
+      { env: { ...process.env, NODE_USE_ENV_PROXY: "0", NODE_ENV: "test", BETA_CONFIG_FILE: config,
         BETA_LEGACY_RELEASE_REVIEW_FILE: legacyReleaseReview, LOCAL_DB_FILE: path.join(dir, "production.json") }, stdio: ["ignore", "pipe", "pipe"] });
     const exited = once(child, "exit");
     const stop = async () => { child.kill(); await exited; };

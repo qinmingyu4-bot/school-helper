@@ -67,7 +67,7 @@ const { buildExerciseCoverage, coverageInstruction } = require("./lib/study-cove
 const { studyAnswerDetail } = require("./lib/study-answer-detail");
 const studyThinking = require("./public/study-thinking");
 const { selectAiModel } = require("./lib/ai-routing");
-const { SOL_MODEL, upgradeSolModel } = require("./lib/ai-models");
+const { SOL_MODEL, TERRA_MODEL, upgradeSolModel } = require("./lib/ai-models");
 const scheduleImport = require("./public/schedule-import");
 const scheduleBatch = require("./lib/schedule-batch");
 const courseConversations = require("./public/course-conversations");
@@ -82,6 +82,7 @@ const { createOfficeService } = require("./lib/office-service");
 const { createStudyChatSummary } = require("./lib/study-chat-summary");
 const { revisionBlocks, revisionEdits } = require("./lib/office-revision");
 const { contentRevisionSource, contentRevisionChanges, revisionGuidance } = require("./lib/office-content-revision");
+const { exactSlideEdit, checkedSlideEdit } = require("./lib/office-slide-routing");
 const { exportOffice } = require("./lib/office-export");
 const { importOffice } = require("./lib/office-import");
 
@@ -268,12 +269,18 @@ async function studyVisual(job, source) {
   const value = await db.readMaterial(job.userId, job.courseId, source.materialId);
   return Array.isArray(value) ? value[source.attachmentIndex] : value;
 }
+const pendingStudyProviderRequests = new Set();
 function studyProvider(model) {
-  return (messages, visuals, signal, userId, thinkingEffort) => aiUsage.runOperation(userId, aiUsage.context.getStore()?.operationId, () => {
-    const parts = visuals.flatMap((file) => file.kind === "pdf" && file.dataUrl ? [{ type: "file", file: { filename: file.name, file_data: file.dataUrl } }]
-      : file.kind === "image" && file.dataUrl ? [{ type: "text", text: `Image source: ${file.name}` }, { type: "image_url", image_url: { url: file.dataUrl, detail: "high" } }] : []);
-    return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false, thinkingEffort });
-  });
+  return (messages, visuals, signal, userId, thinkingEffort) => {
+    signal.throwIfAborted();
+    const request = aiUsage.runOperation(userId, aiUsage.context.getStore()?.operationId, () => {
+      const parts = visuals.flatMap((file) => file.kind === "pdf" && file.dataUrl ? [{ type: "file", file: { filename: file.name, file_data: file.dataUrl } }]
+        : file.kind === "image" && file.dataUrl ? [{ type: "text", text: `Image source: ${file.name}` }, { type: "image_url", image_url: { url: file.dataUrl, detail: "high" } }] : []);
+      return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false, thinkingEffort });
+    });
+    pendingStudyProviderRequests.add(request);
+    return request.finally(() => pendingStudyProviderRequests.delete(request));
+  };
 }
 const studyJobs = createStudyJobs({ db, index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
@@ -2455,6 +2462,24 @@ async function routeApi(req, res) {
         }
         return sendJson(res, 200, { changes: contentRevisionChanges("slides", await callAi(messages, complexAiModel), source) });
       }
+      // Evaluate only after the existing Luna path, including its retry.
+      const exactEdit = body.kind === "slides" && exactSlideEdit(source, String(body.prompt));
+      if (exactEdit) {
+        if (!exactEdit.changes.length) return sendJson(res, 200, { changes: [] });
+        const exactMessages = [
+          { ...messages[0], content: messages[0].content + " Copy the quoted replacement verbatim into its specified object." },
+          { role: "user", content: `Request: ${prompt}\nCurrent editing context:\n${JSON.stringify(exactEdit.source)}` }
+        ];
+        let changes;
+        try {
+          const content = await callAiWithChatCompletions(exactMessages, TERRA_MODEL, null, { store: false, thinkingEffort: "medium" });
+          changes = checkedSlideEdit(content, exactEdit);
+        } catch (error) {
+          if (res.destroyed || error.usageError || TERRA_MODEL === complexAiModel) throw error;
+          changes = checkedSlideEdit(await callAi(exactMessages, complexAiModel), exactEdit);
+        }
+        return sendJson(res, 200, { changes });
+      }
       const result = await callAi(messages, body.kind === "slides" ? complexAiModel : simpleAiModel);
       if (source) return sendJson(res, 200, { changes: contentRevisionChanges(body.kind, result, source) });
       if (blocks) return sendJson(res, 200, { edits: revisionEdits(result, blocks) });
@@ -4478,6 +4503,14 @@ async function shutdown() {
   academicCalendars.stop();
   await schedulePush.stop();
   await studyJobs.stop();
+  if (pendingStudyProviderRequests.size) {
+    // Job cancellation can settle before the metered provider call releases
+    // its reservations. Give those writes time to finish before restarting.
+    await Promise.race([
+      Promise.allSettled(pendingStudyProviderRequests),
+      new Promise((resolve) => setTimeout(resolve, 5000).unref())
+    ]);
+  }
   server.close();
   server.closeAllConnections();
   process.exit(0);

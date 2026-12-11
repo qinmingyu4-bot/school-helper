@@ -1,5 +1,10 @@
 # Changelog
 
+## Private beta — 2026-12-11 — Exact slide revisions and problem-set restart recovery
+
+- Route eligible exact SB Slides replacements to Terra, with literal preview validation and Sol fallback. Preserve existing Luna assignments.
+- Let canceled study job requests settle usage before graceful shutdown so unfinished problems can resume after restart.
+
 ## Private beta — 2026-12-11 — Cheat Sheet generation estimates
 
 - Show an estimated total time on submission and while a Cheat Sheet is running. Confirm when a job is still processing past its estimate.

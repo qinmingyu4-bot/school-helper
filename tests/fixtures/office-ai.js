@@ -20,6 +20,31 @@ global.fetch = async (url, options) => {
       return Response.json({ choices: [{ message: { content }, finish_reason: "stop" }] });
     }
     const source = system.includes('"changes"') ? JSON.parse(user.split("Current editing context:\n")[1]) : null;
+    const exact = {
+      'Change the text on slide 2 from "Archive heading" to "Release notes"': { slideId: "s1", elementId: "e0", set: { text: "Release notes" } },
+      '把第2页备注改成「核对公式」': { slideId: "s1", set: { notes: "核对公式" } },
+      'Change the selected text to "Prove the calibration limit"': { slideId: "s1", elementId: "e0", set: { text: "Prove the calibration limit" } },
+    };
+    const prompt = user.split("\nCurrent editing context:\n")[0].slice("Request: ".length);
+    assert.notEqual(prompt, '把第2页的「Archive heading」改成「Archive heading」', "An unchanged exact edit must not call a model");
+    if (Object.hasOwn(exact, prompt)) {
+      const change = exact[prompt];
+      const correction = Boolean(change.set.notes) && seenInvalidSlide.delete(user);
+      assert.equal(body.model, correction ? "gpt-6.2-sol" : "gpt-6.1-terra");
+      assert.deepEqual(source.slides.map((slide) => slide.id), ["s1"]);
+      assert.deepEqual(source.slides[0].elements.map((element) => element.id), change.set.notes ? [] : ["e0"]);
+      if (!correction) {
+        assert.equal(body.store, false);
+        assert.equal(body.reasoning_effort, "medium");
+      }
+      if (change.set.notes && !correction) {
+        seenInvalidSlide.add(user);
+        return Response.json({ choices: [{ message: { content: JSON.stringify({
+          changes: [{ ...change, set: { notes: "The wrong text on the right target" } }],
+        }) } }] });
+      }
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ changes: [change] }) } }] });
+    }
     const simple = isSlides && source?.slides.length === 1 && !user.includes("推导");
     const allowRepair = simple && user.includes("INVALID_FIRST_PATCH");
     const repair = seenInvalidSlide.delete(user);

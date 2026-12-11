@@ -49,6 +49,7 @@ for (const dynamo of [false, true]) test(`${dynamo ? "DynamoDB" : "local"} atomi
 test("pricing includes cached input, reasoning totals, long context, searches, containers, images and audio", () => {
   assert.equal(cost("gpt-6.1-sol", { usage: { input_tokens: 1000, output_tokens: 200, input_tokens_details: { cached_tokens: 500 }, output_tokens_details: { reasoning_tokens: 100 } } }), 3050);
   assert.equal(cost("gpt-6.2-sol", { usage: { input_tokens: 1000, output_tokens: 200, input_tokens_details: { cached_tokens: 500 }, output_tokens_details: { reasoning_tokens: 100 } } }), 3050);
+  assert.equal(cost("gpt-6.1-terra", { usage: { input_tokens: 1000, output_tokens: 200, input_tokens_details: { cached_tokens: 500 } } }), 1525);
   assert.equal(cost("gpt-6.2-sol", { usage: { prompt_tokens: 300000, completion_tokens: 1000 } }), 1215000);
   assert.equal(cost("gpt-6-luna", { usage: { prompt_tokens: 300000, completion_tokens: 1000 } }), 60750);
   assert.equal(cost("gpt-6.1-sol", { usage: { input_tokens: 0, output_tokens: 0 }, output: [{ type: "web_search_call" }, { type: "code_interpreter_call", container_id: "a" }, { type: "code_interpreter_call", container_id: "a" }] }), 40000);

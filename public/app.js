@@ -229,6 +229,7 @@
     allDocs: [],
     scheduleItems: [],
     dailyView: "calendar",
+    dailyWriteRevision: 0,
     scheduleMonth: "",
     scheduleSelectedDate: "",
     scheduleAgendaView: "upcoming",
@@ -761,6 +762,7 @@
   function updateStudySchedule() {
     const banner = root.querySelector(".study-workspace > :is(.study-upcoming, .deadline-banner)");
     if (banner) banner.outerHTML = upcomingBanner();
+    refreshStudyDailyIfIdle();
   }
 
   function studyMaterialsDialogHtml() {
@@ -1148,7 +1150,6 @@
   let scheduleDailyOptions = newDailyOptions();
   let studyDaily = null;
   const dailyWrites = new Set();
-  let dailyWriteRevision = 0;
 
   function currentStudyDaily() {
     return studyDaily && state.user && state.page === "study" && state.mode === "student" && studyDaily.key === studyReplyKey()
@@ -1247,7 +1248,7 @@
     }
     if (dailyWrites.has(userId)) return;
     dailyWrites.add(userId);
-    dailyWriteRevision++;
+    state.dailyWriteRevision++;
     try {
       await dailyChecklist.handle(button, { state, api, reload: (current) => loadScheduleItems(false, false, current), isCurrent: () => state.user?.id === userId,
         renderPage: ({ item } = {}) => {
@@ -3487,7 +3488,7 @@
       // Materials and calendar must never gate chat history or replace the composer.
       if (!isGeneralChat()) void loadStudyMaterials(courseId, isCurrent);
       void loadScheduleItems(false, false, isCurrent).then(() => {
-        if (isCurrent()) { updateStudySchedule(); refreshStudyDailyIfIdle(); }
+        if (isCurrent()) updateStudySchedule();
       }).catch(() => {});
       if (prefetched.courseId !== courseId || prefetched.conversationId !== conversationId) prefetched = prefetchStudyChat(courseId, conversationId);
       const historyResult = await prefetched.history;
@@ -3508,9 +3509,9 @@
   }
 
   async function loadScheduleItems(refreshCourses = true, strict = false, isCurrent = () => true) {
-    const userId = state.user?.id, revision = dailyWriteRevision;
+    const userId = state.user?.id, revision = state.dailyWriteRevision;
     const data = await api("/api/schedule/items");
-    if (state.user?.id !== userId || revision !== dailyWriteRevision || !isCurrent()) return;
+    if (state.user?.id !== userId || revision !== state.dailyWriteRevision || !isCurrent()) return;
     if (refreshCourses) state.courses = data.courses || [];
     state.scheduleItems = (data.items || []).map(scheduleImport.floating);
   }
@@ -5782,7 +5783,7 @@
     try {
       await loadScheduleItems(!study, false, isCurrent);
       if (isCurrent() && checklist === $("dailyChecklist") && !checklist.querySelector(".daily-add details[open], .daily-item-actions[open], input:focus, select:focus")) {
-        if (study) { updateStudySchedule(); showStudyDaily(); } else render();
+        if (study) updateStudySchedule(); else render();
       }
     } catch { /* Keep visible data; explicit refresh reports errors. */ }
   });

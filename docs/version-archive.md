@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.39.2 — 2026-12-11 — Mobile Study chat readability
+
+- PATCH from verified AWS 1.39.1 (`0efb7de`). Compact the Study chat header and composer on phones. Format everyday replies with a short answer and supporting points, and repair paragraph breaks and Chinese emphasis in the renderer.
+
 ## 1.39.1 — 2026-12-11 — Workbench navigation
 
 - PATCH from verified AWS 1.39.0 (`3658593`). Return directly to the user main navigation from the developer console and Co-admin workbench.

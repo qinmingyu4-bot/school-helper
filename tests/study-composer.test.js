@@ -12,11 +12,23 @@ function harness() {
   input.closest = (selector) => selector === ".workspace[inert]" && input.inert;
   let focused = false;
   const menu = { open: true, querySelector: () => ({ focus() { focused = true; } }) };
-  const root = { querySelector: () => input, querySelectorAll: () => menu.open ? [menu] : [] };
-  const window = { document: { addEventListener: (event, fn) => { events[event] = fn; } },
+  let expanded = "false";
+  const toggle = {
+    contains: target => target === toggle,
+    getAttribute: () => expanded,
+    setAttribute: (_, value) => { expanded = value; },
+    getClientRects: () => [true],
+    focus: () => { focused = true; }
+  };
+  const root = {
+    querySelector: (selector) => selector === "#chatInput" ? input
+      : selector === ".study-actions-toggle" || (selector.startsWith(".study-actions-toggle[") && expanded === "true") ? toggle : null,
+    querySelectorAll: () => menu.open ? [menu] : []
+  };
+  const window = { document: { addEventListener: (event, fn) => { events[event] = fn; }, querySelector: () => null },
     addEventListener: (event, fn) => { windowEvents[event] = fn; },
     getComputedStyle: () => ({ minHeight: "44px", maxHeight: "140px", borderTopWidth: "0px", borderBottomWidth: "0px" }) };
-  return { input, menu, events, windowEvents, focused: () => focused, controller: create({ root, window }) };
+  return { input, menu, toggle, events, windowEvents, focused: () => focused, controller: create({ root, window }) };
 }
 
 test("shared composer grows complete lines, caps long text, shrinks after clearing and preserves drafts", () => {
@@ -52,6 +64,20 @@ test("More remains usable inside, closes after an action/outside click and resto
   assert.equal(h.menu.open, false); assert.equal(h.focused(), true); assert.equal(prevented, true);
 });
 
+test("chat actions close on Escape and outside clicks", () => {
+  const h = harness();
+  h.events.click({ target: h.toggle });
+  assert.equal(h.toggle.getAttribute("aria-expanded"), "true");
+  let prevented = false;
+  h.events.keydown({ key: "Escape", target: {}, preventDefault() { prevented = true; } });
+  assert.equal(h.toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(h.focused(), true);
+  assert.equal(prevented, true);
+  h.events.click({ target: h.toggle });
+  h.events.click({ target: { closest: () => null } });
+  assert.equal(h.toggle.getAttribute("aria-expanded"), "false");
+});
+
 test("compact shortcuts retain every mode/general question with Cheatsheet creation confined to Tools", () => {
   const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
   const functionSource = source.slice(source.indexOf("  function quickPromptsHtml()"), source.indexOf("  function sendButtonContent("));
@@ -61,7 +87,12 @@ test("compact shortcuts retain every mode/general question with Cheatsheet creat
     const html = context.quickPromptsHtml();
     const prompts = mode === "general" ? spaces.prompts : [...modes.modes[mode].prompts, ...modes.globalPrompts];
     for (const [label, prompt] of prompts) { assert.ok(html.includes(label)); assert.ok(html.includes(prompt.replaceAll('"', "&quot;"))); }
-    assert.equal((html.match(/data-action="quick-prompt"/g) || []).length, prompts.length);
+    const direct = html.match(/<div class="quick-prompts-direct">([\s\S]*?)<\/div>/)[1];
+    const menu = html.slice(html.indexOf('<div class="quick-prompts-menu">'));
+    const count = markup => (markup.match(/data-action="quick-prompt"/g) || []).length;
+    assert.equal(count(direct), Math.min(3, prompts.length));
+    assert.equal(count(menu), prompts.length);
+    for (const [, prompt] of prompts) assert.ok(menu.includes(prompt.replaceAll('"', "&quot;")));
     assert.ok(html.includes('class="quick-prompts-more"'));
     assert.ok(!html.includes('data-action="cheatsheet-pdf"'));
   }

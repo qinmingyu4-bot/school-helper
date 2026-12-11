@@ -1,8 +1,8 @@
 {
-  "previousCommit": "36585936677abe4df41e3143995b5e248689dfd1",
-  "previousVersion": "1.39.0",
-  "version": "1.39.1",
+  "previousCommit": "0efb7ded3fbaf4ccf1239a815e6c2d0481a8b695",
+  "previousVersion": "1.39.1",
+  "version": "1.39.2",
   "level": "patch",
-  "reason": "Return directly to the user main navigation from the developer console and Co-admin workbench.",
+  "reason": "Reclaim mobile Study conversation space and fix dense paragraphs and malformed Chinese bold in existing AI replies.",
   "features": []
 }

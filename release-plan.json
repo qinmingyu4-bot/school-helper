@@ -1,12 +1,8 @@
 {
-  "previousCommit": "09ff230fbb27edbea262af58324979377c7596e7",
-  "previousVersion": "1.37.2",
-  "version": "1.38.0",
-  "level": "minor",
-  "reason": "Automatically upload selected course files, expand desktop chat reading space, and preview Cheat Sheet print settings as they change.",
-  "features": [
-    "course-material-auto-upload",
-    "desktop-study-reading-space",
-    "cheatsheet-live-print-preview"
-  ]
+  "previousCommit": "1999a537a2421eefb2dc545abe8250072498741e",
+  "previousVersion": "1.38.0",
+  "version": "1.38.1",
+  "level": "patch",
+  "reason": "Repair missing SB IDs on existing accounts while preserving their profile, login, and ability to customize the ID.",
+  "features": []
 }

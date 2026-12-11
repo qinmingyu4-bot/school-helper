@@ -1,5 +1,10 @@
 # StudyBridge Version Archive
 
+## 1.38.1 — 2026-12-11 — Default SB IDs for existing accounts
+
+- PATCH from verified AWS 1.38.0 (`1999a53`). Assign missing SB IDs in the background and on account access, preserve existing IDs, and keep user edits and login working. Source `d2436e0`.
+- Verify registration, existing sessions, account profile edits, case-sensitive SB ID login, and concurrent assignments. The backfill writes only missing IDs and reserves new IDs atomically in DynamoDB.
+
 ## 1.38.0 — 2026-12-10 — Course uploads, desktop reading and live print preview
 
 - MINOR from 1.37.2. Automatically upload selected course files, expand desktop chat reading space, and preview Cheat Sheet print settings as they change.

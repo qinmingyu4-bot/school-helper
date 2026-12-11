@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.38.1 — 2026-12-11 — Default SB IDs for existing accounts
+
+- Automatically assign a persistent SB ID to accounts that never received one. Users can customize it in Settings → Account and profile.
+
 ## 1.38.0 — 2026-12-10 — Course uploads, desktop reading and live print preview
 
 - MINOR from 1.37.2. Automatically upload selected course files, expand desktop chat reading space, and preview Cheat Sheet print settings as they change.

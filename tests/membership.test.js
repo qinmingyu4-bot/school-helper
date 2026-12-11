@@ -230,7 +230,10 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     const ownerList = (await request("/api/admin/overview", undefined, admin.cookie)).data;
     assert.equal(ownerList.creator.role, "admin");
     assert.ok(ownerList.invites.some(invite => invite.id === created.data.invite.id));
-    assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")).users[legacyAdmin.id], legacyAdmin);
+    const savedAdmin = JSON.parse(await fs.readFile(file, "utf8")).users[legacyAdmin.id];
+    const defaultSbId = account.data.user.profile.sbId;
+    assert.match(defaultSbId, /^[A-Za-z0-9]{8}$/);
+    assert.deepEqual(savedAdmin, { ...legacyAdmin, profile: { sbId: defaultSbId } });
   });
   await t.test("valid email invitation creates Plus once; invalid, inactive and spent codes cannot create users",async()=>{
     const invite=await makeInvite();const plus=await request("/api/auth/register",credentials("invited@example.test",invite.code));assert.equal(plus.status,201);assert.equal(plus.data.user.membershipTier,"plus");assert.equal(plus.data.user.role,"student");

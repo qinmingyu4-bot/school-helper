@@ -16,6 +16,8 @@ test("HTTP sign-in failure protection preserves valid sessions and independent u
     users[id] = { id, email, name: id, passwordHash: id === "google" ? "" : passwordHash, role: "student", profile: { sbId: id } };
     emailIndex[email] = id;
   }
+  users.legacy = { id: "legacy", email: "legacy@example.test", name: "Legacy", passwordHash, role: "student", profile: { school: "Kept school" } };
+  emailIndex[users.legacy.email] = "legacy";
   await fs.writeFile(file, JSON.stringify({ users, emailIndex, sessions: {}, courses: {}, documents: {}, messages: {} }));
   const child = spawn(process.execPath, ["--require", "./tests/fixtures/login-failures.js", "server.js"], {
     cwd: path.resolve(__dirname, ".."),
@@ -58,6 +60,25 @@ test("HTTP sign-in failure protection preserves valid sessions and independent u
     assert.equal((await reply.json()).user.id, "other");
     assert.equal((await withId("OTHER")).status, 401);
     assert.equal((await withId("google")).status, 401);
+  });
+
+  await t.test("an older account receives a persistent SB ID and can sign in with its replacement", async () => {
+    const first = await login("legacy@example.test");
+    assert.equal(first.status, 200);
+    const { user } = await first.json();
+    const legacyCookie = first.headers.getSetCookie().find((value) => value.startsWith("sb_session=")).split(";")[0];
+    const defaultId = user.profile.sbId;
+    assert.match(defaultId, /^[A-Za-z0-9]{8}$/);
+    assert.equal(user.profile.school, "Kept school");
+    assert.equal((await (await fetch(`${base}/api/me`, { headers: { cookie: legacyCookie } })).json()).user.profile.sbId, defaultId);
+    const updated = await fetch(`${base}/api/me/profile`, { method: "PUT", headers: { cookie: legacyCookie, "content-type": "application/json" },
+      body: JSON.stringify({ name: user.name, school: user.profile.school, sbId: "Custom01" }) });
+    assert.equal(updated.status, 200);
+    assert.equal((await login(defaultId)).status, 401);
+    const signedIn = await login("Custom01");
+    assert.equal(signedIn.status, 200);
+    assert.equal((await signedIn.json()).user.id, user.id);
+    assert.equal(JSON.parse(await fs.readFile(file, "utf8")).users.legacy.profile.sbId, "Custom01");
   });
 
   await t.test("ten wrong credentials throttle only that pair, with no cookie or cacheable response", async () => {

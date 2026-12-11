@@ -1,5 +1,22 @@
 [
   {
+    "id": "default-sbid-backfill",
+    "commit": "d2436e02af71db67f2d7012f8ce2fd0e781b51ee",
+    "betaDate": "2026-12-11",
+    "area": [
+      "账号与资料",
+      "Account and profile"
+    ],
+    "title": [
+      "自动补发 SB ID",
+      "Automatic SB IDs for existing accounts"
+    ],
+    "detail": [
+      "缺少 SB ID 的老账号自动获得一个默认编号。用户可在设置中修改，已有编号会保留。",
+      "Automatically assign a default SB ID to older accounts that lack one. Users can customize it in Settings, and existing IDs are preserved."
+    ]
+  },
+  {
     "id": "course-material-auto-upload",
     "commit": "c676ace3cb0acacb8adb1211429932d26f02f836",
     "betaDate": "2026-12-10",

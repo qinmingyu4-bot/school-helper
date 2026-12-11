@@ -780,9 +780,11 @@ async function currentUser(req) {
   }
   const user = await db.getUser(session.userId, { consistent: true });
   if (!user || (req.betaEmail && normalizeEmail(user.email) !== req.betaEmail) || Number(session.passwordVersion || 0) !== Number(user.passwordVersion || 0)) return null;
-  if (aiUsage.context.getStore()) aiUsage.context.getStore().userId = user.id;
-  const paidMembershipExpiresAt = hostedBeta ? null : await alipay.entitlement(user.id);
-  return { user: withEffectiveRole({ ...user, paidMembershipExpiresAt }, req.betaAccess), tokenHash, session };
+  const account = await db.ensureUserSbId(user);
+  if (!account || account.email !== user.email || Number(session.passwordVersion || 0) !== Number(account.passwordVersion || 0)) return null;
+  if (aiUsage.context.getStore()) aiUsage.context.getStore().userId = account.id;
+  const paidMembershipExpiresAt = hostedBeta ? null : await alipay.entitlement(account.id);
+  return { user: withEffectiveRole({ ...account, paidMembershipExpiresAt }, req.betaAccess), tokenHash, session };
 }
 
 async function requireUser(req, res) {
@@ -838,7 +840,6 @@ function normalizeSbId(value) {
 }
 
 function cleanProfile(body = {}) {
-  const sbId = String(body.sbId ?? "").trim();
   const avatarUrl = String(body.avatarUrl || "").trim();
   const backgroundUrl = String(body.backgroundUrl || "").trim();
   if (avatarUrl.length > 2200000 || backgroundUrl.length > 2200000) throw new Error("资料图片过大，请刷新页面，重新选择照片后自动压缩保存。");
@@ -849,24 +850,12 @@ function cleanProfile(body = {}) {
     campus: String(body.campus || "").trim().slice(0, 100),
     faculty: String(body.faculty || "").trim().slice(0, 100),
     major: String(body.major || "").trim().slice(0, 120),
-    sbId
+    ...(body.sbId != null ? { sbId: String(body.sbId).trim() } : {})
   };
 }
 
 function isValidSbId(value) {
   return /^[A-Za-z0-9]{1,8}$/.test(String(value ?? ""));
-}
-
-async function ensureSbIdAvailable(sbId, ownerUserId) {
-  const normalized = normalizeSbId(sbId);
-  if (!normalized) return;
-  if (!isValidSbId(normalized)) {
-    throw new Error("SB ID must be 1-8 letters or numbers (case-sensitive).");
-  }
-  const existing = await db.findUserBySbId(normalized);
-  if (existing && existing.id !== ownerUserId) {
-    throw new Error("This SB ID is already taken. Please choose another one.");
-  }
 }
 
 function decodeBase64Data(data) {
@@ -2700,10 +2689,14 @@ async function routeApi(req, res) {
         attempt.finish("failure");
         return sendError(res, 401, "邮箱、SB ID 或密码不正确。");
       }
+      const account = await db.ensureUserSbId(user);
+      if (!account || Number(account.passwordVersion || 0) !== Number(user.passwordVersion || 0)) {
+        return sendError(res, 401, "登录资料已更新，请重新登录。");
+      }
       const token = createSessionToken();
-      await db.createSession({ tokenHash: hashToken(token), userId: user.id, passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
+      await db.createSession({ tokenHash: hashToken(token), userId: account.id, passwordVersion: Number(account.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
       attempt.finish("success");
-      return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(user, req.betaAccess)) }, { "set-cookie": [sessionCookie(token), returningBrowserCookie()] });
+      return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(account, req.betaAccess)) }, { "set-cookie": [sessionCookie(token), returningBrowserCookie()] });
     } finally {
       // Database/hash-service failures release capacity without counting as a bad password.
       attempt.finish();
@@ -2944,14 +2937,13 @@ async function routeApi(req, res) {
     const name = String(body.name || "").trim().slice(0, 80);
     if (!name) return sendError(res, 400, "Name is required.");
     let profile;
-    try { profile = cleanProfile({ ...body, sbId: body.sbId ?? user.profile?.sbId,
+    try { profile = cleanProfile({ ...body,
       campus: body.campus ?? (body.school === user.profile?.school ? user.profile?.campus : ""),
       faculty: body.faculty ?? (body.school === user.profile?.school ? user.profile?.faculty : "") }); } catch (error) { return sendError(res, 400, error.message); }
-    if (!isValidSbId(profile.sbId)) {
+    if (profile.sbId != null && !isValidSbId(profile.sbId)) {
       return sendError(res, 400, "SB ID must be 1-8 letters or numbers (case-sensitive).");
     }
     try {
-      await ensureSbIdAvailable(profile.sbId, user.id);
       const updated = await db.updateUser(user.id, { name, profile }, { mergeProfile: true });
       return sendJson(res, 200, { user: ownUserView(url, withEffectiveRole(updated)) });
     } catch (error) {
@@ -4409,6 +4401,7 @@ async function handleRequest(res, respond) {
 staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
   console.log(`StudyBridge cloud app running on http://localhost:${server.address().port}`);
   if (hostedBeta) void refreshBetaAccounts().catch(() => console.warn("Beta role refresh deferred until access."));
+  void db.backfillMissingSbIds().catch(() => console.warn("Legacy SB ID backfill deferred; accounts can still receive an ID on access."));
   void classNoteImports.start().catch(() => console.warn("Classroom import recovery deferred."));
   scheduleLocalDatabaseBackups();
   void usage.started().catch(() => console.warn("Usage analytics initialization deferred."));

@@ -1196,7 +1196,13 @@
     return `
       <header class="page-header">
         <div class="study-heading-row">
-          <div class="course-chat-heading"><small>${esc(courseName || ui.text("请选择课程"))}${!isGeneralChat() ? ui.text(" · 课程资料共享") : ""}</small><h1 title="${esc(conversation?.title || courseName || ui.text("请选择课程"))}">${esc(conversation?.title || courseName || ui.text("请选择课程"))}</h1></div>
+          <div class="course-chat-heading">
+            ${isGeneralChat() ? "" : `<small>${esc(courseName || ui.text("请选择课程"))}${ui.text(" · 课程资料共享")}</small>`}
+            <h1 title="${esc(conversation?.title || courseName || ui.text("请选择课程"))}">${esc(conversation?.title || courseName || ui.text("请选择课程"))}</h1>
+            ${isGeneralChat() ? `<button type="button" class="study-ai-usage" data-action="open-ai-usage" aria-haspopup="dialog">
+              <span>${ui.text("AI 额度")}</span><span data-usage-summary>—</span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg>
+            </button>` : ""}
+          </div>
           ${dailyChecklist.entry(course?.id, { preview: true })}
         </div>
         ${course ? ui.html`<div class="course-chat-actions">
@@ -4007,6 +4013,11 @@
         clearTimeout(learningStyleTimer);
         if ($("englishTerms")) void captureLearningStyle().saver.flush().catch(() => {});
         appearanceController.open();
+        return;
+      }
+      if (action === "open-ai-usage") {
+        appearanceController.open();
+        document.querySelector('.settings-dialog[open] [data-settings-section="usage"]')?.click();
         return;
       }
       if (action === "mailbox-settings") {

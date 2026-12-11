@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — AI allowance in Main chat
+
+- Show remaining AI allowance below the Main chat title in Study. Open the row to view the weekly reset time and allowance details.
+
 ## Private beta — 2026-12-10 — Document saves, checkout recovery and first sign-in
 
 - Reject overlapping saves after course material deletion, including chunked documents.

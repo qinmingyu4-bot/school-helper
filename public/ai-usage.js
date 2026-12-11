@@ -54,11 +54,11 @@
       </details>`;
     }
     function render() {
-      for (const disclosure of doc.querySelectorAll("[data-usage-disclosure]")) {
-        disclosure.open = expanded;
-        const summary = disclosure.querySelector("[data-usage-summary]");
-        if (data?.unlimited) summary.textContent = ui.text("不限额");
-        else summary.textContent = data ? `${ui.text("剩余")} ${Math.floor(data.remainingUsd / data.limitUsd * 100)}%` : "—";
+      for (const disclosure of doc.querySelectorAll("[data-usage-disclosure]")) disclosure.open = expanded;
+      const balance = data?.unlimited ? ui.text("不限额")
+        : data ? `${ui.text("剩余")} ${Math.floor(data.remainingUsd / data.limitUsd * 100)}%` : "—";
+      for (const summary of doc.querySelectorAll("[data-usage-summary]")) {
+        if (summary.textContent !== balance) summary.textContent = balance;
       }
       for (const element of doc.querySelectorAll("[data-ai-usage]")) {
         const html = markup(data, error);

@@ -141,6 +141,40 @@ test("usage UI displays reset, balance, estimates and gated upgrade in both lang
   ui.setLanguage("zh-CN");
 });
 
+test("Main chat and sidebar show the same allowance across refreshes and account changes", async (t) => {
+  const { create } = require("../public/ai-usage");
+  const sidebar = { textContent: "" };
+  let mainChat = { textContent: "" };
+  let userId = "student";
+  let usage = { userId, remainingUsd: 0.375, limitUsd: 0.5 };
+  const view = create({
+    getUser: () => ({ id: userId }),
+    request: async () => ({ usage }),
+    doc: {
+      addEventListener() {},
+      querySelectorAll: (selector) => selector === "[data-usage-summary]" ? [sidebar, mainChat] : []
+    }
+  });
+  t.after(() => view.stop());
+  await view.refresh();
+  assert.equal(mainChat.textContent, "剩余 75%");
+  assert.equal(sidebar.textContent, mainChat.textContent);
+  mainChat = { textContent: "" };
+  view.sync();
+  assert.equal(mainChat.textContent, "剩余 75%");
+  usage = { ...usage, remainingUsd: 0 };
+  await view.refresh(true);
+  assert.equal(mainChat.textContent, "剩余 0%");
+  assert.equal(sidebar.textContent, mainChat.textContent);
+  userId = "co-admin";
+  usage = { userId, unlimited: true };
+  const accountChange = view.refresh();
+  assert.equal(mainChat.textContent, "—");
+  await accountChange;
+  assert.equal(mainChat.textContent, "不限额");
+  assert.equal(sidebar.textContent, mainChat.textContent);
+});
+
 for (const dynamo of [false, true]) test(`${dynamo ? "DynamoDB" : "local"} allowance polling is read-only until reconciliation is needed`, async (t) => {
   const f = await fixture(t, dynamo), s = f.service;
   const ticket = await s.reserve("alice", 10000);

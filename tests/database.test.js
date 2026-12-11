@@ -159,7 +159,8 @@ test("DynamoDB registrations atomically claim invitations and preserve account u
   assert.equal(attempts.filter((item) => item.status === "fulfilled").length, 1);
   assert.equal(attempts.find((item) => item.status === "rejected").reason.statusCode, 403);
   assert.equal(writes.length, 1);
-  assert.equal(writes[0].length, 3);
+  assert.equal(writes[0].length, 4);
+  assert.match(writes[0][3].Item.pk.S, /^SBID#[A-Za-z0-9]{8}$/);
   assert.equal(current.uses, 1);
 });
 
@@ -169,13 +170,16 @@ test("SB IDs are assigned before persistence and lookup is case-sensitive in bot
   const db = new StudyBridgeDatabase();
   db.dynamo = null;
   db.local.file = path.join(directory, "database.json");
-  const generated = await Promise.all(["email", "google"].map((id) => db.createUser({ id, email: `${id}@example.test`, authProvider: id, profile: { school: "Test school", sbId: "" } })));
+  const generated = await Promise.all(["email", "google", "wechat"].map((id) => db.createUser({
+    id, email: id === "wechat" ? "" : `${id}@example.test`, authProvider: id,
+    ...(id === "wechat" ? { wechatKey: "wechat-fixture" } : {}), profile: { school: "Test school", sbId: "" }
+  })));
   for (const user of generated) {
     assert.match(user.profile.sbId, /^[A-Za-z0-9]{8}$/);
     assert.equal(user.profile.school, "Test school");
     assert.equal((await db.findUserBySbId(user.profile.sbId)).id, user.id);
   }
-  assert.notEqual(generated[0].profile.sbId, generated[1].profile.sbId);
+  assert.equal(new Set(generated.map((user) => user.profile.sbId)).size, generated.length);
   for (const sbId of ["1", "Alpha", "alpha"]) {
     await db.createUser({ id: sbId, email: `${sbId}@example.test`, profile: { sbId } });
   }
@@ -196,6 +200,61 @@ test("SB IDs are assigned before persistence and lookup is case-sensitive in bot
   const user = await dynamo.createUser({ id: "new-google", email: "new@example.test", authProvider: "google" });
   assert.match(user.profile.sbId, /^[A-Za-z0-9]{8}$/);
   assert.equal((await dynamo.findUserBySbId(user.profile.sbId)).id, user.id);
+});
+
+for (const mode of ["local", "dynamodb"]) test(`${mode} backfills missing SB IDs, preserves edits and rejects competing claims`, async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-sbid-backfill-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const db = new StudyBridgeDatabase();
+  db.local.file = path.join(directory, "database.json");
+  const users = [
+    { id: "keep", profile: { sbId: "OldID" } },
+    { id: "blank", profile: { sbId: " ", school: "Test school" }, passwordHash: "existing-hash" },
+    { id: "inactive", googleSub: "existing-google" },
+    { id: "edit", profile: { major: "Test major" } }
+  ];
+  if (mode === "dynamodb") {
+    const { store, rows } = memoryDynamo();
+    store.scanType = async (type) => [...rows.values()].filter((row) => row.type.S === type).map((row) => JSON.parse(row.data.S));
+    db.dynamo = store;
+    for (const user of users) await store.put(`USER#${user.id}`, "PROFILE", "user", user);
+  } else {
+    db.dynamo = null;
+    await db.local.write((state) => { for (const user of users) state.users[user.id] = user; });
+  }
+
+  await Promise.all([
+    db.backfillMissingSbIds(),
+    db.ensureUserSbId(users[1]),
+    db.updateUser("edit", { profile: { sbId: "MyId" } }, { mergeProfile: true })
+  ]);
+  const reloaded = new StudyBridgeDatabase();
+  reloaded.local.file = db.local.file;
+  reloaded.dynamo = db.dynamo;
+  await reloaded.backfillMissingSbIds();
+  const records = new Map((await reloaded.listUsers()).map((user) => [user.id, user]));
+  assert.equal(records.get("keep").profile.sbId, "OldID");
+  assert.equal(records.get("edit").profile.sbId, "MyId");
+  assert.equal(records.get("edit").profile.major, "Test major");
+  assert.equal(records.get("blank").profile.school, "Test school");
+  assert.equal(records.get("blank").passwordHash, "existing-hash");
+  assert.equal(records.get("inactive").googleSub, "existing-google");
+  for (const id of ["blank", "inactive"]) {
+    const saved = records.get(id).profile.sbId;
+    assert.match(saved, /^[A-Za-z0-9]{8}$/);
+    assert.equal((await reloaded.ensureUserSbId(users.find((user) => user.id === id))).profile.sbId, saved);
+    assert.equal((await reloaded.findUserBySbId(saved, { forLogin: true })).id, id);
+  }
+  assert.equal(new Set([...records.values()].map((user) => user.profile.sbId)).size, users.length);
+
+  const changeId = (id, sbId) => reloaded.updateUser(id, { profile: { sbId } }, { mergeProfile: true });
+  const choices = await Promise.allSettled(["blank", "inactive"].map((id) => changeId(id, "Shared")));
+  assert.equal(choices.filter((choice) => choice.status === "fulfilled").length, 1);
+  const owner = choices.find((choice) => choice.status === "fulfilled").value.id;
+  const other = owner === "blank" ? "inactive" : "blank";
+  await changeId(owner, "NewId");
+  await changeId(other, "Shared");
+  assert.equal((await reloaded.findUserBySbId("Shared", { forLogin: true })).id, other);
 });
 
 test("local writes recover after a duplicate SB ID is rejected", async (t) => {

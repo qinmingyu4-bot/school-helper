@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Default SB IDs for existing accounts
+
+- Automatically assign a persistent SB ID to accounts that never received one. Users can customize it under Settings → Account and profile.
+
 ## Private beta — 2026-12-11 — Hide pending updates
 
 - Hide deferred updates and restore them from the Hidden view. Developers and Co-admins on beta share this setting, and moving an update preserves its acceptance mark.

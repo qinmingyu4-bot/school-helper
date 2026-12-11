@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Cheat Sheet generation estimates
+
+- Show an estimated total time on submission and while a Cheat Sheet is running. Confirm when a job is still processing past its estimate.
+
 ## Private beta — 2026-12-11 — Hide pending updates
 
 - Hide deferred updates and restore them from the Hidden view. Developers and Co-admins on beta share this setting, and moving an update preserves its acceptance mark.

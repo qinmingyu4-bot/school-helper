@@ -89,15 +89,26 @@ async function main() {
     const landscape=await measure();
     assert.ok(landscape.pageWidth>landscape.pageHeight);
     await page.evaluate(async () => {
-      window.mockCreativeJobs = [{id:'saved', kind:'document', format:'pdf', courseId:'stats', cheatsheet:{}, status:'generating', files:[]}];
+      window.mockCreativeJobs = [{id:'saved', kind:'document', format:'pdf', courseId:'stats', cheatsheet:{}, createdAt:new Date().toISOString(), status:'generating', files:[]}];
       await window.renderPreview();
       window.creativeRoutes = [];
     });
     assert.equal(await paper.isVisible(), false);
+    const eta = page.locator('.creative-result-status [data-cheatsheet-eta]');
+    assert.match(await eta.innerText(), /30–90/);
     await font.focus();
     await page.evaluate(() => window.pollPreview());
     assert.equal(await font.evaluate(el => el === document.activeElement), true);
     assert.deepEqual(await page.evaluate(() => window.creativeRoutes), ['/api/creative/saved']);
+    await page.clock.setFixedTime(new Date(Date.now() + 100000));
+    await page.evaluate(() => window.pollPreview());
+    assert.match(await eta.innerText(), /longer than estimated|超过预计/);
+    assert.equal(await font.evaluate(el => el === document.activeElement), true);
+    await page.evaluate(async () => {
+      window.mockCreativeJobs[0].cheatsheet = {sides:'double'};
+      await window.pollPreview();
+    });
+    assert.match(await eta.innerText(), /1–3/);
     await page.evaluate(async ()=>{
       window.mockCreativeJobs = [{id:'saved',kind:'document',format:'pdf',courseId:'stats',cheatsheet:{},status:'ready',files:[{id:'pdf',extension:'pdf',name:'saved.pdf',size:1},{id:'png',extension:'png',name:'saved.png',size:1}]}];
       await window.pollPreview();
@@ -107,6 +118,7 @@ async function main() {
     assert.equal(await page.locator('.cheatsheet-printed-pages').evaluate(el=>getComputedStyle(el).opacity),'0');
     await page.mouse.move(1325,50);
     assert.equal(await page.locator('.cheatsheet-printed-pages').evaluate(el=>getComputedStyle(el).opacity),'1');
+    assert.equal(await page.locator('[data-cheatsheet-eta]').count(), 0);
     const thumbnail = page.locator('[data-cheatsheet-open]');
     await thumbnail.click();
     const viewer = page.getByRole('dialog');

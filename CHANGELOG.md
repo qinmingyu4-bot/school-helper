@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta — 2026-12-11 — Cheat Sheet paper layout
+
+- Fit the viewer to the actual page and outline its printed edges. Use the selected margins and shared column widths for compact exam notes, with a print check for excessive empty side margins on text-heavy pages.
+
 ## Private beta — 2026-12-11 — AI allowance in Main chat
 
 - Show remaining AI allowance below the Main chat title in Study. Open the row to view the weekly reset time and allowance details.

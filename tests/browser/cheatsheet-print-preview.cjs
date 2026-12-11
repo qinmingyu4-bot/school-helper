@@ -116,6 +116,10 @@ async function main() {
     assert.equal(await viewer.locator('img').evaluate(img => getComputedStyle(img).objectFit), 'contain');
     await viewer.locator('img').evaluate(img => img.decode());
     const image = await viewer.locator('img').boundingBox();
+    const dialog = await viewer.boundingBox();
+    assert.ok(image.height > 700 && image.height < 900, 'portrait preview should fit the viewport height');
+    assert.ok(dialog.width - image.width < 32, 'the viewer should hug the actual paper');
+    assert.ok(Math.abs(image.width / image.height - 210 / 297) < 0.005);
     assert.ok(Math.abs(image.x + image.width / 2 - 680) < 2);
     await viewer.getByRole('button').click();
     assert.equal(await viewer.isVisible(), false);

@@ -68,15 +68,17 @@
 .cheatsheet-workspace:not([data-print-hover]):not([data-print-focus]) .cheatsheet-preview-stage.is-generating { display: none; }
 .cheatsheet-viewer {
   position: fixed; inset: 0; margin: auto; box-sizing: border-box;
-  width: min(1000px, calc(100vw - 24px)); height: min(96dvh, 1300px);
+  width: min(calc(100vw - 24px), calc(min(96dvh - 78px, 1200px) * var(--page-ratio, 0.7071) + 26px));
+  max-height: 96dvh; overflow: auto;
   padding: 12px; border: 1px solid var(--line, #dce4e9); border-radius: 10px;
   color: var(--text, #243640); background: var(--surface, #fff);
 }
-.cheatsheet-viewer[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+.cheatsheet-viewer[open] { display: grid; grid-template-rows: auto auto; gap: 8px; }
 .cheatsheet-viewer::backdrop { background: rgb(40 50 54 / 30%); }
 .cheatsheet-viewer-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; font-size: 14px; }
 .cheatsheet-viewer-bar form { margin: 0; }
-.cheatsheet-viewer > img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
+.cheatsheet-viewer > img { display: block; width: 100%; height: auto; object-fit: contain; }
+.cheatsheet-viewer > img, .cheatsheet-printed-pages img { background: white; outline: 1px solid var(--line, #dce4e9); }
 .creative-course-label { margin: -6px 0 16px; font-size: 13px; color: #63737e; }
 .creative-workspace svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .creative-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 7px; border: 1px solid #d5dfe6; border-radius: 6px; background: white; }

@@ -48,6 +48,27 @@
     }
   });
 
+  // In Chinese prose, a sentence-ending mark (and sometimes a stray
+  // space) before ** can make Markdown treat the closer as a new opener.
+  markdown.inline.ruler2.before("balance_pairs", "chinese_inline_strong", state => {
+    const { delimiters, tokens } = state;
+    for (let i = 0; i + 3 < delimiters.length; i++) {
+      const [open, openPair, close, closePair] = delimiters.slice(i, i + 4);
+      if (![open, openPair, close, closePair].every(marker => marker.marker === 42 && marker.length === 2)
+          || openPair.token !== open.token + 1 || closePair.token !== close.token + 1
+          || !open.open || close.close) continue;
+      const body = tokens.slice(openPair.token + 1, close.token);
+      const tail = tokens[closePair.token + 1];
+      if (!body.some(token => /\p{Script=Han}/u.test(token.content))
+          || body.some(token => /break$/.test(token.type))
+          || !/[：:。！？；.!?][ \t　]*$/u.test(body.at(-1)?.content || "")
+          || !/^\p{Script=Han}/u.test(tail?.content || "")) continue;
+      close.close = closePair.close = true;
+      close.open = closePair.open = false;
+      i += 3;
+    }
+  });
+
   markdown.core.ruler.after("inline", "unfinished_list_labels", state => {
     let listDepth = 0;
     for (const block of state.tokens) {
@@ -82,6 +103,69 @@
     }
     state.tokens = result;
   });
+  const sentences = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "sentence" }) : null;
+  const proseLength = text => text.length + (text.match(/\p{Script=Han}/gu)?.length || 0);
+
+  function splitProse(children, Token) {
+    const total = children.reduce((length, token) => length + proseLength(token.content), 0);
+    if (total < 164) return null;
+
+    const groups = [[]];
+    let consumed = 0, groupLength = 0;
+    for (const [index, token] of children.entries()) {
+      let start = 0;
+      if (token.type === "text" && token.level === 0) {
+        const previous = children[index - 1], emphasisText = children[index - 2];
+        if (groupLength >= 70 && total - consumed >= 50 && /^\s*\p{L}/u.test(token.content)
+            && /^(?:strong|em)_close$/.test(previous?.type || "")
+            && /[。！？.!?]\s*$/u.test(emphasisText?.content || "")) {
+          groups.push([]);
+          groupLength = 0;
+        }
+        for (const sentence of sentences.segment(token.content)) {
+          const cut = sentence.index + sentence.segment.length;
+          // Leave sources and other punctuated asides beside their claim.
+          if (!/^\p{L}/u.test(token.content.slice(cut))) continue;
+          const length = proseLength(token.content.slice(start, cut));
+          if (groupLength + length < 70 || total - consumed - length < 50) continue;
+          groups.at(-1).push(Object.assign(new Token("text", "", 0), token, {
+            content: token.content.slice(start, cut).trimEnd()
+          }));
+          groups.push([]);
+          consumed += length;
+          groupLength = 0;
+          start = cut;
+        }
+      }
+      const rest = token.content.slice(start);
+      groups.at(-1).push(start ? Object.assign(new Token("text", "", 0), token, { content: rest }) : token);
+      consumed += proseLength(rest);
+      groupLength += proseLength(rest);
+    }
+    return groups.length > 1 ? groups : null;
+  }
+
+  markdown.core.ruler.after("study_source_disclosures", "study_prose_paragraphs", state => {
+    if (!sentences || !state.env.illustrated || state.env.practicePaper) return;
+    const result = [];
+    for (let i = 0; i < state.tokens.length; i++) {
+      const open = state.tokens[i], inline = state.tokens[i + 1];
+      const groups = open.type === "paragraph_open" && open.level === 0 && inline?.type === "inline"
+        && inline.children.every(token => /^(?:text|strong_(?:open|close)|em_(?:open|close)|link_(?:open|close))$/.test(token.type))
+        && splitProse(inline.children, state.Token);
+      if (!groups) { result.push(open); continue; }
+      const close = state.tokens[i + 2];
+      for (const children of groups) {
+        const part = new state.Token("inline", "", 0);
+        part.level = inline.level;
+        part.children = children;
+        result.push(open, part, close);
+      }
+      i += 2;
+    }
+    state.tokens = result;
+  });
+
   markdown.renderer.rules.study_source_disclosure = (tokens, index) => {
     const escape = markdown.utils.escapeHtml;
     const rows = tokens[index].meta.map(({ href, label }) =>

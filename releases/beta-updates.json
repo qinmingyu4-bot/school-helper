@@ -1,5 +1,39 @@
 [
   {
+    "id": "mobile-study-chat-space",
+    "commit": "62fbe62d3907a49fdc4f8655605cd1c87d975ef6",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "手机对话留出更多阅读空间",
+      "More reading space in mobile chat"
+    ],
+    "detail": [
+      "标题和输入栏更紧凑，快捷指令和文件库展开时不挤占消息区。",
+      "A compact header and input leave more room for messages. Shortcuts and chat files open above the composer."
+    ]
+  },
+  {
+    "id": "study-reply-scannability",
+    "commit": "62fbe62d3907a49fdc4f8655605cd1c87d975ef6",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "AI 回复分段与加粗",
+      "Scannable AI replies"
+    ],
+    "detail": [
+      "日常问答先给结论，再用短段或列表说明。修复中文加粗符号和历史长段显示。",
+      "Lead everyday answers with the takeaway and supporting points. Improve paragraph breaks and Chinese bold in saved replies."
+    ]
+  },
+  {
     "id": "study-daily-checklist-timeline",
     "commit": "a9f0a4969aa3e511a912af7228867aff0f3fb268",
     "betaDate": "2026-12-11",

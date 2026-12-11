@@ -1,5 +1,10 @@
 # Changelog
 
+## Private beta — 2026-12-11 — Mobile Study chat readability
+
+- Compact the Study chat header and input on phones. Show shortcuts and chat files in menus that leave the reading area in place.
+- Use a direct takeaway and supporting points, with paragraph and Chinese bold fixes for saved and streaming replies.
+
 ## Private beta — 2026-12-11 — Today’s checklist in Study
 
 - Open the checklist in a side panel and expand it to a full timeline. Returning from either view keeps the current chat and draft.

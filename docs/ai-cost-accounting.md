@@ -84,6 +84,29 @@ an invoice. Calibrate these envelopes from production evidence when available.
 
 ## Official connection and storage
 
+### DeepSeek developer preview
+
+To enable the preview, set DEEPSEEK_API_KEY and DEEPSEEK_PILOT_MODEL in the
+private beta configuration read by scripts/start-private-beta.js. Use
+deepseek-flash (DeepSeek V4.1 Flash) or deepseek-v4-pro. Restart beta after
+updating the configuration. Clearing DEEPSEEK_PILOT_MODEL disables the preview.
+
+In beta Main chat, sign in as a developer and send a question prefixed with
+/deepseek followed by a space. Each call sends only the text after the command
+and StudyBridge's response instructions to DeepSeek. It is a single-turn trial.
+The existing chat path serves regular messages, course chat and grading.
+Preview calls with attachments or file references return a validation error.
+Failures stay in the selected provider path, with no automatic paid retries.
+
+The preview uses the existing daily platform budget. Both admission and
+reported token costs use [DeepSeek's published peak rates](https://api-docs.deepseek.com/quick_start/pricing/),
+including the reported cache hit and cache miss breakdown. This deliberately
+overestimates off-peak charges and does not affect personal weekly allowances.
+The AI cost detail lists the trial model under Study. OpenAI invoice
+reconciliation excludes DeepSeek request costs.
+
+### OpenAI official costs
+
 Private server configuration only:
 
 - `OPENAI_COSTS_ADMIN_KEY`: organization Admin key with Usage API Read only.

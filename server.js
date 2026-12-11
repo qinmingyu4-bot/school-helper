@@ -36,6 +36,7 @@ const { createAiUsage } = require("./lib/ai-usage");
 const { effectiveRole, inviteRole } = require("./lib/account-roles");
 const { createFeedback } = require("./lib/feedback");
 const { createAiCosts } = require("./lib/ai-costs");
+const deepSeek = require("./lib/deepseek");
 const { createUsageAnalytics, STEPS, reportWindow, summarize, overview: usageOverview } = require("./lib/usage-analytics");
 const { createGradePlanner } = require("./lib/grade-planner-service");
 const { createBillingService } = require("./lib/billing-service");
@@ -1594,7 +1595,7 @@ function toChatContent(content) {
   });
 }
 
-async function readAiEvents(response, kind, stream) {
+async function readAiEvents(response, kind, stream, { requireText = false } = {}) {
   let content = "";
   let completed = false;
   try {
@@ -1629,6 +1630,7 @@ async function readAiEvents(response, kind, stream) {
       if (completed && kind === "responses") return false;
     });
     if (!completed) throw new Error("AI stream ended before completion.");
+    if (requireText && !content.trim()) throw new Error("AI stream completed without answer text.");
     if (!content) {
       content = "AI 没有返回内容，请稍后再试。";
       await stream.onDelta(content);
@@ -1707,8 +1709,12 @@ async function callAiWithChatCompletions(messages, model, stream = null, { signa
       }))
     })
   });
+  return readChatCompletion(response, model, stream);
+}
+
+async function readChatCompletion(response, model, stream, { requireText = false } = {}) {
   if (response.ok && stream) {
-    const content = await readAiEvents(response, "chat", stream);
+    const content = await readAiEvents(response, "chat", stream, { requireText });
     lastAiRequest = { model, api: "Chat Completions", completedAt: new Date().toISOString() };
     return content;
   }
@@ -1717,8 +1723,21 @@ async function callAiWithChatCompletions(messages, model, stream = null, { signa
   const payload = JSON.parse(text);
   const finishReason = payload.choices?.[0]?.finish_reason;
   if (finishReason && finishReason !== "stop") throw Object.assign(new Error("AI answer was incomplete; please continue the unfinished parts."), { finishReason });
+  const content = payload.choices?.[0]?.message?.content;
+  if (requireText && (finishReason !== "stop" || typeof content !== "string" || !content.trim())) throw new Error("AI request did not return a complete answer.");
   lastAiRequest = { model, api: "Chat Completions", completedAt: new Date().toISOString() };
-  return payload.choices?.[0]?.message?.content || "AI \u6ca1\u6709\u8fd4\u56de\u5185\u5bb9\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
+  return content || "AI \u6ca1\u6709\u8fd4\u56de\u5185\u5bb9\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
+}
+
+async function answerDeepSeekPreview({ model, prompt }, userId, thinkingEffort, stream) {
+  try {
+    const response = await deepSeek.requestPreview({ request: aiCosts.fetch, model, prompt, apiKey: process.env.DEEPSEEK_API_KEY.trim(), userId, thinkingEffort,
+      stream: Boolean(stream), signal: stream?.signal });
+    return await readChatCompletion(response, model, stream, { requireText: true });
+  } catch (error) {
+    if (error.usageError || stream?.signal.aborted) throw error;
+    throw Object.assign(new Error("DeepSeek 暂时无法完成回复，请稍后再试。"), { statusCode: 502 });
+  }
 }
 
 async function callAi(messages, model = simpleAiModel, stream = null, thinkingEffort) {
@@ -1827,9 +1846,9 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
     if (course.chatType !== "general") usage.reached("question");
     send("start", { message: userMessage });
     controller.signal.throwIfAborted();
-    const { prompt, model } = context.practice
+    const { prompt, model } = context.deepSeekPreview || (context.practice
       ? { prompt: context.practice.prompt, model: complexAiModel }
-      : await studyAnswerContext({ ...context, signal: controller.signal });
+      : await studyAnswerContext({ ...context, signal: controller.signal }));
     controller.signal.throwIfAborted();
     send("status", { phase: "thinking" });
     const stream = {
@@ -1842,9 +1861,10 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
         send("delta", { text });
       }
     };
-    const content = context.practice
-      ? await callAiWithChatCompletions(prompt, model, stream, { thinkingEffort: context.thinkingEffort })
-      : await callAi(prompt, model, stream, context.thinkingEffort);
+    let content;
+    if (context.deepSeekPreview) content = await answerDeepSeekPreview(context.deepSeekPreview, user.id, context.thinkingEffort, stream);
+    else if (context.practice) content = await callAiWithChatCompletions(prompt, model, stream, { thinkingEffort: context.thinkingEffort });
+    else content = await callAi(prompt, model, stream, context.thinkingEffort);
     controller.signal.throwIfAborted();
     // Unconfigured AI uses the existing local fallback, still as stream events.
     if (!partial) send("delta", { text: content });
@@ -1852,7 +1872,7 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
     if (!(await getChatCourse(user.id, course.id))) throw new Error("Course was deleted during the reply.");
     assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId: course.id, conversationId, role: "assistant", content, mode,
       ...practiceExam.resultMetadata(context.practice, userMessage.id) });
-    usage.outcome(!process.env.OPENAI_API_KEY ? 204 : 200);
+    usage.outcome(context.deepSeekPreview || process.env.OPENAI_API_KEY ? 200 : 204);
     if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
     send("done", { messages: [userMessage, assistantMessage], model });
   } catch (error) {
@@ -4365,6 +4385,13 @@ if (directMessageMatch && method === "POST") {
         ? { ...user, preferences: learningStyle.normalize(body.learningStyle) } : user;
       const context = { user: effectiveUser, course, conversationId, message, mode, attachments, email, referencedFiles, thinkingEffort,
         ...(fileReferences.length ? { fileReferences, displayText: rawMessage } : {}) };
+      const previewPrompt = deepSeek.previewPrompt(rawMessage, { ...context, privateBeta });
+      if (previewPrompt) {
+        const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
+        const model = process.env.DEEPSEEK_PILOT_MODEL?.trim();
+        if (!apiKey || !deepSeek.supportsModel(model)) return sendError(res, 503, "DeepSeek 试用尚未配置。");
+        context.deepSeekPreview = { prompt: previewPrompt, model };
+      }
       if (body.background === true && course.chatType !== "general" && process.env.OPENAI_API_KEY) {
         let sources = [...attachments.map((item, index) => ({ ...item, id: `upload:${index}` })), ...referencedFiles];
         if (!sources.length && require("./lib/problem-set").wantsWholeSet(message, mode)) {
@@ -4385,11 +4412,13 @@ if (directMessageMatch && method === "POST") {
       if (body.stream === true) return streamCourseChat(req, res, context, attachments.length ? await saveChatQuestion(context) : undefined);
       const userMessage = await saveChatQuestion(context);
       if (course.chatType !== "general") usage.reached("question");
-      const { prompt, model: selectedModel } = await studyAnswerContext(context);
-      const aiContent = await callAi(prompt, selectedModel, null, thinkingEffort);
+      const { prompt, model: selectedModel } = context.deepSeekPreview || await studyAnswerContext(context);
+      const aiContent = context.deepSeekPreview
+        ? await answerDeepSeekPreview(context.deepSeekPreview, user.id, thinkingEffort)
+        : await callAi(prompt, selectedModel, null, thinkingEffort);
       const assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId, conversationId, role: "assistant", content: aiContent, mode });
       if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
-      else if (!process.env.OPENAI_API_KEY) usage.outcome(204);
+      else if (!context.deepSeekPreview && !process.env.OPENAI_API_KEY) usage.outcome(204);
       return sendJson(res, 201, { messages: [userMessage, assistantMessage], model: selectedModel });
     }
   }

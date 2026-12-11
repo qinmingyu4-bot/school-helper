@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — DeepSeek developer preview
+
+- Developers can use the optional DeepSeek API in private-beta Main chat by prefixing a text question with /deepseek. The trial uses the daily platform budget and shows request costs by model.
+
 ## Private beta — 2026-12-10 — Document saves, checkout recovery and first sign-in
 
 - Reject overlapping saves after course material deletion, including chunked documents.

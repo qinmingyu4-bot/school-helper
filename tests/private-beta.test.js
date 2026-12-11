@@ -53,6 +53,7 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal((await change("co-admin", "standard", creator)).status, 403);
   assert.equal((await change("admin", "standard")).status, 400);
   await fs.writeFile(config, `APP_BASE_URL=${origin}\nBETA_DATA_DIR="${dir}"\nBETA_OWNER_EMAIL=${owner}\nBETA_ROLE_ORIGIN=${mainOrigin}\nBETA_ROLE_KEY=${roleKey}\nGOOGLE_CLIENT_ID=test-client\nGOOGLE_CLIENT_SECRET=test-secret\nOPENAI_API_KEY=test-only\nOPENAI_WEB_SEARCH=false\n`);
+  await fs.appendFile(config, "DEEPSEEK_API_KEY=test-deepseek\nDEEPSEEK_PILOT_MODEL=deepseek-flash\n");
   const start = async () => {
     const child = spawn(process.execPath, ["--require", path.resolve(__dirname, "fixtures/beta-providers.js"), path.resolve(__dirname, "../scripts/start-private-beta.js")],
       { env: { ...process.env, NODE_ENV: "test", BETA_CONFIG_FILE: config, LOCAL_DB_FILE: path.join(dir, "production.json") }, stdio: ["ignore", "pipe", "pipe"] });
@@ -109,6 +110,29 @@ test("private beta protects the complete site and revokes existing access across
   const adminProfile = (await (await get("/api/me", adminSso)).json()).user;
   assert.equal(adminProfile.role, "admin");
   assert.equal(adminProfile.email, owner);
+  const mainChat = (message, options = {}, session = adminSso) => fetch(origin + "/api/courses/general/chat", {
+    method: "POST", headers: { cookie: session, "content-type": "application/json" },
+    body: JSON.stringify({ message, ...options })
+  });
+  const normalAnswer = await mainChat("Normal study question.");
+  assert.equal(normalAnswer.status, 201);
+  assert.equal((await normalAnswer.json()).messages.at(-1).content, "Beta AI response");
+  assert.equal((await mainChat("/deepseek")).status, 400);
+  const preview = await mainChat("/deepseek Explain supply.", { thinkingEffort: "low" });
+  assert.equal(preview.status, 201);
+  const previewJson = await preview.json();
+  assert.equal(previewJson.model, "deepseek-flash");
+  assert.equal(previewJson.messages.at(-1).content, "DeepSeek beta answer");
+  const streamed = await mainChat("/deepseek Explain supply.", { stream: true });
+  assert.equal(streamed.status, 200);
+  const events = await streamed.text();
+  assert.match(events, /event: done/);
+  assert.match(events, /"model":"deepseek-flash"/);
+  assert.match(events, /DeepSeek beta answer/);
+  assert.doesNotMatch(events, /sample internal reasoning/);
+  const betaData = JSON.parse(await fs.readFile(path.join(dir, "beta.json"), "utf8"));
+  const pilotCosts = Object.values(betaData.aiCosts).flatMap(Object.values).filter((row) => row.provider === "deepseek");
+  assert.deepEqual(pilotCosts.map(({ amountMicros, payer }) => [amountMicros, payer]), [[393, "platform"], [393, "platform"]]);
   const listCourses = async cookie => (await (await get("/api/courses", cookie)).json()).courses;
   const [adminCourses, again] = await Promise.all([listCourses(adminSso), listCourses(adminSso)]);
   assert.equal(adminCourses.length, 2);
@@ -169,6 +193,9 @@ test("private beta protects the complete site and revokes existing access across
   assert.match(appSession, /^sb_beta_session=/);
   const signedIn = cookie + "; " + appSession;
   assert.equal((await get("/app", signedIn)).status, 200);
+  const coAdminAnswer = await mainChat("/deepseek Explain supply.", {}, signedIn);
+  assert.equal(coAdminAnswer.status, 201);
+  assert.equal((await coAdminAnswer.json()).messages.at(-1).content, "Beta AI response");
   assert.equal((await api("/api/courses", { name: "Beta course" }, signedIn)).status, 201);
   await listCourses(signedIn);
   const readQueue = async (base, session) => {

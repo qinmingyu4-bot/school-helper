@@ -56,6 +56,42 @@ test('reported usage on HTTP errors remains an expense, request identity survive
   assert.equal(rows.find(r=>r.providerRequestId==='req_broken').status,'unknown');
   assert.equal((await c.report(day,day)).failedUsd,.003);
 });
+test('DeepSeek preview applies its own price and stays outside OpenAI reconciliation', async t => {
+  const deepSeek = require('../lib/deepseek');
+  const db = await fixture(t);
+  const config = { privateBeta: true, user: { id: 'a', role: 'admin' }, course: { chatType: 'general' },
+    attachments: [], referencedFiles: [] };
+  assert.equal(deepSeek.previewPrompt('A basic question', config), null);
+  assert.equal(deepSeek.previewPrompt('/deepseek Explain.', { ...config, privateBeta: false }), null);
+  assert.equal(deepSeek.previewPrompt('/deepseek Explain.', { ...config, user: { role: 'co-admin' } }), null);
+  assert.throws(() => deepSeek.previewPrompt('/deepseek Explain.', { ...config, referencedFiles: [{}] }), { statusCode: 400 });
+  const prompt = deepSeek.previewPrompt('/deepseek Explain.', config);
+  const costs = createAiCosts({ db, now: () => Date.parse(day), env: {}, request: async (target, options) => {
+    assert.equal(target, deepSeek.CHAT_URL);
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, 'deepseek-v4-pro');
+    assert.equal(body.max_tokens, 16384);
+    assert.equal(body.reasoning_effort, 'max');
+    assert.equal(body.service_tier, undefined);
+    assert.deepEqual(body.messages[1], { role: 'user', content: 'Explain.' });
+    return Response.json({ usage: { prompt_tokens: 1000, prompt_cache_hit_tokens: 500,
+      prompt_cache_miss_tokens: 500, completion_tokens: 200 } });
+  } });
+  await deepSeek.requestPreview({ request: costs.fetch, prompt, model: 'deepseek-v4-pro',
+    apiKey: 'fixture-only', thinkingEffort: 'max', userId: 'a' });
+  const [record] = await db.listAiCosts([day]);
+  assert.equal(record.amountMicros, 1474);
+  assert.equal(record.cachedTokens, 500);
+  assert.equal(record.payer, 'platform');
+  assert.ok(record.estimateMicros > record.amountMicros);
+  const report = require('../lib/ai-cost-reconciliation').reconcileCosts(
+    [record, { ...record, provider: undefined, amountMicros: 500 }],
+    { status: 'available', days: [{ day, amountUsd: 0.0005 }] }, day
+  );
+  assert.equal(report.outsideCoverageUsd, 0.001474);
+  assert.equal(report.attributedUsd, 0.0005);
+  assert.equal(report.transitionDifferenceUsd, 0);
+});
 test('both ledgers agree on trailing SSE without newline, incomplete chat and cancellation',async t=>{
   const db=await fixture(t);await db.createUser({id:'a',email:'a@example.test'});
   let mode='complete';

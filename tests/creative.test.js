@@ -310,7 +310,7 @@ test("course cheatsheet jobs enforce PDF settings, retain context and repair pri
     const instruction = JSON.parse(response.init.body).input[0].content;
     assert.match(instruction, /Mandatory cheatsheet print contract: A4, portrait/);
     assert.match(instruction, /Use 2 column\(s\)/);
-    assert.match(instruction, /margins at least 6 mm, and no text smaller than 8\.5 pt/);
+    assert.match(instruction, /page margins of 6 mm, and no text smaller than 8\.5 pt/);
     assert.match(instruction, /question trigger first, then the formula, method or rule/);
     assert.match(instruction, /condition, exception or common trap beside it/);
   }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Cheat Sheet paper layout
+
+- Fit the viewer to the actual page and outline its printed edges. Use the selected margins and shared column widths for compact exam notes, with a print check for excessive empty side margins on text-heavy pages.
+
 ## Private beta — 2026-12-10 — Document saves, checkout recovery and first sign-in
 
 - Reject overlapping saves after course material deletion, including chunked documents.

@@ -167,15 +167,14 @@
     schedule();
   }
   function printSampleStyle(settings) {
-    const { width, height, columns, fontSize, marginMm } = printSettings.plan(settings);
-    const margin = marginMm * 72 / 25.4;
+    const { width, height, columns, fontSize, marginPt, gutterPt } = printSettings.plan(settings);
     return {
       "--sheet-ratio": width / height,
       "--sheet-columns": columns,
       "--sheet-font": `${fontSize / width * 100}cqw`,
-      "--sheet-margin-x": `${margin / width * 100}%`,
-      "--sheet-margin-y": `${margin / height * 100}%`,
-      "--sheet-gutter": `${10 / width * 100}cqw`
+      "--sheet-margin-x": `${marginPt / width * 100}%`,
+      "--sheet-margin-y": `${marginPt / height * 100}%`,
+      "--sheet-gutter": `${gutterPt / width * 100}cqw`
     };
   }
   function printSample(settings) {
@@ -246,6 +245,11 @@
     if (!dialog?.showModal) return;
     event.preventDefault();
     const thumbnail = link.querySelector("img"), page = dialog.querySelector("img");
+    function sizeViewer() {
+      if (page.naturalHeight) dialog.style.setProperty("--page-ratio", page.naturalWidth / page.naturalHeight);
+    }
+    page.onload = sizeViewer;
+    if (thumbnail.naturalHeight) dialog.style.setProperty("--page-ratio", thumbnail.naturalWidth / thumbnail.naturalHeight);
     page.src = thumbnail.src;
     page.alt = thumbnail.alt;
     dialog.showModal();

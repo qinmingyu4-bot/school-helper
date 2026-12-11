@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.39.1 — 2026-12-11 — Workbench navigation
+
+- PATCH from verified AWS 1.39.0 (`3658593`). Return directly to the user main navigation from the developer console and Co-admin workbench.
+
 ## 1.39.0 — 2026-12-11 — Six accepted Study, billing and console updates
 
 - MINOR from 1.38.1. Add course material deletion, pending update visibility and the Study allowance card, improve mobile reading, recover unfinished Plus orders and support sign-in on older browsers.

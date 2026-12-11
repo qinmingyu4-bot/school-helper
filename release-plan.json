@@ -1,15 +1,8 @@
 {
-  "previousCommit": "1e84f23057d49a68df3c148b10fc1f30ad2a6c49",
-  "previousVersion": "1.38.1",
-  "version": "1.39.0",
-  "level": "minor",
-  "reason": "Add course material deletion, pending update visibility and the Study allowance card, improve mobile reading, recover unfinished Plus orders and support sign-in on older browsers.",
-  "features": [
-    "study-course-material-delete",
-    "plus-checkout-creation-recovery",
-    "sign-in-timeout-compatibility",
-    "mobile-study-reading",
-    "hide-pending-updates",
-    "main-chat-ai-allowance"
-  ]
+  "previousCommit": "36585936677abe4df41e3143995b5e248689dfd1",
+  "previousVersion": "1.39.0",
+  "version": "1.39.1",
+  "level": "patch",
+  "reason": "Return directly to the user main navigation from the developer console and Co-admin workbench.",
+  "features": []
 }

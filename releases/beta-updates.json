@@ -1,5 +1,22 @@
 [
   {
+    "id": "workbench-main-navigation",
+    "commit": "33c5adc9479c4fadcd572f55db74bfc7d9896123",
+    "betaDate": "2026-12-11",
+    "area": [
+      "工作台",
+      "Admin console"
+    ],
+    "title": [
+      "从工作台返回主导航",
+      "Return from the workbench to main navigation"
+    ],
+    "detail": [
+      "开发者端和 Co-Admin 工作台的「用户端」入口直接打开用户端主导航。",
+      "Return directly to the user main navigation from the developer console and Co-admin workbench."
+    ]
+  },
+  {
     "id": "study-course-material-delete",
     "commit": "1b14992b13fee29a1b3f55f45a2856645162427a",
     "betaDate": "2026-12-09",

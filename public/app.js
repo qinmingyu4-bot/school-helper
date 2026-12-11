@@ -790,6 +790,7 @@
           <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H9l-5 2 1.2-4.5A7.5 7.5 0 0 1 11.5 4h1a7.5 7.5 0 0 1 7.5 7.5Z"/><path d="M9 10h7m-7 3h4"/></svg></i>
           <b>${ui.text(chatSpaces.general.name)}</b><small>${ui.text(chatSpaces.general.term)}</small>
         </button>
+        ${state.mode === "student" ? usageView.disclosureHtml() : ""}
         <div class="directory-section-title"><b>我的课程</b><button type="button" data-action="add-course"><i aria-hidden="true">＋</i>新增课程</button></div>
         <div class="course-list">
           ${courses.length ? courses.map(courseFolderHtml).join("") : ui.html`<p class="muted">还没有课程。导入课表可自动添加，也可点击新增。</p>`}
@@ -1196,13 +1197,7 @@
     return `
       <header class="page-header">
         <div class="study-heading-row">
-          <div class="course-chat-heading">
-            ${isGeneralChat() ? "" : `<small>${esc(courseName || ui.text("请选择课程"))}${ui.text(" · 课程资料共享")}</small>`}
-            <h1 title="${esc(conversation?.title || courseName || ui.text("请选择课程"))}">${esc(conversation?.title || courseName || ui.text("请选择课程"))}</h1>
-            ${isGeneralChat() ? `<button type="button" class="study-ai-usage" data-action="open-ai-usage" aria-haspopup="dialog">
-              <span>${ui.text("AI 额度")}</span><span data-usage-summary>—</span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg>
-            </button>` : ""}
-          </div>
+          <div class="course-chat-heading"><small>${esc(courseName || ui.text("请选择课程"))}${!isGeneralChat() ? ui.text(" · 课程资料共享") : ""}</small><h1 title="${esc(conversation?.title || courseName || ui.text("请选择课程"))}">${esc(conversation?.title || courseName || ui.text("请选择课程"))}</h1></div>
           ${dailyChecklist.entry(course?.id, { preview: true })}
         </div>
         ${course ? ui.html`<div class="course-chat-actions">
@@ -4013,11 +4008,6 @@
         clearTimeout(learningStyleTimer);
         if ($("englishTerms")) void captureLearningStyle().saver.flush().catch(() => {});
         appearanceController.open();
-        return;
-      }
-      if (action === "open-ai-usage") {
-        appearanceController.open();
-        document.querySelector('.settings-dialog[open] [data-settings-section="usage"]')?.click();
         return;
       }
       if (action === "mailbox-settings") {

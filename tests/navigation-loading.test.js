@@ -5,6 +5,21 @@ const { test } = require("node:test");
 const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
 const loaders = source.slice(source.indexOf("  const studyHistoryCache ="), source.indexOf("  function stopClassmatesLive()"));
 
+test("Study puts the expandable allowance card between Main chat and My courses", () => {
+  const directory = source.slice(source.indexOf("  function studySidebarHtml()"), source.indexOf("  function studyCourseDialog("));
+  const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function upcomingBanner()"));
+  const markup = vm.runInNewContext(`${directory}\nstudySidebarHtml()`, {
+    ui: require("../public/i18n"), state: { mode: "student", courses: [], activeCourseId: "course" },
+    courseChats: { visibleCourses: (courses) => courses }, chatSpaces: require("../public/chat-spaces"),
+    isGeneralChat: () => false, esc: (value) => String(value ?? ""),
+    usageView: { disclosureHtml: () => "<details data-usage-disclosure></details>" },
+    learningStyleStatus: () => "", prefBox: () => "", learningStyle: { summary: () => "" },
+    getLearningStyleEditor: () => ({ saver: { snapshot: () => ({ draft: {} }) } })
+  });
+  assert.match(markup, /directory-main-chat[\s\S]*?<\/button>\s*<details data-usage-disclosure><\/details>\s*<div class="directory-section-title"/);
+  assert.doesNotMatch(studyPage, /usageView|open-ai-usage|data-usage-summary/);
+});
+
 test("hidden mobile Study coalesces incoming reply paints and restores the final text on reopen", () => {
   let view = "menu", queries = 0, composerResizes = 0, removed = false;
   const paints = [];

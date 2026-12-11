@@ -67,7 +67,7 @@ const { createLearningLoop } = require("./lib/learning-loop");
 const { buildExerciseCoverage, coverageInstruction } = require("./lib/study-coverage");
 const { studyAnswerDetail } = require("./lib/study-answer-detail");
 const { selectAiModel } = require("./lib/ai-routing");
-const { SOL_MODEL, upgradeSolModel } = require("./lib/ai-models");
+const { SOL_MODEL, TERRA_MODEL, upgradeSolModel } = require("./lib/ai-models");
 const scheduleImport = require("./public/schedule-import");
 const scheduleBatch = require("./lib/schedule-batch");
 const courseConversations = require("./public/course-conversations");
@@ -82,6 +82,7 @@ const { createOfficeService } = require("./lib/office-service");
 const { createStudyChatSummary } = require("./lib/study-chat-summary");
 const { revisionBlocks, revisionEdits } = require("./lib/office-revision");
 const { contentRevisionSource, contentRevisionChanges, revisionGuidance } = require("./lib/office-content-revision");
+const { exactSlideEdit, checkedSlideEdit } = require("./lib/office-slide-routing");
 const { exportOffice } = require("./lib/office-export");
 const { importOffice } = require("./lib/office-import");
 
@@ -2423,6 +2424,24 @@ async function routeApi(req, res) {
           if (res.destroyed || simpleAiModel === complexAiModel || (content === undefined && error.finishReason !== "length")) throw error;
         }
         return sendJson(res, 200, { changes: contentRevisionChanges("slides", await callAi(messages, complexAiModel), source) });
+      }
+      // Evaluate only after the existing Luna path, including its retry.
+      const exactEdit = body.kind === "slides" && exactSlideEdit(source, String(body.prompt));
+      if (exactEdit) {
+        if (!exactEdit.changes.length) return sendJson(res, 200, { changes: [] });
+        const exactMessages = [
+          { ...messages[0], content: messages[0].content + " Copy the quoted replacement verbatim into its specified object." },
+          { role: "user", content: `Request: ${prompt}\nCurrent editing context:\n${JSON.stringify(exactEdit.source)}` }
+        ];
+        let changes;
+        try {
+          const content = await callAiWithChatCompletions(exactMessages, TERRA_MODEL, null, { store: false, thinkingEffort: "medium" });
+          changes = checkedSlideEdit(content, exactEdit);
+        } catch (error) {
+          if (res.destroyed || error.usageError || TERRA_MODEL === complexAiModel) throw error;
+          changes = checkedSlideEdit(await callAi(exactMessages, complexAiModel), exactEdit);
+        }
+        return sendJson(res, 200, { changes });
       }
       const result = await callAi(messages, body.kind === "slides" ? complexAiModel : simpleAiModel);
       if (source) return sendJson(res, 200, { changes: contentRevisionChanges(body.kind, result, source) });

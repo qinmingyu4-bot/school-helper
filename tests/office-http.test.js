@@ -217,6 +217,31 @@ test(
       const badSource = await request("/api/office/assist", { method: "POST", cookie, body: { ...body, source: {} } });
       assert.equal(badSource.status, 400);
     }
+    const previewSource = { slides: [0, 1].map((i) => {
+      const slide = M.fresh("slides").slides[0];
+      return { ...slide, id: "s" + i, editable: true, elements: slide.elements.map((el, n) => ({
+        ...el, id: "e" + n, text: n === 0 ? "Archive heading" : el.text,
+      })) };
+    }) };
+    const selected = { slides: [{ ...previewSource.slides[1], editable: false, elements: previewSource.slides[1].elements.slice(0, 1) }] };
+    const exactSlideRequests = [
+      ['Change the text on slide 2 from "Archive heading" to "Release notes"', previewSource, [{ slideId: "s1", elementId: "e0", set: { text: "Release notes" } }]],
+      ['把第2页备注改成「核对公式」', previewSource, [{ slideId: "s1", set: { notes: "核对公式" } }]],
+      ['Change the selected text to "Prove the calibration limit"', selected, [{ slideId: "s1", elementId: "e0", set: { text: "Prove the calibration limit" } }]],
+      ['把第2页的「Archive heading」改成「Archive heading」', previewSource, []],
+    ];
+    for (const [prompt, source, changes] of exactSlideRequests) {
+      const result = await request("/api/office/assist", {
+        method: "POST", cookie, body: { ownerId: user.id, kind: "slides", operation: "revise", prompt, source },
+      });
+      assert.equal(result.status, 200);
+      assert.deepEqual(await result.json(), { changes });
+    }
+    const ambiguous = await request("/api/office/assist", {
+      method: "POST", cookie, body: { ownerId: user.id, kind: "slides", operation: "revise", prompt: "Rewrite the entire presentation", source: previewSource },
+    });
+    assert.equal(ambiguous.status, 200);
+    assert.equal((await ambiguous.json()).changes.length, 4);
     const course = (await (await request("/api/courses", {
       method: "POST", cookie, body: { name: "Summary course" },
     })).json()).course;

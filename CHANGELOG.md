@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta — 2026-12-11 — Cheat Sheet generation estimates
+
+- Show an estimated total time on submission and while a Cheat Sheet is running. Confirm when a job is still processing past its estimate.
+
 ## Private beta — 2026-12-11 — Default SB IDs for existing accounts
 
 - Automatically assign a persistent SB ID to accounts that never received one. Users can customize it under Settings → Account and profile.

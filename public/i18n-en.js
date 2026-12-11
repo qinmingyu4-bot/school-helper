@@ -5,6 +5,9 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+预计共需 30–90 秒。|Estimated total time: 30–90 seconds.
+预计共需 1–3 分钟，多页可能更久。|Estimated total time: 1–3 minutes. Longer sheets may take more time.
+已超过预计时间，任务仍在处理。|This is taking longer than estimated. Your sheet is still being processed.
 正在准备课程资料|Preparing course materials
 正在制作 PDF 和预览图|Creating the PDF and page previews
 正在检查并保存文件|Checking and saving the files

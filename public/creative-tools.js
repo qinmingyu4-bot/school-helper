@@ -41,6 +41,14 @@
     if (focus && element) { element.focus({ preventScroll: true }); element.setSelectionRange(...focus); }
     focus = null;
   }
+  function estimateText(print, parentId, createdAt) {
+    const complex = Boolean(parentId) || print.sides === "double" || print.sheets > 1;
+    const upperSeconds = complex ? 180 : 90;
+    if (Date.now() - Date.parse(createdAt) >= upperSeconds * 1000) {
+      return ui.text("已超过预计时间，任务仍在处理。");
+    }
+    return complex ? ui.text("预计共需 1–3 分钟，多页可能更久。") : ui.text("预计共需 30–90 秒。");
+  }
   function schedule() {
     clearTimeout(timer);
     if (!context?.visible() || document.hidden || !jobs.some(active)) return;
@@ -60,7 +68,16 @@
         });
         if (owner !== userId || version !== accountVersion || deletedIds.has(pending.id)) return;
         const index = jobs.findIndex(job => job.id === pending.id);
-        if (index === -1 || JSON.stringify(jobs[index]) === JSON.stringify(result.job)) return;
+        if (index === -1) return;
+        if (JSON.stringify(jobs[index]) === JSON.stringify(result.job)) {
+          if (pending.cheatsheet && ctx.visible()) {
+            const message = estimateText(pending.cheatsheet, pending.parentId, pending.createdAt);
+            for (const node of document.querySelectorAll?.("[data-cheatsheet-eta]") || []) {
+              if (node.dataset.cheatsheetEta === pending.id && node.textContent !== message) node.textContent = message;
+            }
+          }
+          return;
+        }
         if (result.job) jobs[index] = result.job;
         else jobs.splice(index, 1);
         if (ctx.visible()) ctx.render();
@@ -88,6 +105,8 @@
     const pdfUrl = pdf ? fileUrl(selected, pdf, true) + "#toolbar=1&view=Fit" : "";
     const printedPages = previews.map((file) => ui.html`<figure class="creative-preview"><a href="${pdfUrl || fileUrl(selected, file, true)}" ${cheat ? 'data-cheatsheet-open aria-haspopup="dialog"' : ""} target="_blank" rel="noopener noreferrer" title="放大预览"><img src="${fileUrl(selected, file, true)}" alt="${esc(file.name)}" loading="lazy"></a></figure>`).join("");
     const progress = cheat && selected && ({ preparing: "正在准备课程资料", generating: "正在制作 PDF 和预览图", checking: "正在检查并保存文件" })[selected.status];
+    const estimate = cheat && pending?.cheatsheet && pending.courseId === ctx.courseId
+      ? `<span data-cheatsheet-eta="${esc(pending.id)}">${estimateText(pending.cheatsheet, pending.parentId, pending.createdAt)}</span>` : "";
     const sample = cheat ? printSample(draft.print) : "";
     return ui.html`<section class="creative-workspace${cheat ? " cheatsheet-workspace" : ""}">
       <div class="creative-input">
@@ -103,14 +122,14 @@
         ${cheat ? `<div class="cheatsheet-mobile-preview">${sample}</div>` : ""}
         <label class="creative-upload">${icon("attach")}<span>${image ? ui.text("参考图片") : ui.text("参考文件")}</span><input id="creativeFiles" type="file" multiple accept="${image ? ".png,.jpg,.jpeg,.webp" : ".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp"}"></label>
         ${draft.files.length ? ui.html`<div class="creative-sources">${draft.files.map((file) => `<span>${esc(file.name)}</span>`).join("")}<button class="creative-icon" data-action="creative-clear-files" title="移除参考文件" aria-label="移除参考文件">${icon("trash")}</button></div>` : ""}
-        <div class="creative-submit"><button class="primary" data-action="creative-generate" ${missingCourse || pending || submitting ? "disabled" : ""}>${icon("send")}${submitting ? ui.text("提交中") : parent ? ui.text("生成修改版") : ui.text("生成")}</button>${pending ? ui.html`<button class="creative-icon" data-action="creative-cancel" data-id="${pending.id}" title="取消生成" aria-label="取消生成">${icon("stop")}</button><span role="status"><span class="reply-spinner" aria-hidden="true"></span>${ui.text(labels[pending.status] || "准备中")}</span>` : ""}</div>
+        <div class="creative-submit"><button class="primary" data-action="creative-generate" ${missingCourse || pending || submitting ? "disabled" : ""}>${icon("send")}${submitting ? ui.text("提交中") : parent ? ui.text("生成修改版") : ui.text("生成")}</button>${pending ? ui.html`<button class="creative-icon" data-action="creative-cancel" data-id="${pending.id}" title="取消生成" aria-label="取消生成">${icon("stop")}</button><span role="status"><span class="reply-spinner" aria-hidden="true"></span>${ui.text(labels[pending.status] || "准备中")} ${estimate}</span>` : cheat && submitting === draft ? `<span role="status">${estimateText(draft.print, draft.parentId)}</span>` : ""}</div>
         ${error ? `<p class="creative-error" role="alert">${esc(error)}</p>` : ""}
         <div class="creative-history-heading"><h3>作品记录</h3><button class="creative-icon" data-action="creative-refresh" title="刷新记录" aria-label="刷新记录">${icon("refresh")}</button></div>
         <div class="creative-history">${matching.length ? matching.map((job) => { const select = `<button type="button" class="creative-history-item ${selected?.id === job.id ? "selected" : ""}" data-action="creative-select" data-id="${esc(job.id)}"><span>${esc(job.request || job.prompt)}</span><small>${job.format.toUpperCase()} · ${ui.text(labels[job.status] || "准备中")}</small></button>`; return image ? `<div class="creative-history-row">${select}${!active(job) ? `<button type="button" class="creative-icon creative-history-delete" data-action="creative-delete" data-id="${esc(job.id)}" title="${ui.text("删除作品")}" aria-label="${esc(ui.message`删除作品：${job.request || job.prompt}`)}" ${deletingIds.has(job.id) ? "disabled" : ""}>${icon("trash")}</button>` : ""}</div>` : select; }).join("") : ui.html`<p class="muted">暂无作品</p>`}</div>
       </div>
       <div class="creative-result">
         <div class="creative-result-heading"><h2>${selected ? selected.format.toUpperCase() : ui.text("预览")}</h2>${selected ? `<div class="creative-result-actions">${selected.status === "ready" ? ui.html`${pdfUrl ? ui.html`<a class="creative-icon" href="${pdfUrl}" target="_blank" rel="noopener noreferrer" title="打开 PDF 查看器预览和打印" aria-label="预览和打印 PDF">${icon("print")}</a>` : ""}<button class="creative-icon" data-action="creative-revise" data-id="${selected.id}" title="继续修改" aria-label="继续修改">${icon("refresh")}</button>` : ""}${!active(selected) ? ui.html`<button class="creative-icon" data-action="creative-delete" data-id="${selected.id}" title="删除作品" aria-label="删除作品">${icon("trash")}</button>` : ""}</div>` : ""}</div>
-        ${selected ? `<p class="creative-result-status" role="status">${active(selected) ? '<span class="reply-spinner" aria-hidden="true"></span>' : ""}${ui.text(progress || labels[selected.status] || "准备中")}</p>${selected.error ? `<p class="creative-error" role="alert">${esc(selected.error)}</p>` : ""}${selected.allowanceRefund?.status === "refunded" ? `<p class="muted" role="status">${ui.text("本次失败任务不扣额度，预占及相关扣额已退还。")}</p>` : selected.allowanceRefund?.status === "needs_review" ? `<p class="muted" role="status">${ui.text("该历史任务的扣额需要核对，尚未自动退还。")}</p>` : ""}${selected.files?.length ? `<div class="creative-downloads">${selected.files.map((file) => ui.html`<a href="${fileUrl(selected, file)}" class="creative-download" title="下载 ${esc(file.name)}">${icon("download")}<span>${esc(file.name)}</span><small>${Math.max(1, Math.round(file.size / 1024))} KB</small></a>`).join("")}</div>` : ""}${selected.summary ? `<div class="creative-summary">${window.StudyBridgeMarkdown.render(selected.summary)}</div>` : ""}` : ""}
+        ${selected ? `<p class="creative-result-status" role="status">${active(selected) ? '<span class="reply-spinner" aria-hidden="true"></span>' : ""}${ui.text(progress || labels[selected.status] || "准备中")} ${progress && selected.id === pending?.id ? estimate : ""}</p>${selected.error ? `<p class="creative-error" role="alert">${esc(selected.error)}</p>` : ""}${selected.allowanceRefund?.status === "refunded" ? `<p class="muted" role="status">${ui.text("本次失败任务不扣额度，预占及相关扣额已退还。")}</p>` : selected.allowanceRefund?.status === "needs_review" ? `<p class="muted" role="status">${ui.text("该历史任务的扣额需要核对，尚未自动退还。")}</p>` : ""}${selected.files?.length ? `<div class="creative-downloads">${selected.files.map((file) => ui.html`<a href="${fileUrl(selected, file)}" class="creative-download" title="下载 ${esc(file.name)}">${icon("download")}<span>${esc(file.name)}</span><small>${Math.max(1, Math.round(file.size / 1024))} KB</small></a>`).join("")}</div>` : ""}${selected.summary ? `<div class="creative-summary">${window.StudyBridgeMarkdown.render(selected.summary)}</div>` : ""}` : ""}
         ${cheat ? `<div class="cheatsheet-preview-stage${progress ? " is-generating" : ""}${previews.length ? " has-printed-pages" : ""}">${sample}${previews.length ? `<div class="cheatsheet-printed-pages">${printedPages}</div>` : ""}</div>` : selected ? printedPages : `<div class="creative-empty">${ui.text("暂无预览")}</div>`}
         ${cheat && previews.length ? ui.html`<dialog class="cheatsheet-viewer" aria-label="放大预览"><div class="cheatsheet-viewer-bar">${pdfUrl ? ui.html`<a href="${pdfUrl}" target="_blank" rel="noopener noreferrer">预览和打印 PDF</a>` : ""}<form method="dialog"><button type="submit" autofocus>关闭</button></form></div><img alt=""></dialog>` : ""}
       </div>
@@ -125,7 +144,7 @@
       if (action === "creative-generate") {
         if (submitting) return;
         if (ctx.tool === "cheatsheet" && !ctx.courses.some((course) => course.id === draft.courseId)) throw new Error(ui.text("请先选择课程。"));
-        submitting = true; refresh(ctx);
+        submitting = draft; refresh(ctx);
         try {
           const submitted = { ...draft, files: [...draft.files], print: { ...draft.print } };
           await ctx.beforeGenerate?.();

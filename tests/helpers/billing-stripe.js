@@ -28,7 +28,7 @@ function billingStripeFixture({ livemode = false, automaticTax = false } = {}) {
         url: `https://checkout.stripe.com/c/pay/${id}`, payment_status: "unpaid", amount_total: passPrices.get(values.line_items[0].price)?.unit_amount, currency: "cad", ...values, payment_method_types: [...values.allowed_payment_method_types],
         ...(automaticTax ? { amount_subtotal: passPrices.get(values.line_items[0].price).unit_amount, total_details: { amount_tax: 0, amount_shipping: 0, amount_discount: 0 }, automatic_tax: { enabled: true, status: "complete" } } : {}) }; sessions.set(id, value); return value; }),
       retrieve: (id) => request("checkout.read", id, null, () => { if (!sessions.has(id)) throw Error("Missing session"); return sessions.get(id); }),
-      list: (values) => request("checkout.list", values, null, () => ({ data: [...sessions.values()].filter((session) => session.payment_intent === values.payment_intent), has_more: false })),
+      list: (values) => request("checkout.list", values, null, () => ({ data: [...sessions.values()].filter((session) => values.customer ? session.customer === values.customer : session.payment_intent === values.payment_intent), has_more: false })),
       listLineItems: (id) => request("checkout.lines", id, null, () => ({ data: sessions.get(id).line_items.map((line) => ({ ...line, price: clone(passPrices.get(line.price) || price) })), has_more: false })),
       expire: (id) => request("checkout.expire", id, null, () => { const value = sessions.get(id); if (value.status !== "open") throw Error("Already completed"); value.status = "expired"; return value; })
     } },

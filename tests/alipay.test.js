@@ -149,3 +149,44 @@ test("direct merchant can offer Checkout-verified Alipay until its capability ch
   f.provider.account.capabilities.alipay_payments = "pending";
   await assert.rejects(f.checkout(), { statusCode: 503 });
 });
+
+test("checkout retries after an uncreated session expires only when the provider confirms absence", async t => {
+  const f = await fixture(t);
+  const sessions = f.provider.stripe.checkout.sessions;
+  const create = sessions.create, list = sessions.list;
+  sessions.create = async () => { throw Error("unavailable before creation"); };
+  await assert.rejects(f.checkout(), { statusCode: 503 });
+  sessions.create = create;
+  f.advance(1);
+  assert.equal((await f.service.status("alice")).passes.pending.canCancel, true);
+  sessions.list = async () => { throw Error("cannot confirm"); };
+  await assert.rejects(f.checkout("semester"), { statusCode: 503 });
+  assert.equal(f.provider.sessions.size, 0);
+  sessions.list = list;
+  assert.equal((await f.service.cancel("alice")).passes.pending, null);
+  await f.checkout("semester");
+  assert.equal(f.provider.sessions.size, 1);
+  assert.equal(await f.service.entitlement("alice"), null);
+});
+
+test("expired creation recovers a paid checkout on a later page without opening another session", async t => {
+  const f = await fixture(t);
+  const sessions = f.provider.stripe.checkout.sessions;
+  const create = sessions.create;
+  sessions.create = async (...args) => { await create(...args); throw Error("response lost"); };
+  await assert.rejects(f.checkout(), { statusCode: 503 });
+  const [session] = f.provider.sessions.values();
+  f.provider.pay(session.id, "alipay", f.time() / 1000);
+  f.advance(1);
+  sessions.list = async args => {
+    assert.equal(args.customer, session.customer);
+    return args.starting_after === "cs_other"
+      ? { data: [session], has_more: false }
+      : { data: [{ id: "cs_other", metadata: {} }], has_more: true };
+  };
+  sessions.create = create;
+  await assert.rejects(f.checkout(), { statusCode: 409 });
+  assert.equal(f.provider.sessions.size, 1);
+  assert.ok(await f.service.entitlement("alice"));
+  assert.equal((await f.service.refresh("alice")).passes.pending, null);
+});

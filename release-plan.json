@@ -1,8 +1,15 @@
 {
-  "previousCommit": "1999a537a2421eefb2dc545abe8250072498741e",
-  "previousVersion": "1.38.0",
-  "version": "1.38.1",
-  "level": "patch",
-  "reason": "Repair missing SB IDs on existing accounts while preserving their profile, login, and ability to customize the ID.",
-  "features": []
+  "previousCommit": "1e84f23057d49a68df3c148b10fc1f30ad2a6c49",
+  "previousVersion": "1.38.1",
+  "version": "1.39.0",
+  "level": "minor",
+  "reason": "Add course material deletion, pending update visibility and the Study allowance card, improve mobile reading, recover unfinished Plus orders and support sign-in on older browsers.",
+  "features": [
+    "study-course-material-delete",
+    "plus-checkout-creation-recovery",
+    "sign-in-timeout-compatibility",
+    "mobile-study-reading",
+    "hide-pending-updates",
+    "main-chat-ai-allowance"
+  ]
 }

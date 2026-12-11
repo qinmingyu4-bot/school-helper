@@ -1,5 +1,107 @@
 [
   {
+    "id": "study-course-material-delete",
+    "commit": "1b14992b13fee29a1b3f55f45a2856645162427a",
+    "betaDate": "2026-12-09",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "删除单项课程资料",
+      "Delete individual course materials"
+    ],
+    "detail": [
+      "通过课程资料面板逐项删除上传文件或笔记。确认后立即更新列表和资料数量。",
+      "Delete an uploaded file or note from the Course materials panel. Confirm to update the list and its count immediately."
+    ]
+  },
+  {
+    "id": "plus-checkout-creation-recovery",
+    "commit": "8f269a7f9f7fc9eb608441e962080c0271eb0ac5",
+    "betaDate": "2026-12-10",
+    "area": [
+      "会员付款",
+      "Membership billing"
+    ],
+    "title": [
+      "恢复未完成的 Plus 订单",
+      "Recover interrupted Plus checkout"
+    ],
+    "detail": [
+      "创建付款页中断后，过期订单会先与支付方核对，确认后可恢复权益或重新购买。",
+      "Verify expired checkout attempts with the provider before granting paid access or allowing a new order."
+    ]
+  },
+  {
+    "id": "sign-in-timeout-compatibility",
+    "commit": "8f269a7f9f7fc9eb608441e962080c0271eb0ac5",
+    "betaDate": "2026-12-10",
+    "area": [
+      "登录",
+      "Sign-in"
+    ],
+    "title": [
+      "旧浏览器首次登录兼容",
+      "First sign-in on older browsers"
+    ],
+    "detail": [
+      "浏览器缺少原生超时接口时，仍可使用邮箱或 SB ID 登录。",
+      "Allow email and SB ID sign-in when native timeout signals are unavailable."
+    ]
+  },
+  {
+    "id": "mobile-study-reading",
+    "commit": "b7b5a4b4f985427b10488d2713839ee150f8623d",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "手机聊天缩减留白与清晰回复",
+      "Compact mobile chat and clearer replies"
+    ],
+    "detail": [
+      "手机端快捷指令和 AI 帮助并排，收紧对话文件库周围的留白。日常多要点回复先给结论，再用短段落或列表说明。",
+      "Place shortcuts alongside AI help and tighten Chat files spacing on phones. Lead everyday multi-point answers with a takeaway and organize the details in short paragraphs or lists."
+    ]
+  },
+  {
+    "id": "hide-pending-updates",
+    "commit": "4430e4dee3efb43100c6ed84c34c23f36b46d067",
+    "betaDate": "2026-12-11",
+    "area": [
+      "工作台",
+      "Admin console"
+    ],
+    "title": [
+      "隐藏待发布更新",
+      "Hide pending updates"
+    ],
+    "detail": [
+      "暂缓验收的更新可先隐藏，顶部「已隐藏」可查看或恢复。隐藏和恢复保留验收标记。",
+      "Hide deferred updates and restore them from the Hidden view while keeping their acceptance marks."
+    ]
+  },
+  {
+    "id": "main-chat-ai-allowance",
+    "commit": "3c277ab540e004e1bb22f46d0fb528ff981c447f",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习",
+      "Study"
+    ],
+    "title": [
+      "学习侧栏显示 AI 额度",
+      "AI allowance in the Study sidebar"
+    ],
+    "detail": [
+      "在「课程与聊天」侧栏中，「主聊天」下方、「我的课程」上方显示原有的 AI 额度卡片，展开可查看用量和恢复时间。",
+      "Find the expandable AI allowance card between Main chat and My courses in the Courses and chats sidebar. Open it to view usage and reset time."
+    ]
+  },
+  {
     "id": "default-sbid-backfill",
     "commit": "d2436e02af71db67f2d7012f8ce2fd0e781b51ee",
     "betaDate": "2026-12-11",

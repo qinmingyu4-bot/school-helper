@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.39.0 — 2026-12-11 — Six accepted Study, billing and console updates
+
+- MINOR from 1.38.1. Add course material deletion, pending update visibility and the Study allowance card, improve mobile reading, recover unfinished Plus orders and support sign-in on older browsers.
+
 ## 1.38.1 — 2026-12-11 — Default SB IDs for existing accounts
 
 - PATCH from verified AWS 1.38.0 (`1999a53`). Assign missing SB IDs in the background and on account access, preserve existing IDs, and keep user edits and login working. Source `d2436e0`.

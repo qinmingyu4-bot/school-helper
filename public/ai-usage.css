@@ -26,3 +26,4 @@
 .ai-usage-disclosure[open] > summary svg { transform: rotate(180deg); }
 .ai-usage-disclosure > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 9px; }
 .ai-usage-disclosure > [data-ai-usage] { padding: 0 12px 12px; border: 0; }
+.study-course-directory > .ai-usage-disclosure { margin: 0; }

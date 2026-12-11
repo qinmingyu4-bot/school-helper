@@ -61,6 +61,13 @@ Plus 学期卡|Plus semester pass
 正在保存验收标记…|Saving acceptance…
 验收标记未确认，请重新核对。|Could not confirm the mark. Refresh to check its status.
 待发布更新|Pending releases
+隐藏|Hide
+已隐藏|Hidden
+恢复到待发布|Restore to pending
+暂无已隐藏的更新。|No hidden updates.
+当前列表没有待发布更新。|No updates in the current list.
+正在保存隐藏状态…|Saving visibility…
+隐藏状态未确认，请重新核对。|Could not confirm visibility. Check again.
 首次上测试服|First on beta
 今天进入测试|On beta today
 已等待 {0} 天|{0} days on beta
@@ -879,6 +886,7 @@ PDF 页码|Physical PDF pages
 测试订阅请求无效，请刷新后重试。|Invalid test subscription request. Refresh and try again.
 已有测试订阅，请查看或管理当前订阅。|A test subscription already exists. View or manage the current subscription.
 测试付款状态无法确认，请重试。|Test payment status could not be confirmed. Please try again.
+上一笔付款已确认，请刷新会员状态。|Your previous payment was confirmed. Refresh your membership status.
 正在确认测试付款，请刷新订阅状态。|Confirming test payment. Please refresh subscription status.
 尚未建立测试订阅，请先开通测试订阅。|No test billing account exists. Start a test subscription first.
 测试账单管理尚未配置，请联系管理员。|Test billing management is not configured. Contact the administrator.
@@ -1071,6 +1079,9 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 重试加载|Retry loading
 课程资料暂时无法刷新，聊天仍可使用。|Course materials could not be refreshed. Chat is still available.
 正在加载课程资料…|Loading course materials…
+删除课程资料|Delete course material
+删除课程资料：{0}|Delete course material: {0}
+删除“{0}”及其课堂批注？此操作无法撤销。|Delete “{0}” and its classroom annotations? This cannot be undone.
 {0} 的对话|Chats for {0}
 在 {0} 下新增对话|New chat in {0}
 新增对话|New chat

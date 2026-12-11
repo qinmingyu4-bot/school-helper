@@ -69,18 +69,23 @@ test("open review panels refresh quietly and ignore a read started before a loca
     set outerHTML(html) { rendered = html; paints++; }
   };
   let accepted = false;
+  let hidden = false;
   let starts = 0;
   let resolveSlowRead;
   let slow = false;
   const checked = () => /data-release-acceptance="[^"]+"[^>]* checked/.test(rendered);
   const report = accepted => ({ version: shipped().version, checkedAt: new Date().toISOString(),
-    pending: [{ ...catalog[0], accepted }], csrfToken: "session-token" });
+    pending: [{ ...catalog[0], accepted, hidden }], csrfToken: "session-token" });
   const vm = require("node:vm");
   const context = vm.createContext({
     state, document, ui: require("../public/i18n"), esc: String, formatDate: String,
     canAccessAdminConsole: () => true, canManageInvites: () => true, $: () => panel,
     api: async (_, options) => {
       if (options?.method === "PUT") {
+        if (Object.hasOwn(options.body, "hidden")) {
+          hidden = options.body.hidden;
+          return { hidden };
+        }
         accepted = options.body.accepted;
         return { accepted };
       }
@@ -109,6 +114,22 @@ test("open review panels refresh quietly and ignore a read started before a loca
   resolveSlowRead(report(true));
   await refresh;
   assert.equal(checked(), false);
+
+  slow = false;
+  accepted = true;
+  await context.syncVisibleReleaseQueue();
+  await context.saveReleaseMark(catalog[0].id, "hidden", true);
+  assert.match(rendered, /已隐藏 <span>\(1\)<\/span>/);
+  assert.doesNotMatch(rendered, /data-release-acceptance/);
+  context.toggleHiddenReleases();
+  assert.equal(checked(), true);
+  assert.match(rendered, /恢复到待发布/);
+  await context.refreshReleaseQueue();
+  assert.match(rendered, /恢复到待发布/);
+  await context.saveReleaseMark(catalog[0].id, "hidden", false);
+  assert.match(rendered, /暂无已隐藏的更新/);
+  context.toggleHiddenReleases();
+  assert.equal(checked(), true);
 });
 
 test("DynamoDB legacy import preserves saved marks and cannot overwrite a concurrent uncheck", async () => {
@@ -134,6 +155,34 @@ test("DynamoDB legacy import preserves saved marks and cannot overwrite a concur
   db.dynamo = store;
   const accepted = await db.acceptedReleaseRevisions(["cleared", "raced", "imported"]);
   assert.deepEqual(accepted, ["old-mark", "imported"]);
+});
+
+test("hiding by feature ID is durable and independent of acceptance revisions", async t => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const { tmpdir } = require("node:os");
+  const { StudyBridgeDatabase } = require("../lib/database");
+  const { LocalStore } = require("../lib/local-store");
+  const root = await fs.mkdtemp(path.join(tmpdir(), "release-visibility-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, "db.json");
+  const db = new StudyBridgeDatabase();
+  db.dynamo = null;
+  db.local = new LocalStore(file);
+  assert.deepEqual(await db.hiddenReleaseIds(), []);
+
+  await Promise.all([
+    db.setReleaseAcceptance("revision-1", true),
+    db.setReleaseHidden("one", true),
+    db.setReleaseHidden("two", true)
+  ]);
+  db.local = new LocalStore(file);
+  assert.deepEqual(await db.hiddenReleaseIds(), ["one", "two"]);
+  assert.deepEqual(await db.acceptedReleaseRevisions(), ["revision-1"]);
+  await db.setReleaseHidden("one", false);
+  assert.deepEqual(await db.hiddenReleaseIds(), ["two"]);
+  assert.deepEqual(await db.hiddenReleaseIds(["one", "three"]), ["two", "three"]);
+  assert.deepEqual(await db.acceptedReleaseRevisions(), ["revision-1"]);
 });
 
 test("private beta sample courses are not a pending main-site feature", () => {

@@ -273,12 +273,18 @@ async function studyVisual(job, source) {
   const value = await db.readMaterial(job.userId, job.courseId, source.materialId);
   return Array.isArray(value) ? value[source.attachmentIndex] : value;
 }
+const pendingStudyProviderRequests = new Set();
 function studyProvider(model) {
-  return (messages, visuals, signal, userId, thinkingEffort) => aiUsage.runOperation(userId, aiUsage.context.getStore()?.operationId, () => {
-    const parts = visuals.flatMap((file) => file.kind === "pdf" && file.dataUrl ? [{ type: "file", file: { filename: file.name, file_data: file.dataUrl } }]
-      : file.kind === "image" && file.dataUrl ? [{ type: "text", text: `Image source: ${file.name}` }, { type: "image_url", image_url: { url: file.dataUrl, detail: "high" } }] : []);
-    return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false, thinkingEffort });
-  });
+  return (messages, visuals, signal, userId, thinkingEffort) => {
+    signal.throwIfAborted();
+    const request = aiUsage.runOperation(userId, aiUsage.context.getStore()?.operationId, () => {
+      const parts = visuals.flatMap((file) => file.kind === "pdf" && file.dataUrl ? [{ type: "file", file: { filename: file.name, file_data: file.dataUrl } }]
+        : file.kind === "image" && file.dataUrl ? [{ type: "text", text: `Image source: ${file.name}` }, { type: "image_url", image_url: { url: file.dataUrl, detail: "high" } }] : []);
+      return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false, thinkingEffort });
+    });
+    pendingStudyProviderRequests.add(request);
+    return request.finally(() => pendingStudyProviderRequests.delete(request));
+  };
 }
 const studyJobs = createStudyJobs({ db, index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
@@ -4476,6 +4482,14 @@ async function shutdown() {
   academicCalendars.stop();
   await schedulePush.stop();
   await studyJobs.stop();
+  if (pendingStudyProviderRequests.size) {
+    // Job cancellation can settle before the metered provider call releases
+    // its reservations. Give those writes time to finish before restarting.
+    await Promise.race([
+      Promise.allSettled(pendingStudyProviderRequests),
+      new Promise((resolve) => setTimeout(resolve, 5000).unref())
+    ]);
+  }
   server.close();
   server.closeAllConnections();
   process.exit(0);

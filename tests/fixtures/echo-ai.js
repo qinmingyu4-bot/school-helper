@@ -33,7 +33,18 @@ globalThis.fetch = async (url, options) => {
     }
     const expectedEffort = input.request.includes("THINKING_HIGH") ? "high" : undefined;
     if (body.reasoning_effort !== expectedEffort) throw new Error("Problem-set answers must retain their requested thinking effort.");
-    await require("node:timers/promises").setTimeout(Number(process.env.TEST_STUDY_DELAY || 250), undefined, { signal: options.signal });
+    const { setTimeout: delay } = require("node:timers/promises");
+    const restartMarker = process.env.TEST_STUDY_RESTART_MARKER;
+    if (restartMarker && input.questions.some(({ id }) => id === "q6")) {
+      require("node:fs").writeFileSync(restartMarker, "provider request in flight");
+      try { await delay(20000, undefined, { signal: options.signal }); }
+      catch (error) {
+        // Leave a deliberate gap between worker cancellation and provider settlement.
+        await delay(100);
+        throw error;
+      }
+    }
+    await delay(Number(process.env.TEST_STUDY_DELAY || 250), undefined, { signal: options.signal });
     const answers = input.questions.map((question) => ({ id: question.id, parts: question.parts.map((id) => {
       const evidence = input.evidence[question.id];
       if (evidence.some((source) => /FOREIGN_(?:COURSE|CHAT)/.test(source.text))) throw new Error("Cross-scope evidence leaked.");

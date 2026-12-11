@@ -451,17 +451,24 @@ const RELEASE_REVIEW_PATH = "/api/internal/beta-release-review";
 const releaseReviewHeaders = { "cache-control": "private, no-store" };
 
 function validReleaseMark(mark) {
-  return typeof mark?.id === "string" && typeof mark.accepted === "boolean" && typeof mark.revision === "string";
+  if (typeof mark?.id !== "string" || typeof mark.revision !== "string") return false;
+  return Object.hasOwn(mark, "hidden")
+    ? typeof mark.hidden === "boolean" && !Object.hasOwn(mark, "accepted")
+    : typeof mark.accepted === "boolean";
 }
 
 async function releaseReviewReport(legacy = []) {
   const report = await inspectReleaseQueue();
   if (!report.pending?.length) return report;
   const previousMarks = new Set(legacy);
-  const accepted = new Set(await db.acceptedReleaseRevisions(
-    report.pending.map(row => row.revision).filter(revision => previousMarks.has(revision))
-  ));
-  return { ...report, pending: report.pending.map(row => ({ ...row, accepted: accepted.has(row.revision) })) };
+  const [acceptedRevisions, hiddenIds] = await Promise.all([
+    db.acceptedReleaseRevisions(report.pending.map(row => row.revision).filter(revision => previousMarks.has(revision))),
+    db.hiddenReleaseIds()
+  ]);
+  const accepted = new Set(acceptedRevisions), hidden = new Set(hiddenIds);
+  return { ...report, pending: report.pending.map(row => ({
+    ...row, accepted: accepted.has(row.revision), hidden: hidden.has(row.id)
+  })) };
 }
 
 async function writeReleaseMark(res, mark) {
@@ -469,6 +476,10 @@ async function writeReleaseMark(res, mark) {
   if (report.unavailable) return sendError(res, 503, "Release inventory unavailable.");
   if (!report.pending.some(row => row.id === mark.id && row.revision === mark.revision)) {
     return sendError(res, 409, "The pending update changed. Refresh the release queue.");
+  }
+  if (Object.hasOwn(mark, "hidden")) {
+    await db.setReleaseHidden(mark.id, mark.hidden);
+    return sendJson(res, 200, { hidden: mark.hidden }, releaseReviewHeaders);
   }
   await db.setReleaseAcceptance(mark.revision, mark.accepted);
   return sendJson(res, 200, { accepted: mark.accepted }, releaseReviewHeaders);
@@ -2502,7 +2513,7 @@ async function routeApi(req, res) {
     if (method === "PUT") {
       if (!feedbackJson(req) || req.headers["x-csrf-token"] !== csrfToken) return sendError(res, 403, "Refresh the release queue.");
       mark = await readJson(req, 2048);
-      if (!validReleaseMark(mark)) return sendError(res, 400, "Invalid acceptance mark.");
+      if (!validReleaseMark(mark)) return sendError(res, 400, "Invalid release update.");
     }
     if (hostedBeta) {
       let result;
@@ -3274,7 +3285,7 @@ async function routeApi(req, res) {
       const access = await betaAccountAccess(email);
       if (!access.grant || access.grant !== body.grant) return sendError(res, 403, "Beta access has changed.");
       if (Object.hasOwn(body, "mark")) {
-        if (!validReleaseMark(body.mark)) return sendError(res, 400, "Invalid acceptance mark.");
+        if (!validReleaseMark(body.mark)) return sendError(res, 400, "Invalid release update.");
         return writeReleaseMark(res, body.mark);
       }
       if (!Array.isArray(body.legacy)) return sendError(res, 400, "Invalid acceptance marks.");

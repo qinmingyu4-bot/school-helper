@@ -177,11 +177,13 @@ test("private beta protects the complete site and revokes existing access across
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     return response.json();
   };
-  const saveMark = (base, session, report, id, accepted, token = report.csrfToken) => fetch(base + queueRoute, {
+  const saveDecision = (base, session, report, id, decision, token = report.csrfToken) => fetch(base + queueRoute, {
     method: "PUT",
     headers: { cookie: session, "content-type": "application/json", "x-csrf-token": token, origin: base },
-    body: JSON.stringify({ id, revision: report.pending.find(row => row.id === id).revision, accepted })
+    body: JSON.stringify({ id, revision: report.pending.find(row => row.id === id).revision, ...decision })
   });
+  const saveMark = (base, session, report, id, accepted, token) =>
+    saveDecision(base, session, report, id, { accepted }, token);
   const reviewerQueue = await readQueue(origin, signedIn);
   const developerQueue = await readQueue(mainOrigin, creator.cookie);
   assert.equal(reviewerQueue.pending.length, 3);
@@ -190,6 +192,15 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true, developerQueue.csrfToken)).status, 403);
   assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true)).status, 200);
   assert.equal(marked(await readQueue(mainOrigin, creator.cookie), "new-mark"), true);
+  const isHidden = (report, id) => report.pending.find(row => row.id === id).hidden;
+  const hide = { hidden: true };
+  assert.equal(isHidden(reviewerQueue, "new-mark"), false);
+  assert.equal((await saveDecision(origin, signedIn, reviewerQueue, "new-mark", hide, developerQueue.csrfToken)).status, 403);
+  assert.equal((await saveDecision(mainOrigin, creator.cookie, developerQueue, "new-mark", { hidden: true, accepted: false })).status, 400);
+  assert.equal((await saveDecision(origin, signedIn, reviewerQueue, "new-mark", hide)).status, 200);
+  const afterHide = await readQueue(mainOrigin, creator.cookie);
+  assert.equal(isHidden(afterHide, "new-mark"), true);
+  assert.equal(marked(afterHide, "new-mark"), true);
   assert.equal((await saveMark(mainOrigin, creator.cookie, developerQueue, "new-mark", false)).status, 200);
   assert.equal(marked(await readQueue(origin, signedIn), "new-mark"), false);
   assert.equal((await saveMark(mainOrigin, creator.cookie, developerQueue, "cleared-mark", false)).status, 200);
@@ -202,6 +213,8 @@ test("private beta protects the complete site and revokes existing access across
   await fs.writeFile(betaCatalog, JSON.stringify(candidates.map(row =>
     row.id === "new-mark" ? { ...row, detail: ["新版本", "New revision"] } : row)));
   assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true)).status, 409);
+  assert.equal((await saveDecision(origin, signedIn, reviewerQueue, "new-mark", { hidden: false })).status, 409);
+  assert.equal(isHidden(await readQueue(mainOrigin, creator.cookie), "new-mark"), true);
   await stop();
   // Simulate an account and an open app session created by the previous beta.
   const dbFile = path.join(dir, "beta.json");
@@ -215,6 +228,10 @@ test("private beta protects the complete site and revokes existing access across
   const me = async cookies => (await (await get("/api/me", cookies)).json()).user;
   assert.equal((await me(signedIn)).role, "co-admin");
   const afterImport = await readQueue(origin, signedIn);
+  assert.equal(isHidden(afterImport, "new-mark"), true);
+  const updatedDeveloperQueue = await readQueue(mainOrigin, creator.cookie);
+  assert.equal((await saveDecision(mainOrigin, creator.cookie, updatedDeveloperQueue, "new-mark", { hidden: false })).status, 200);
+  assert.equal(isHidden(await readQueue(origin, signedIn), "new-mark"), false);
   assert.equal(marked(afterImport, "legacy-mark"), true);
   assert.equal(marked(afterImport, "cleared-mark"), false);
   assert.equal(marked(await readQueue(mainOrigin, creator.cookie), "legacy-mark"), true);

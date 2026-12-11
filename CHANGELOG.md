@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study task preview layout
+
+- Attach the compact task list to the next-task card and match its surface and keyboard focus to the account theme. Opening the list keeps the current chat position and composer in place.
+
 ## Private beta — 2026-12-11 — Exact slide revisions and problem-set restart recovery
 
 - Route eligible exact SB Slides replacements to Terra, with literal preview validation and Sol fallback. Preserve existing Luna assignments.

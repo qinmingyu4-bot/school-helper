@@ -106,14 +106,15 @@
     }
     doc.addEventListener("toggle", (event) => {
       const disclosure = event.target;
-      if (!disclosure.matches?.("[data-usage-disclosure]") || !disclosure.isConnected) return;
+      if (!disclosure.matches?.("[data-usage-disclosure]") || !disclosure.isConnected || disclosure.open === expanded) return;
       expanded = disclosure.open;
+      render();
       if (expanded) void refresh();
     }, true);
     doc.addEventListener("keydown", (event) => {
       const disclosure = event.target.closest?.("[data-usage-disclosure]");
       if (event.key !== "Escape" || !disclosure?.open) return;
-      expanded = false; disclosure.open = false;
+      expanded = false; render();
       disclosure.querySelector("summary").focus({ preventScroll: true });
       event.preventDefault();
     });

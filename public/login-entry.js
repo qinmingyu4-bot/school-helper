@@ -8,6 +8,16 @@
   const feedback = form.querySelector(".auth-feedback");
   const entry = new URL(location.href);
 
+  function timeoutSignal(milliseconds) {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      return AbortSignal.timeout(milliseconds);
+    }
+    if (typeof AbortController === "undefined") return undefined;
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), milliseconds);
+    return controller.signal;
+  }
+
   // Let the existing Office entry capture its share fragment before any OAuth redirect.
   if (new URLSearchParams(entry.hash.slice(1)).has("office")) {
     entry.searchParams.set("authMode", "login");
@@ -24,7 +34,7 @@
     try { sessionStorage.setItem("studybridge.reset-email", identifier.value.includes("@") ? identifier.value.trim() : ""); } catch {}
   });
   google.onclick = () => location.assign("/api/auth/google/start?mode=login");
-  fetch("/api/auth/google/config", { signal: AbortSignal.timeout(10000) })
+  fetch("/api/auth/google/config", { signal: timeoutSignal(10000) })
     .then(response => response.ok ? response.json() : null)
     .then(config => { google.disabled = !config?.enabled; })
     .catch(() => { google.disabled = true; });
@@ -38,7 +48,7 @@
       const response = await fetch("/api/auth/login?view=workspace", {
         method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
         body: JSON.stringify({ identifier: identifier.value, password: document.getElementById("authPassword").value }),
-        signal: AbortSignal.timeout(20000)
+        signal: timeoutSignal(20000)
       });
       const data = await response.json();
       if (!response.ok) {
@@ -46,13 +56,13 @@
         throw new Error(response.status === 429 && seconds > 0
           ? ui.message`登录尝试过于频繁，请在 ${seconds} 秒后重试。` : ui.text(data.error || "登录失败，请重试。"));
       }
-      const session = await fetch("/api/me?view=workspace", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(10000) });
+      const session = await fetch("/api/me?view=workspace", { credentials: "same-origin", cache: "no-store", signal: timeoutSignal(10000) });
       if (session.status === 401) throw new Error(ui.text("浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。"));
       if (!session.ok) throw new Error(ui.text("暂时无法确认登录状态，请检查网络后刷新重试。"));
       if (!data.user?.id || (await session.json()).user?.id !== data.user.id) throw new Error(ui.text("登录状态已变更，请重新登录。"));
       location.replace("/app?page=study" + entry.hash);
     } catch (error) {
-      show(error.name === "TimeoutError" || error instanceof TypeError ? ui.text("暂时无法确认登录状态，请检查网络后刷新重试。") : error.message);
+      show(error.name === "TimeoutError" || error.name === "AbortError" || error instanceof TypeError ? ui.text("暂时无法确认登录状态，请检查网络后刷新重试。") : error.message);
       submit.disabled = false;
     }
   });

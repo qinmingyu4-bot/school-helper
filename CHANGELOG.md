@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.39.0 — 2026-12-11 — Six accepted Study, billing and console updates
+
+- MINOR from 1.38.1. Add course material deletion, pending update visibility and the Study allowance card, improve mobile reading, recover unfinished Plus orders and support sign-in on older browsers.
+
 ## 1.38.1 — 2026-12-11 — Default SB IDs for existing accounts
 
 - Automatically assign a persistent SB ID to accounts that never received one. Users can customize it in Settings → Account and profile.

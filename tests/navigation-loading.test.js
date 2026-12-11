@@ -5,6 +5,21 @@ const { test } = require("node:test");
 const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
 const loaders = source.slice(source.indexOf("  const studyHistoryCache ="), source.indexOf("  function stopClassmatesLive()"));
 
+test("Study puts the expandable allowance card between Main chat and My courses", () => {
+  const directory = source.slice(source.indexOf("  function studySidebarHtml()"), source.indexOf("  function studyCourseDialog("));
+  const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function upcomingBanner()"));
+  const markup = vm.runInNewContext(`${directory}\nstudySidebarHtml()`, {
+    ui: require("../public/i18n"), state: { mode: "student", courses: [], activeCourseId: "course" },
+    courseChats: { visibleCourses: (courses) => courses }, chatSpaces: require("../public/chat-spaces"),
+    isGeneralChat: () => false, esc: (value) => String(value ?? ""),
+    usageView: { disclosureHtml: () => "<details data-usage-disclosure></details>" },
+    learningStyleStatus: () => "", prefBox: () => "", learningStyle: { summary: () => "" },
+    getLearningStyleEditor: () => ({ saver: { snapshot: () => ({ draft: {} }) } })
+  });
+  assert.match(markup, /directory-main-chat[\s\S]*?<\/button>\s*<details data-usage-disclosure><\/details>\s*<div class="directory-section-title"/);
+  assert.doesNotMatch(studyPage, /usageView|open-ai-usage|data-usage-summary/);
+});
+
 test("hidden mobile Study coalesces incoming reply paints and restores the final text on reopen", () => {
   let view = "menu", queries = 0, composerResizes = 0, removed = false;
   const paints = [];
@@ -561,6 +576,47 @@ test("slow materials and calendar do not block history or discard a draft on arr
   assert.equal(h.state.studyDocsLoading, false);
   assert.equal(h.draft(), "Keep typing"); assert.equal(h.renders.length, renders);
   assert.equal(materials, 2); assert.equal(schedule, 1);
+});
+
+test("confirmed material deletion updates both chats and rejects an older materials response", async () => {
+  const h = harness(["/api/courses/kept/documents?summary=1"]);
+  const docs = [{ id: "remove", title: "Lecture.pdf" }, { id: "keep", title: "Notes" }];
+  const messages = [{ id: "history" }];
+  Object.assign(h.state, { page: "study", activeCourseId: "kept", activeConversationId: "second",
+    studyHistoryKey: h.context.studyReplyKey("alice", "kept", "second"), docs, messages });
+  h.context.rememberStudyHistory();
+  h.state.activeConversationId = "default";
+  h.state.studyHistoryKey = h.context.studyReplyKey();
+  h.context.rememberStudyHistory();
+  h.type("Unsent question");
+
+  h.context.courseMaterials = () => h.state.docs;
+  h.context.$ = () => ({ open: true, querySelectorAll: () => [], querySelector: () => null });
+  const read = h.context.api;
+  h.context.api = async (path, options) => {
+    if (options?.method !== "DELETE") return read(path);
+    h.requests.push({ path, method: options.method });
+    return { ok: true };
+  };
+  h.context.studyCourseDialog = async () => null;
+  await h.context.deleteStudyMaterial("remove");
+  assert.equal(h.state.docs, docs);
+  assert.equal(h.requests.length, 0);
+
+  const loading = h.context.loadStudyMaterials("kept", () => true);
+  h.context.studyCourseDialog = ({ submit }) => submit();
+  await h.context.deleteStudyMaterial("remove");
+  assert.deepEqual(h.requests[1], { path: "/api/courses/kept/documents/remove", method: "DELETE" });
+  h.requests[0].resolve({ documents: docs });
+  await loading;
+  assert.deepEqual(Array.from(h.state.docs, doc => doc.id), ["keep"]);
+  assert.equal(h.state.messages, messages);
+  assert.equal(h.draft(), "Unsent question");
+  assert.equal(h.renders.length, 0);
+
+  h.state.activeConversationId = "second";
+  h.context.restoreStudyHistory();
+  assert.deepEqual(Array.from(h.state.docs, doc => doc.id), ["keep"]);
 });
 
 test("material and calendar failures leave chat usable and material retry recovers independently", async () => {

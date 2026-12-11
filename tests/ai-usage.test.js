@@ -108,6 +108,53 @@ test("usage UI displays reset, balance, estimates and gated upgrade in both lang
   ui.setLanguage("zh-CN");
 });
 
+test("the main menu and Study directory share the allowance and disclosure state", async (t) => {
+  const { create } = require("../public/ai-usage");
+  const menuBalance = { textContent: "" };
+  let directoryBalance = { textContent: "" };
+  const disclosures = Array.from({ length: 2 }, () => ({
+    open: false, isConnected: true, matches: (selector) => selector === "[data-usage-disclosure]"
+  }));
+  const handlers = new Map();
+  let userId = "student";
+  let usage = { userId, remainingUsd: 0.375, limitUsd: 0.5 };
+  const view = create({
+    getUser: () => ({ id: userId }),
+    request: async () => ({ usage }),
+    doc: {
+      addEventListener: (name, handler) => handlers.set(name, handler),
+      querySelectorAll: (selector) => ({
+        "[data-usage-disclosure]": disclosures,
+        "[data-usage-summary]": [menuBalance, directoryBalance]
+      })[selector] || []
+    }
+  });
+  t.after(() => view.stop());
+  await view.refresh();
+  assert.equal(directoryBalance.textContent, "剩余 75%");
+  assert.equal(menuBalance.textContent, directoryBalance.textContent);
+  disclosures[1].open = true;
+  handlers.get("toggle")({ target: disclosures[1] });
+  assert.equal(disclosures[0].open, true);
+  disclosures[0].open = false;
+  handlers.get("toggle")({ target: disclosures[0] });
+  assert.equal(disclosures[1].open, false);
+  directoryBalance = { textContent: "" };
+  view.sync();
+  assert.equal(directoryBalance.textContent, "剩余 75%");
+  usage = { ...usage, remainingUsd: 0 };
+  await view.refresh(true);
+  assert.equal(directoryBalance.textContent, "剩余 0%");
+  assert.equal(menuBalance.textContent, directoryBalance.textContent);
+  userId = "co-admin";
+  usage = { userId, unlimited: true };
+  const accountChange = view.refresh();
+  assert.equal(directoryBalance.textContent, "—");
+  await accountChange;
+  assert.equal(directoryBalance.textContent, "不限额");
+  assert.equal(menuBalance.textContent, directoryBalance.textContent);
+});
+
 for (const dynamo of [false, true]) test(`${dynamo ? "DynamoDB" : "local"} allowance polling is read-only until reconciliation is needed`, async (t) => {
   const f = await fixture(t, dynamo), s = f.service;
   const ticket = await s.reserve("alice", 10000);

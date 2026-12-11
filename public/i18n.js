@@ -19,7 +19,7 @@
     if (language !== "en" || typeof source !== "string") return source;
     const placeholders = [];
     const key = source.trim().replace(/\uE000(\d+)\uE001/g, (token) => `{${placeholders.push(token) - 1}}`);
-    if (!Object.hasOwn(english, key)) return source;
+    if (!Object.prototype.hasOwnProperty.call(english, key)) return source;
     const translated = english[key].replace(/\{(\d+)\}/g, (token, index) => placeholders[index] ?? token);
     return source.slice(0, source.length - source.trimStart().length) + translated + source.slice(source.trimEnd().length);
   }
@@ -56,7 +56,7 @@
     function bind(node, property) {
       const initial = node[property];
       const key = initial.trim();
-      const source = Object.hasOwn(english, key) ? initial : originals.has(key) ? initial.replace(key, originals.get(key)) : null;
+      const source = Object.prototype.hasOwnProperty.call(english, key) ? initial : originals.has(key) ? initial.replace(key, originals.get(key)) : null;
       if (source === null) return;
       let previous = initial;
       bindings.push(() => {

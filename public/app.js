@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.38.1";
+  const VERSION = "1.39.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -731,7 +731,12 @@
     const materials = courseMaterials();
     const status = state.studyDocsError ? ui.html`<p class="muted" role="status">课程资料暂时无法刷新，聊天仍可使用。<button data-action="retry-study-materials">重试加载</button></p>`
       : state.studyDocsLoading && !materials.length ? ui.html`<p class="muted" role="status">正在加载课程资料…</p>` : "";
-    return status + (materials.length ? materials.map(doc => `<button type="button" class="mini-row study-material-open" data-action="open-study-material" data-id="${esc(doc.id)}"><b>${esc(doc.title)}</b><small>${esc(doc.blankNote ? ui.text("空白笔记") : doc.type || "Note")}</small></button>`).join("")
+    return status + (materials.length ? materials.map(doc => `
+      <div class="study-material-entry">
+        <button type="button" class="study-material-open" data-action="open-study-material" data-id="${esc(doc.id)}"><b>${esc(doc.title)}</b><small>${esc(doc.blankNote ? ui.text("空白笔记") : doc.type || "Note")}</small></button>
+        <button type="button" class="study-side-icon study-material-delete" data-action="delete-study-material" data-id="${esc(doc.id)}"
+          aria-label="${esc(ui.message`删除课程资料：${doc.title}`)}" title="${esc(ui.text("删除课程资料"))}"><svg aria-hidden="true"><use href="/classmates-icons.svg#trash"></use></svg></button>
+      </div>`).join("")
       : status ? "" : ui.html`<p class="muted">暂无课程资料</p>`);
   }
   function updateStudyMaterials() {
@@ -740,7 +745,10 @@
     const count = courseMaterials().length;
     for (const badge of root.querySelectorAll("[data-material-count]")) badge.textContent = count;
     section.querySelector(".section-title span").textContent = count;
-    section.querySelector(".study-material-list").innerHTML = studyMaterialListHtml();
+    const list = section.querySelector(".study-material-list");
+    const scrollTop = list.scrollTop;
+    list.innerHTML = studyMaterialListHtml();
+    list.scrollTop = scrollTop;
   }
   function updateStudySchedule() {
     const banner = root.querySelector(".study-workspace .deadline-banner");
@@ -749,7 +757,7 @@
 
   function studyMaterialsDialogHtml() {
     return ui.html`<dialog id="courseMaterials" data-doc-dropzone="true" closedby="any" class="side-section study-materials" aria-labelledby="courseMaterialsLabel" data-owner="${esc(state.user.id)}" data-course="${esc(state.activeCourseId)}" data-lang="${ui.getLanguage()}">
-        <div class="section-title"><b id="courseMaterialsLabel">课程资料</b><span>${courseMaterials().length}</span><button type="button" data-action="close-course-materials">关闭</button></div>
+        <div class="section-title"><b id="courseMaterialsLabel">课程资料</b><span aria-live="polite">${courseMaterials().length}</span><button type="button" data-action="close-course-materials">关闭</button></div>
         <textarea id="docText" aria-label="课程资料内容" rows="3" placeholder="粘贴课程大纲、笔记或作业要求"></textarea>
         <div class="study-material-row">
           <input id="docTitle" aria-label="资料标题" placeholder="资料标题（选填）">
@@ -774,6 +782,7 @@
           <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H9l-5 2 1.2-4.5A7.5 7.5 0 0 1 11.5 4h1a7.5 7.5 0 0 1 7.5 7.5Z"/><path d="M9 10h7m-7 3h4"/></svg></i>
           <b>${ui.text(chatSpaces.general.name)}</b><small>${ui.text(chatSpaces.general.term)}</small>
         </button>
+        ${state.mode === "student" ? usageView.disclosureHtml() : ""}
         <div class="directory-section-title"><b>我的课程</b><button type="button" data-action="add-course"><i aria-hidden="true">＋</i>新增课程</button></div>
         <div class="course-list">
           ${courses.length ? courses.map(courseFolderHtml).join("") : ui.html`<p class="muted">还没有课程。导入课表可自动添加，也可点击新增。</p>`}
@@ -2801,26 +2810,44 @@
     const view = releaseQueueView.owner === state.user?.id ? releaseQueueView : {};
     const data = view.report;
     const en = ui.getLanguage() === "en", lang = en ? 1 : 0;
-    const status = view.error ? ui.text("验收标记未确认，请重新核对。")
+    const status = view.error === "hidden" ? ui.text("隐藏状态未确认，请重新核对。")
+      : view.error ? ui.text("验收标记未确认，请重新核对。")
+      : view.saving === "hidden" ? ui.text("正在保存隐藏状态…")
       : view.saving ? ui.text("正在保存验收标记…")
       : data?.unavailable === "production" ? ui.text("暂时无法核对正式服版本。")
       : data?.unavailable === "beta" ? ui.text("暂时无法读取测试服清单。")
       : data?.unavailable ? ui.text("暂时无法读取发布状态。")
       : data ? ui.message`已核对正式版 ${data.version} · ${formatDate(data.checkedAt)}` : ui.text("正在核对发布状态…");
     const pending = data?.pending;
+    const hidden = pending?.filter(row => row.hidden) || [];
+    const visible = pending?.filter(row => !row.hidden) || [];
+    const showHidden = Boolean(view.showHidden);
+    const rows = showHidden ? hidden : visible;
+    const canHide = pending?.every(row => typeof row.hidden === "boolean");
+    const disabled = view.loading || view.saving || view.error ? "disabled" : "";
+    const visibilityLabel = ui.text(showHidden ? "恢复到待发布" : "隐藏");
+    const empty = ui.text(showHidden ? "暂无已隐藏的更新。" : hidden.length ? "当前列表没有待发布更新。" : "测试服中的更新均已发布。");
     return ui.html`<section class="admin-management release-queue" id="adminReleaseQueue" aria-labelledby="releaseQueueTitle">
       <div class="admin-section">
-        <div class="section-title"><div><h2 id="releaseQueueTitle">待发布更新 ${pending ? `<small>(${pending.length})</small>` : ""}</h2>
-        <small role="status">${esc(status)}</small></div><button type="button" data-action="refresh-release-queue" ${view.loading || view.saving ? "disabled" : ""}>重新核对</button></div>
-        ${pending?.length ? `<ul class="release-list">${pending.map(row => ui.html`<li>
+        <div class="section-title"><div><h2 id="releaseQueueTitle">${esc(ui.text("待发布更新"))} ${pending ? `<small>(${visible.length})</small>` : ""}</h2>
+        <small role="status">${esc(status)}</small></div><div class="release-queue-controls">
+          ${canHide ? ui.html`<button type="button" data-action="toggle-hidden-releases" aria-pressed="${showHidden}" aria-controls="releaseQueueItems">已隐藏 <span>(${hidden.length})</span></button>` : ""}
+          <button type="button" data-action="refresh-release-queue" ${view.loading || view.saving ? "disabled" : ""}>重新核对</button>
+        </div></div>
+        <div id="releaseQueueItems">
+        ${rows.length ? `<ul class="release-list">${rows.map(row => ui.html`<li>
           <div class="admin-record-details"><b>${esc(row.title[lang])}</b><p class="admin-record-note">${esc(row.detail[lang])}</p>
           <div class="admin-record-meta"><span>${esc(row.area[lang])}</span>${row.commit ? `<a href="https://github.com/qinmingyu4-bot/school-helper/commit/${esc(row.commit)}" target="_blank" rel="noopener noreferrer">${esc(ui.text("提交"))} ${esc(row.commit.slice(0,7))}</a>` : ""}</div></div>
           <div class="release-timing"><span>${esc(ui.text("首次上测试服"))} <time datetime="${esc(row.betaDate)}">${esc(row.betaDate)}</time></span>
           <small>${esc(row.days === 0 ? ui.text("今天进入测试") : ui.message`已等待 ${row.days} 天`)}</small>
-          <label class="release-acceptance"><input type="checkbox" data-release-acceptance="${esc(row.id)}"
+          <div class="release-row-actions"><label class="release-acceptance"><input type="checkbox" data-release-acceptance="${esc(row.id)}"
             aria-label="${esc(ui.text("已验收") + " · " + row.title[lang])}" ${row.accepted ? "checked" : ""}
-            ${view.loading || view.saving || view.error ? "disabled" : ""}>${esc(ui.text("已验收"))}</label></div>
-        </li>`).join("")}</ul>` : pending ? ui.html`<p class="muted">测试服中的更新均已发布。</p>` : ""}
+            ${disabled}>${esc(ui.text("已验收"))}</label>
+            ${canHide ? `<button type="button" data-action="set-release-visibility" data-release-visibility="${esc(row.id)}"
+              aria-label="${esc(visibilityLabel + " · " + row.title[lang])}" ${disabled}>${esc(visibilityLabel)}</button>` : ""}
+          </div></div>
+        </li>`).join("")}</ul>` : pending ? `<p class="muted">${esc(empty)}</p>` : ""}
+        </div>
       </div></section>`;
   }
 
@@ -2830,30 +2857,51 @@
     if (panel) panel.outerHTML = releaseQueueHtml();
   }
 
-  async function saveReleaseAcceptance(input) {
+  const releaseHiddenTab = '[data-action="toggle-hidden-releases"]';
+  const releaseRefreshButton = '[data-action="refresh-release-queue"]';
+  const releaseRowControl = (attribute, id) => `[data-release-${attribute}="${CSS.escape(id)}"]`;
+
+  function toggleHiddenReleases() {
+    const view = releaseQueueView;
+    view.showHidden = !view.showHidden;
+    paintReleaseQueue(view);
+    $("adminReleaseQueue")?.querySelector(releaseHiddenTab)?.focus({ preventScroll: true });
+  }
+
+  function saveReleaseAcceptance(input) {
+    return saveReleaseMark(input.dataset.releaseAcceptance, "accepted", input.checked);
+  }
+
+  async function saveReleaseMark(id, field, value) {
     const view = { ...releaseQueueView };
-    const row = view.report?.pending?.find(item => item.id === input.dataset.releaseAcceptance);
+    const pending = view.report?.pending;
+    const row = pending?.find(item => item.id === id);
     if (!row || view.owner !== state.user?.id || view.saving || view.loading || view.error) return;
+    const visibility = field === "hidden";
+    const siblings = visibility ? pending.filter(item => Boolean(item.hidden) === Boolean(row.hidden)) : [];
+    const index = siblings.indexOf(row);
+    const next = siblings[index + 1] || siblings[index - 1];
     releaseQueueView = view;
-    const previous = row.accepted;
-    const accepted = input.checked;
-    row.accepted = accepted;
-    view.saving = true;
+    const previous = row[field];
+    if (!visibility) row.accepted = value;
+    view.saving = field;
     paintReleaseQueue(view);
     try {
       const result = await api("/api/admin/release-queue", {
         method: "PUT", headers: { "x-csrf-token": view.report.csrfToken },
-        body: { id: row.id, revision: row.revision, accepted }
+        body: { id: row.id, revision: row.revision, [field]: value }
       });
-      row.accepted = result.accepted;
+      row[field] = result[field];
     } catch {
-      row.accepted = previous;
-      view.error = true;
+      row[field] = previous;
+      view.error = field;
     } finally {
       view.saving = false;
       paintReleaseQueue(view);
       if (view === releaseQueueView && state.user?.id === view.owner && document.activeElement === document.body) {
-        const selector = view.error ? '[data-action="refresh-release-queue"]' : `[data-release-acceptance="${CSS.escape(row.id)}"]`;
+        const selector = view.error ? releaseRefreshButton : visibility
+          ? next ? releaseRowControl("visibility", next.id) : releaseHiddenTab
+          : releaseRowControl("acceptance", row.id);
         $("adminReleaseQueue")?.querySelector(selector)?.focus({ preventScroll: true });
       }
     }
@@ -2862,7 +2910,8 @@
   async function refreshReleaseQueue() {
     const owner = state.user?.id;
     if (!canAccessAdminConsole() || (releaseQueueView.owner === owner && (releaseQueueView.loading || releaseQueueView.saving))) return;
-    const view = { owner, loading: true, report: releaseQueueView.owner === owner ? releaseQueueView.report : null };
+    const sameOwner = releaseQueueView.owner === owner;
+    const view = { owner, loading: true, report: sameOwner ? releaseQueueView.report : null, showHidden: sameOwner && releaseQueueView.showHidden };
     releaseQueueView = view;
     paintReleaseQueue(view);
     try { view.report = await api("/api/admin/release-queue"); }
@@ -2883,17 +2932,20 @@
       const snapshot = ({ version, pending, unavailable, csrfToken } = {}) => JSON.stringify([version, pending, unavailable, csrfToken]);
       if (!view.error && snapshot(report) === snapshot(view.report || undefined)) return;
       const focused = panel.contains(document.activeElement) ? document.activeElement : null;
-      const row = focused?.dataset.releaseAcceptance;
-      const refresh = focused?.dataset.action === "refresh-release-queue";
       // Keep keyboard position while applying changes from another reviewer.
-      if (focused && !row && !refresh) return;
+      const controls = focused?.dataset;
+      const selector = controls?.releaseAcceptance ? releaseRowControl("acceptance", controls.releaseAcceptance)
+        : controls?.releaseVisibility ? releaseRowControl("visibility", controls.releaseVisibility)
+        : controls?.action === "toggle-hidden-releases" ? releaseHiddenTab
+        : controls?.action === "refresh-release-queue" ? releaseRefreshButton : "";
+      if (focused && !selector) return;
       view.report = report;
       view.error = false;
       paintReleaseQueue(view);
       if (focused) {
-        const selector = row ? `[data-release-acceptance="${CSS.escape(row)}"]` : '[data-action="refresh-release-queue"]';
         const nextPanel = $("adminReleaseQueue");
-        (nextPanel?.querySelector(selector) || nextPanel?.querySelector('[data-action="refresh-release-queue"]'))?.focus({ preventScroll: true });
+        (nextPanel?.querySelector(selector) || nextPanel?.querySelector(releaseHiddenTab) ||
+          nextPanel?.querySelector(releaseRefreshButton))?.focus({ preventScroll: true });
       }
     } catch { /* Retain visible marks on a transient background failure. */ }
     finally { if (releaseQueuePolling === view) releaseQueuePolling = null; }
@@ -3004,6 +3056,42 @@
 
   const studyHistoryCache = new Map();
   const emptyCourseChatLoads = new Map();
+  async function deleteStudyMaterial(documentId) {
+    const { activeCourseId: courseId, user } = state;
+    if (!user || state.page !== "study" || isGeneralChat()) return;
+    const materials = courseMaterials();
+    const index = materials.findIndex(doc => doc.id === documentId);
+    if (index < 0) return;
+    const deleted = await studyCourseDialog({
+      title: ui.text("删除课程资料"),
+      description: ui.message`删除“${materials[index].title}”及其课堂批注？此操作无法撤销。`,
+      submitLabel: ui.text("删除课程资料"),
+      submit: () => {
+        if (state.user?.id !== user.id) throw new Error(ui.text("登录状态已变更，请重新登录。"));
+        return api(`/api/courses/${encodeURIComponent(courseId)}/documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
+      }
+    });
+    if (state.user?.id !== user.id) return;
+    if (deleted?.ok) {
+      for (const [key, saved] of studyHistoryCache) {
+        const [owner, course] = JSON.parse(key);
+        if (owner === user.id && course === courseId) saved.docs = saved.docs.filter(doc => doc.id !== documentId);
+      }
+    }
+    if (state.page !== "study" || state.activeCourseId !== courseId) return;
+    if (deleted?.ok) {
+      state.docs = state.docs.filter(doc => doc.id !== documentId);
+      updateStudyMaterials();
+      void root.querySelector(".chat-file-library")?.refreshFiles?.();
+    }
+    const dialog = $("courseMaterials");
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    if (!deleted?.ok) return;
+    const buttons = dialog.querySelectorAll('[data-action="delete-study-material"]');
+    (buttons[Math.min(index, buttons.length - 1)] || dialog.querySelector('[data-action="close-course-materials"]'))?.focus({ preventScroll: true });
+  }
+
   function rememberStudyHistory() {
     const key = studyReplyKey();
     if (state.studyHistoryKey !== key) return;
@@ -3129,14 +3217,14 @@
   }
 
   async function loadStudyMaterials(courseId, isCurrent) {
-    const docsAtStart = [...state.docs];
+    const docsAtStart = state.docs;
     state.studyDocsLoading = true; state.studyDocsError = false;
     updateStudyMaterials();
     try {
       const data = await api(`/api/courses/${encodeURIComponent(courseId)}/documents?summary=1`);
       if (!isCurrent() || state.activeCourseId !== courseId) return;
       if (!Array.isArray(data.documents)) throw new Error("Invalid course materials");
-      if (state.docs.length !== docsAtStart.length || state.docs.some((doc, index) => doc !== docsAtStart[index])) return;
+      if (state.docs !== docsAtStart) return;
       state.docs = data.documents;
       rememberStudyHistory();
     } catch {
@@ -3964,6 +4052,10 @@
         });
         return;
       }
+      if (action === "delete-study-material") {
+        await deleteStudyMaterial(button.dataset.id);
+        return;
+      }
       if (action === "retry-study-materials") {
         const userId = state.user.id, generation = pageLoadGeneration;
         await loadStudyMaterials(state.activeCourseId, () => state.user?.id === userId && pageLoadGeneration === generation && state.page === "study");
@@ -4594,6 +4686,10 @@
         return;
       }
       if (action === "refresh-release-queue") return refreshReleaseQueue();
+      if (action === "toggle-hidden-releases") return toggleHiddenReleases();
+      if (action === "set-release-visibility") {
+        return saveReleaseMark(button.dataset.releaseVisibility, "hidden", !releaseQueueView.showHidden);
+      }
       if (action === "admin-refresh") {
         state.status = await api("/api/admin/system-status?probe=1");
         await loadPage("admin");
@@ -4866,7 +4962,8 @@
     if (materials && oldMaterials && materials.dataset.owner === oldMaterials.dataset.owner
       && materials.dataset.course === oldMaterials.dataset.course && materials.dataset.lang === oldMaterials.dataset.lang) {
       for (const id of ["docText", "docTitle", "docFile"]) $(id).replaceWith(oldMaterials.querySelector("#" + id));
-      if (reopenMaterials) materials.showModal();
+      // The material action restores its panel after its confirmation closes.
+      if (reopenMaterials && !document.querySelector(".study-course-dialog[open]")) materials.showModal();
     }
     syncCourseUploadControls();
     if (preferencesOpen && previousSidebar?.dataset.sidebarContext === root.querySelector(".sidebar")?.dataset.sidebarContext) {

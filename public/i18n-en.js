@@ -90,6 +90,13 @@ Co-admin 工作台|Co-admin console
 正在保存验收标记…|Saving acceptance…
 验收标记未确认，请重新核对。|Could not confirm the mark. Refresh to check its status.
 待发布更新|Pending releases
+隐藏|Hide
+已隐藏|Hidden
+恢复到待发布|Restore to pending
+暂无已隐藏的更新。|No hidden updates.
+当前列表没有待发布更新。|No updates in the current list.
+正在保存隐藏状态…|Saving visibility…
+隐藏状态未确认，请重新核对。|Could not confirm visibility. Check again.
 首次上测试服|First on beta
 今天进入测试|On beta today
 已等待 {0} 天|{0} days on beta

@@ -1,5 +1,22 @@
 [
   {
+    "id": "hide-pending-updates",
+    "commit": "666be2f887c55c38d86eca3971301c769c0d5498",
+    "betaDate": "2026-12-11",
+    "area": [
+      "工作台",
+      "Admin console"
+    ],
+    "title": [
+      "隐藏待发布更新",
+      "Hide pending updates"
+    ],
+    "detail": [
+      "暂缓验收的更新可先隐藏，顶部「已隐藏」可查看或恢复。隐藏和恢复保留验收标记。",
+      "Hide deferred updates and restore them from the Hidden view while keeping their acceptance marks."
+    ]
+  },
+  {
     "id": "main-chat-ai-allowance",
     "commit": "3c277ab540e004e1bb22f46d0fb528ff981c447f",
     "betaDate": "2026-12-11",

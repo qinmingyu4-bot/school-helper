@@ -22,6 +22,7 @@ test("private beta protects the complete site and revokes existing access across
   const roleKey = randomBytes(32).toString("hex");
   const queueRoute = "/api/admin/release-queue";
   const internalReview = "/api/internal/beta-release-review";
+  const legacyReleaseReview = path.join(dir, "legacy-release-review");
   const betaCatalog = path.join(dir, "beta-updates.json");
   const common = require("../releases/beta-updates.json")[0];
   const candidates = ["new-mark", "legacy-mark", "cleared-mark"].map(id => ({ ...common, id }));
@@ -55,7 +56,8 @@ test("private beta protects the complete site and revokes existing access across
   await fs.writeFile(config, `APP_BASE_URL=${origin}\nBETA_DATA_DIR="${dir}"\nBETA_OWNER_EMAIL=${owner}\nBETA_ROLE_ORIGIN=${mainOrigin}\nBETA_ROLE_KEY=${roleKey}\nGOOGLE_CLIENT_ID=test-client\nGOOGLE_CLIENT_SECRET=test-secret\nOPENAI_API_KEY=test-only\nOPENAI_WEB_SEARCH=false\n`);
   const start = async () => {
     const child = spawn(process.execPath, ["--require", path.resolve(__dirname, "fixtures/beta-providers.js"), path.resolve(__dirname, "../scripts/start-private-beta.js")],
-      { env: { ...process.env, NODE_ENV: "test", BETA_CONFIG_FILE: config, LOCAL_DB_FILE: path.join(dir, "production.json") }, stdio: ["ignore", "pipe", "pipe"] });
+      { env: { ...process.env, NODE_ENV: "test", BETA_CONFIG_FILE: config,
+        BETA_LEGACY_RELEASE_REVIEW_FILE: legacyReleaseReview, LOCAL_DB_FILE: path.join(dir, "production.json") }, stdio: ["ignore", "pipe", "pipe"] });
     const exited = once(child, "exit");
     const stop = async () => { child.kill(); await exited; };
     t.after(stop);
@@ -177,11 +179,13 @@ test("private beta protects the complete site and revokes existing access across
     assert.equal(response.headers.get("cache-control"), "private, no-store");
     return response.json();
   };
-  const saveMark = (base, session, report, id, accepted, token = report.csrfToken) => fetch(base + queueRoute, {
+  const saveDecision = (base, session, report, id, decision, token = report.csrfToken) => fetch(base + queueRoute, {
     method: "PUT",
     headers: { cookie: session, "content-type": "application/json", "x-csrf-token": token, origin: base },
-    body: JSON.stringify({ id, revision: report.pending.find(row => row.id === id).revision, accepted })
+    body: JSON.stringify({ id, revision: report.pending.find(row => row.id === id).revision, ...decision })
   });
+  const saveMark = (base, session, report, id, accepted, token) =>
+    saveDecision(base, session, report, id, { accepted }, token);
   const reviewerQueue = await readQueue(origin, signedIn);
   const developerQueue = await readQueue(mainOrigin, creator.cookie);
   assert.equal(reviewerQueue.pending.length, 3);
@@ -190,6 +194,25 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true, developerQueue.csrfToken)).status, 403);
   assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true)).status, 200);
   assert.equal(marked(await readQueue(mainOrigin, creator.cookie), "new-mark"), true);
+  const isHidden = (report, id) => report.pending.find(row => row.id === id).hidden;
+  const hide = { hidden: true };
+  assert.equal(isHidden(reviewerQueue, "new-mark"), false);
+  assert.equal((await saveDecision(origin, signedIn, reviewerQueue, "new-mark", hide, developerQueue.csrfToken)).status, 403);
+  assert.equal((await saveDecision(mainOrigin, creator.cookie, developerQueue, "new-mark", { hidden: true, accepted: false })).status, 400);
+  await fs.writeFile(legacyReleaseReview, "");
+  assert.equal((await saveDecision(origin, signedIn, reviewerQueue, "new-mark", hide)).status, 200);
+  const betaHidden = await readQueue(origin, signedIn);
+  assert.equal(isHidden(betaHidden, "new-mark"), true);
+  assert.equal(marked(betaHidden, "new-mark"), true);
+  assert.equal(isHidden(await readQueue(mainOrigin, creator.cookie), "new-mark"), false);
+  assert.equal((await saveDecision(origin, signedIn, betaHidden, "new-mark", { hidden: false })).status, 200);
+  assert.equal(isHidden(await readQueue(origin, signedIn), "new-mark"), false);
+  assert.equal((await saveDecision(origin, signedIn, betaHidden, "new-mark", hide)).status, 200);
+  await fs.unlink(legacyReleaseReview);
+  assert.equal(isHidden(await readQueue(origin, signedIn), "new-mark"), true);
+  const afterHide = await readQueue(mainOrigin, creator.cookie);
+  assert.equal(isHidden(afterHide, "new-mark"), true);
+  assert.equal(marked(afterHide, "new-mark"), true);
   assert.equal((await saveMark(mainOrigin, creator.cookie, developerQueue, "new-mark", false)).status, 200);
   assert.equal(marked(await readQueue(origin, signedIn), "new-mark"), false);
   assert.equal((await saveMark(mainOrigin, creator.cookie, developerQueue, "cleared-mark", false)).status, 200);
@@ -202,6 +225,8 @@ test("private beta protects the complete site and revokes existing access across
   await fs.writeFile(betaCatalog, JSON.stringify(candidates.map(row =>
     row.id === "new-mark" ? { ...row, detail: ["新版本", "New revision"] } : row)));
   assert.equal((await saveMark(origin, signedIn, reviewerQueue, "new-mark", true)).status, 409);
+  assert.equal((await saveDecision(origin, signedIn, reviewerQueue, "new-mark", { hidden: false })).status, 409);
+  assert.equal(isHidden(await readQueue(mainOrigin, creator.cookie), "new-mark"), true);
   await stop();
   // Simulate an account and an open app session created by the previous beta.
   const dbFile = path.join(dir, "beta.json");
@@ -215,6 +240,10 @@ test("private beta protects the complete site and revokes existing access across
   const me = async cookies => (await (await get("/api/me", cookies)).json()).user;
   assert.equal((await me(signedIn)).role, "co-admin");
   const afterImport = await readQueue(origin, signedIn);
+  assert.equal(isHidden(afterImport, "new-mark"), true);
+  const updatedDeveloperQueue = await readQueue(mainOrigin, creator.cookie);
+  assert.equal((await saveDecision(mainOrigin, creator.cookie, updatedDeveloperQueue, "new-mark", { hidden: false })).status, 200);
+  assert.equal(isHidden(await readQueue(origin, signedIn), "new-mark"), false);
   assert.equal(marked(afterImport, "legacy-mark"), true);
   assert.equal(marked(afterImport, "cleared-mark"), false);
   assert.equal(marked(await readQueue(mainOrigin, creator.cookie), "legacy-mark"), true);

@@ -1,5 +1,10 @@
 # Changelog
 
+## Private beta — 2026-12-11 — Today’s checklist in Study
+
+- Open the checklist in a side panel and expand it to a full timeline. Returning from either view keeps the current chat and draft.
+- Move finished tasks to the completed section at the bottom and undo completion from either view. The Schedule entry opens the full timeline.
+
 ## Private beta — 2026-12-11 — Workbench navigation
 
 - Return directly to the user main navigation from both the developer console and the Co-admin workbench.

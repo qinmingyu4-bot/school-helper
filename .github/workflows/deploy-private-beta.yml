@@ -45,6 +45,7 @@ jobs:
       - run: node "$RUNNER_TEMP/office-test/node_modules/playwright/cli.js" install --with-deps chromium
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/office-collaboration.cjs
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/study-reply-illustrations.cjs
+      - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node --test tests/browser/today-checklist.cjs
 
   deploy:
     needs: [verify, browser]

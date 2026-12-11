@@ -75,3 +75,35 @@ test('render escapes imported content and exposes course and learning links in b
   ui.setLanguage('en');
   try { assert.match(daily.render(items, []), /Today's|Today/); } finally { ui.setLanguage('zh-CN'); }
 });
+
+test('both checklist views move completed tasks to the bottom and keep timed work in chronological order', () => {
+  const today = '2026-12-11';
+  const now = Date.parse(require('../public/schedule-import').toUtc(today + 'T12:00', Intl.DateTimeFormat().resolvedOptions().timeZone));
+  const items = [
+    row('Task complete earlier', { startsAt: today + 'T14:30', completedAt: today + 'T09:00:00.000Z' }),
+    row('Task complete latest', { startsAt: today + 'T15:00', completedAt: today + 'T10:00:00.000Z' }),
+    row('Evening deadline', { startsAt: today + 'T20:00' }),
+    row('Morning event', { kind: 'EVENT', startsAt: today + 'T09:00' }),
+    row('Afternoon event', { kind: 'EVENT', startsAt: today + 'T17:00' }),
+    row('Evening event', { kind: 'EVENT', startsAt: today + 'T21:00' })
+  ];
+  for (const compact of [false, true]) {
+    const html = daily.render(items, [], { today, now, compact, completedOpen: true });
+    const [pending, completed] = html.split('class="daily-section daily-completed"');
+    assert.match(completed, /data-daily-state="completed" open/);
+    assert.ok(completed.indexOf('Task complete latest') < completed.indexOf('Task complete earlier'));
+    assert.ok(!pending.includes('Task complete earlier'));
+    assert.match(completed, /aria-checked="true"/);
+    assert.ok(pending.includes('Evening deadline'));
+    assert.ok(pending.includes('Afternoon event'));
+    if (compact) assert.ok(!pending.includes('Morning event'));
+    else {
+      assert.ok(pending.indexOf('Afternoon event') < pending.indexOf('Evening deadline'));
+      assert.ok(pending.indexOf('Evening deadline') < pending.indexOf('Evening event'));
+      assert.ok(pending.includes('Morning event'));
+    }
+  }
+  const eventsOnly = daily.render(items, [], { today, now, filter: 'events' });
+  assert.ok(!eventsOnly.includes('Evening deadline'));
+  assert.ok(eventsOnly.includes('Afternoon event'));
+});

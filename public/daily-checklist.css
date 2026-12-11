@@ -1,21 +1,105 @@
-.schedule-page-actions{flex-wrap:wrap;gap:8px}
-.checklist-page-header>button{min-height:36px}
-.study-heading-row{display:flex;flex:1;align-items:center;gap:8px;min-width:0}
-.study-heading-row .daily-entry{flex-shrink:0;min-height:36px;padding:7px 10px;font-size:12px;white-space:nowrap}
-.daily-checklist{max-width:960px;margin:0 auto;width:calc(100% - 32px);color:var(--ink)}
-.daily-checklist header{display:flex;justify-content:space-between;align-items:center;gap:16px}
-.daily-checklist h2{font-size:21px;font-weight:550;margin:8px 0}.daily-checklist h2 small{font-size:12px;color:var(--muted);font-weight:400;margin-left:8px}
-.daily-checklist h3{font-size:14px;font-weight:550;margin:28px 0 8px}.daily-checklist p,.daily-meta,.daily-footnote{color:var(--muted);font-size:12px;line-height:1.7}
-.daily-checklist button{min-height:32px;padding:5px 10px;background:var(--panel);border:1px solid var(--line);border-radius:6px;color:var(--ink);font-size:12px;box-shadow:none}
-.daily-checklist summary{cursor:pointer;font-size:12px;color:var(--muted);padding:10px 0}.daily-add{margin-top:16px;border-block:1px solid var(--line)}
-.daily-add-fields{display:grid;grid-template-columns:2fr 1.5fr 1fr auto;gap:12px;align-items:end;padding:8px 0 18px}.daily-checklist label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);min-width:0}
-.daily-checklist input,.daily-checklist select{width:100%;min-width:0;box-sizing:border-box;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px;font:inherit;font-size:12px}
-.daily-existing{display:flex;gap:12px;align-items:end;padding:0 0 18px}.daily-existing label{flex:1}
-.daily-row{display:flex;gap:14px;align-items:flex-start;padding:16px 0;border-bottom:1px solid var(--line)}.daily-main{flex:1;min-width:0}.daily-main strong{font-size:14px;font-weight:500;overflow-wrap:anywhere}.daily-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:5px}.daily-meta button{padding:0;border:0;min-height:22px;color:var(--green);background:transparent}.daily-row time{min-width:96px;font-size:12px;padding-top:3px;color:var(--muted)}
-.daily-checklist .daily-check{flex:0 0 24px;min-height:24px;width:24px;height:24px;padding:0;border-radius:5px}
-.daily-checklist .daily-check[aria-checked=true]{color:#18744d;border-color:currentColor}
-:root[data-sb-mode="dark"] .daily-checklist .daily-check[aria-checked=true]{color:#82cba1;border-color:currentColor}
-.daily-row.is-done strong{color:var(--muted);text-decoration:line-through}
-.daily-progress{display:flex;gap:8px;align-items:center;margin-top:10px}.daily-progress label{display:flex;flex-direction:row;align-items:center}.daily-progress input{width:70px}.daily-actions{display:flex;align-items:flex-start;gap:10px}.daily-actions details{max-width:170px}.daily-actions summary{padding:7px 0}.daily-actions details button{margin-top:7px}.daily-backlog{margin-top:24px;border-top:1px solid var(--line)}.daily-footnote{margin-top:24px}.daily-empty{padding:10px 0}.daily-main p{white-space:pre-wrap;overflow-wrap:anywhere}
-.daily-checklist :is(button,input,select,summary):focus-visible,.checklist-page-header button:focus-visible,.daily-entry:focus-visible{outline:2px solid var(--green);outline-offset:3px}
-@media(max-width:700px){.study-heading-row .daily-entry,.checklist-page-header>button{min-height:44px}.daily-add-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.daily-row{flex-wrap:wrap;gap:10px}.daily-actions{margin-left:34px;width:100%;flex-wrap:wrap}.daily-row time{min-width:80px}.daily-existing{align-items:stretch;flex-direction:column}.daily-checklist h2 small{display:block;margin:6px 0 0}}
+.schedule-page-actions { flex-wrap:wrap;gap:8px }
+.checklist-page-header>button { min-height:36px }
+.study-heading-row { display:flex;flex:1;align-items:center;gap:8px;min-width:0 }
+.study-heading-row .daily-entry { flex-shrink:0;min-height:36px;padding:7px 10px;font-size:12px;white-space:nowrap }
+
+:root .workspace.study-workspace { position:relative }
+:root .daily-study-panel {
+  position:absolute;inset:0 0 0 auto;margin:0;padding:0;width:min(440px,100%);max-width:100%;height:100%;max-height:100%;
+  z-index:12;overflow:auto;overscroll-behavior:contain;border:0;border-inline-start:1px solid var(--line);
+  color:var(--ink);background:var(--panel);box-shadow:-12px 0 30px rgb(0 0 0 / 8%);
+}
+:root .daily-study-panel.is-timeline { width:100%;border-inline-start:0;box-shadow:none }
+.study-workspace:has(> .daily-study-panel.is-timeline) > :not(.daily-study-panel) { visibility:hidden }
+.daily-panel-header {
+  display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap;
+  position:sticky;inset-block-start:0;z-index:2;background:var(--panel);border-bottom:1px solid var(--line);
+  min-height:58px;padding:8px 16px;
+}
+.daily-panel-header h2 { margin:0;font-size:17px;line-height:1.4 }
+.daily-panel-header>div { display:flex;gap:4px;align-items:center;flex-wrap:wrap }
+:root .daily-panel-header button {
+  min-height:34px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--green);
+  font-size:12px;padding:5px 8px;box-shadow:none;
+}
+:root .daily-panel-header button:hover { background:var(--sb-tint,var(--soft));border-color:var(--line) }
+.daily-panel-header .daily-close { width:34px;display:grid;place-items:center }
+.daily-panel-header svg,.daily-checklist svg { width:16px;height:16px;vertical-align:middle;flex:none }
+
+.daily-checklist { max-width:830px;margin:0 auto;width:100%;padding:16px 24px 24px;color:var(--ink);background:var(--panel) }
+.daily-checklist.daily-compact { padding:12px 16px 20px }
+.daily-date { display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px }
+.daily-date h2 { font-size:15px;font-weight:600;margin:0 0 2px }
+.daily-checklist h3 { font-size:13px;font-weight:600;margin:15px 0 4px }
+.daily-checklist p,.daily-meta,.daily-main small { color:var(--muted);font-size:12px;line-height:1.6;margin:0 }
+.daily-checklist svg { width:14px;height:14px }
+:root .daily-checklist button {
+  min-height:32px;padding:5px 9px;background:var(--panel);border:1px solid var(--line);border-radius:7px;
+  color:var(--ink);font-size:12px;box-shadow:none;
+}
+:root .daily-checklist .daily-primary { background:var(--green);border-color:var(--green);color:var(--panel) }
+:root .daily-checklist .daily-quiet,:root .daily-checklist .daily-check,:root .daily-meta button { border-color:transparent;color:var(--green);background:transparent }
+:root .daily-checklist button:hover { border-color:var(--green) }
+.daily-checklist summary { cursor:pointer;min-height:30px;font-size:12px;color:var(--muted);padding:5px 2px }
+.daily-toolbar,.daily-filters,.daily-add { display:flex;align-items:flex-start;gap:5px 8px;flex-wrap:wrap }
+.daily-toolbar { justify-content:space-between;margin-bottom:10px }
+.daily-add { flex:1;justify-content:flex-end;min-width:0 }
+.daily-compact .daily-add { justify-content:flex-start }
+.daily-add>details[open] { flex:1 1 100% }
+.daily-add>details>summary { display:flex;align-items:center;gap:4px;width:max-content;max-width:100%;color:var(--green);border-radius:6px;padding-inline:7px }
+.daily-add>details>summary::-webkit-details-marker,.daily-item-actions>summary::-webkit-details-marker { display:none }
+.daily-add>details>summary:hover,.daily-add>details[open]>summary { background:var(--sb-tint,var(--soft)) }
+:root .daily-filters button[aria-pressed="true"] { color:var(--green);background:var(--sb-tint,var(--soft));border-color:var(--green) }
+.daily-add-fields,.daily-existing {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:end;margin-top:5px;
+  padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);
+}
+.daily-add-fields>label:first-child,.daily-existing>p { grid-column:1/-1 }
+.daily-add-fields>button { justify-self:start }
+.daily-existing { grid-template-columns:minmax(0,1fr) auto }
+.daily-checklist label { display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);min-width:0 }
+.daily-checklist :is(input,select) { width:100%;min-width:0;padding:6px 9px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;font-size:12px }
+.daily-notice:not([hidden]) { display:flex;align-items:center;gap:6px;justify-content:space-between;padding:5px 8px;border-radius:7px;background:var(--sb-tint,var(--soft));font-size:12px;color:var(--green) }
+.daily-row { display:flex;gap:6px 10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);min-width:0 }
+.daily-row.is-next { padding-inline:8px;border-radius:7px;background:var(--sb-tint,var(--soft));border-color:transparent }
+.daily-main { flex:1;min-width:0 }
+.daily-main strong { display:block;font-size:13px;font-weight:550;overflow-wrap:anywhere }
+.daily-main strong svg { margin-inline-end:4px;color:var(--green) }
+.daily-meta { display:flex;align-items:baseline;flex-wrap:wrap;gap:0 7px;margin-top:1px }
+.daily-meta:empty { display:none }
+:root .daily-meta button { padding:0;min-height:0 }
+.daily-row>time { flex:0 0 92px;min-width:0;color:var(--muted);font-size:12px;padding-top:2px;font-variant-numeric:tabular-nums }
+.daily-compact .daily-row>time { flex-basis:90px }
+.daily-row.is-done strong { color:var(--muted);text-decoration:line-through }
+.daily-next { color:var(--green) }
+.daily-progress { display:flex;gap:6px;align-items:center;margin-top:4px }
+.daily-progress label { flex-direction:row;align-items:center }
+.daily-progress input { width:68px }
+.daily-actions { display:flex;align-items:flex-start;gap:3px;flex-shrink:0 }
+:root .daily-checklist .daily-check { display:inline-flex;align-items:center;gap:4px;white-space:nowrap }
+.daily-item-actions { position:relative }
+.daily-item-actions>summary { display:grid;place-items:center;width:30px;border-radius:6px }
+.daily-item-actions>summary:hover { background:var(--soft) }
+.daily-item-menu { display:grid;gap:5px;padding:9px;width:min(185px,62vw);max-width:100%;border:1px solid var(--line);border-radius:7px;background:var(--soft) }
+.daily-item-actions[open] { flex-basis:min(185px,45vw) }
+.daily-row:has(.daily-item-actions[open]) { flex-wrap:wrap }
+.daily-section { margin-top:10px;border-top:1px solid var(--line);padding-top:4px }
+.daily-completed { margin-top:15px }
+.daily-checklist .daily-empty { padding:8px 0 }
+.daily-main p { overflow-wrap:anywhere;white-space:pre-wrap }
+.daily-checklist :is(button,input,select,summary):focus-visible,.daily-panel-header button:focus-visible,.checklist-page-header button:focus-visible,.daily-entry:focus-visible {
+  outline:2px solid var(--green);outline-offset:2px
+}
+@media(max-width:700px) {
+  :root .daily-study-panel { width:100%;border:0;box-shadow:none }
+  .study-workspace:has(> .daily-study-panel) > :not(.daily-study-panel) { visibility:hidden }
+  .study-heading-row .daily-entry,.checklist-page-header>button { min-height:44px }
+  .daily-checklist { padding-inline:12px }
+  .daily-toolbar { flex-direction:column }
+  .daily-add { width:100%;justify-content:flex-start }
+  .daily-row>time,.daily-compact .daily-row>time { flex-basis:48px }
+  .daily-row .daily-progress { flex-wrap:wrap }
+}
+@media(pointer:coarse) {
+  :root .daily-checklist button,:root .daily-panel-header button,.daily-checklist summary { min-height:42px }
+}

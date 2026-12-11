@@ -24,48 +24,96 @@
     const events = rows.filter(item => !isTask(item) && dueDay(item) <= today && (item.endsAt || item.startsAt).slice(0, 10) >= today).sort((a,b) => a.startsAt.localeCompare(b.startsAt));
     return { today, tasks: current, overdue, events, done: current.filter(item => item.completedAt).length };
   }
+  const icon = (path) => `<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
   const target = item => `data-doc="${e(item.docId)}" data-course="${e(item.courseId)}"`;
-  function entry(courseId = "", { preview = false } = {}) {
-    const action = preview ? "preview-daily-checklist" : "daily-open";
-    return `<button type="button" class="daily-entry" data-action="${action}" data-course="${e(courseId)}"${preview ? ' aria-haspopup="dialog"' : ""}>${t("今日清单", "Today's checklist")}</button>`;
+  function entry(courseId = "", { study = false } = {}) {
+    return `<button type="button" class="daily-entry" data-action="${study ? "daily-study-open" : "daily-open"}" data-course="${e(courseId)}"${study ? ' aria-expanded="false" aria-haspopup="dialog"' : ""}>${t("今日清单", "Today's checklist")}</button>`;
   }
-  function row(item, m, courses, backlog = false) {
-    const task = isTask(item), done = Boolean(item.completedAt);
+  function panelHeader(timeline) {
+    return `<header class="daily-panel-header"><h2 tabindex="-1" id="dailyStudyTitle">${t(timeline ? "今日时间线" : "今日清单", timeline ? "Today's timeline" : "Today's checklist")}</h2>
+      <div>${timeline ? `<button type="button" data-action="daily-study-side">${t("返回侧栏", "Back to side panel")}</button>`
+        : `<button type="button" data-action="daily-study-full">${t("查看完整清单", "View full checklist")}</button>`}
+      <button type="button" class="daily-close" data-action="daily-study-close" aria-label="${t("关闭今日清单", "Close checklist")}">${icon("m4 4 8 8m0-8-8 8")}</button></div>
+    </header>`;
+  }
+  const hasTimeToday = (item, today) => !item.untimed && item.startsAt.slice(0, 10) === today;
+  const byStart = (a, b) => a.startsAt.localeCompare(b.startsAt);
+  const isEnded = (item, now) => schedule.instant(item, item.endsAt ? "endsAt" : "startsAt") <= now;
+  function row(item, today, courses, { clock = false, ended = false, next = false, backlog = false, compact = false } = {}) {
+    const task = isTask(item), done = task && Boolean(item.completedAt);
     const course = courses.find(c => c.id === item.courseId && c.name !== "Schedule & Deadlines");
-    const ended = !task && schedule.instant(item, item.endsAt ? "endsAt" : "startsAt") <= Date.now();
-    return `<div class="daily-row ${done && task ? "is-done" : ""}">
-      ${task ? `<button class="daily-check" data-action="daily-toggle" ${target(item)} role="checkbox" aria-checked="${done}" aria-label="${e(t("完成：", "Complete: ") + item.title)}">${done ? "✓" : ""}</button>` : `<time>${e(item.startsAt.slice(11))}${item.endsAt ? `–${e(item.endsAt.slice(11))}` : ""}</time>`}
-      <div class="daily-main"><strong>${e(item.title)}</strong><div class="daily-meta">${course ? `<button data-action="select-course" data-id="${e(course.id)}">${e(course.name)}</button>` : e(item.course)}
-      ${task && !item.untimed ? `<span>${e(item.startsAt.replace("T", " "))} ${t(schedule.kind(item.kind) === "DDL" ? "截止" : "安排", schedule.kind(item.kind) === "DDL" ? "due" : "scheduled")}</span>` : ""}${item.location ? `<span>${e(item.location)}</span>` : ""}${ended ? `<span>${t("已结束", "Ended")}</span>` : ""}</div>
-      ${item.goalTarget ? `<div class="daily-progress"><label>${t("进度", "Progress")} <input type="number" min="0" max="${item.goalTarget}" value="${item.goalProgress || 0}" aria-label="${e(t("进度：", "Progress: ") + item.title)}"> / ${item.goalTarget}</label><button data-action="daily-progress" ${target(item)}>${t("保存", "Save")}</button></div>` : ""}
-      ${item.notes ? `<details><summary>${t("备注", "Notes")}</summary><p>${e(item.notes)}</p></details>` : ""}
-      ${item.learningTopicId ? `<button data-action="learning-start" data-topic="${e(item.learningTopicId)}" ${target(item)}>${t("开始复习", "Start review")}</button>` : ""}
-      </div><div class="daily-actions">${task ? `<details><summary>${t("安排日期", "Plan date")}</summary><label>${t("计划完成", "Planned for")}<input type="date" value="${e(item.plannedDate || m.today)}" min="2000-01-01" max="2200-12-31"></label><button data-action="daily-plan" ${target(item)}>${t("保存", "Save")}</button>${backlog ? `<button data-action="daily-today" ${target(item)}>${t("移到今天", "Move to today")}</button>` : ""}</details>` : ""}<button data-action="edit-schedule" ${target(item)}>${t("编辑", "Edit")}</button><button data-action="delete-schedule" ${target(item)}>${t("删除", "Delete")}</button></div></div>`;
+    const start = clock ? item.startsAt.slice(11) : "";
+    const toggleLabel = done ? t("撤销完成", "Undo completion") : t("标记完成", "Mark complete");
+    return `<div class="daily-row${done ? " is-done" : ""}${next ? " is-next" : ""}">
+      ${start ? `<time datetime="${e(item.startsAt)}">${e(start)}${!task && item.endsAt && item.endsAt.slice(0, 10) === today ? `–${e(item.endsAt.slice(11))}` : ""}</time>` : ""}
+      <div class="daily-main"><strong>${done ? icon("m3 8 3 3 7-7") : ""}${e(item.title)}</strong>
+        <div class="daily-meta">${course ? `<button type="button" data-action="select-course" data-id="${e(course.id)}">${e(course.name)}</button>` : e(item.course)}
+        ${task && !item.untimed ? `<span>${e(item.startsAt.replace("T", " "))} ${t(schedule.kind(item.kind) === "DDL" ? "截止" : "安排", schedule.kind(item.kind) === "DDL" ? "due" : "scheduled")}</span>` : ""}
+        ${item.location ? `<span>${e(item.location)}</span>` : ""}${ended ? `<span>${t("已结束", "Ended")}</span>` : ""}${next ? `<span class="daily-next">${t("下一项", "Up next")}</span>` : ""}</div>
+        ${item.goalTarget ? compact ? `<small>${t("进度", "Progress")} ${e(item.goalProgress || 0)}/${e(item.goalTarget)}</small>` : `<div class="daily-progress"><label>${t("进度", "Progress")} <input type="number" min="0" max="${e(item.goalTarget)}" value="${e(item.goalProgress || 0)}" aria-label="${e(t("进度：", "Progress: ") + item.title)}"> / ${e(item.goalTarget)}</label><button type="button" data-action="daily-progress" ${target(item)}>${t("保存", "Save")}</button></div>` : ""}
+        ${!compact && item.notes ? `<details><summary>${t("备注", "Notes")}</summary><p>${e(item.notes)}</p></details>` : ""}
+        ${item.learningTopicId ? `<button type="button" data-action="learning-start" data-topic="${e(item.learningTopicId)}" ${target(item)}>${t("开始复习", "Start review")}</button>` : ""}
+      </div>
+      <div class="daily-actions">
+        ${task ? `<button type="button" class="daily-check" data-action="daily-toggle" ${target(item)} role="checkbox" aria-checked="${done}" aria-label="${e(toggleLabel + " · " + item.title)}">${done ? "" : icon("m3 8 3 3 7-7")}${done ? t("撤销", "Undo") : t("完成", "Done")}</button>` : ""}
+        ${!compact ? `<details class="daily-item-actions"><summary aria-label="${e(t("管理：", "Manage: ") + item.title)}">${icon("M3 8h.1M8 8h.1M13 8h.1")}</summary>
+        <div class="daily-item-menu">${task ? `<label>${t("计划完成", "Planned for")}<input type="date" value="${e(item.plannedDate || today)}" min="2000-01-01" max="2200-12-31"></label><button type="button" data-action="daily-plan" ${target(item)}>${t("保存计划日期", "Save planned date")}</button>${backlog ? `<button type="button" data-action="daily-today" ${target(item)}>${t("移到今天", "Move to today")}</button>` : ""}` : ""}
+          <button type="button" data-action="edit-schedule" ${target(item)}>${t("编辑", "Edit")}</button><button type="button" data-action="delete-schedule" ${target(item)}>${t("删除", "Delete")}</button>
+        </div></details>` : ""}
+      </div>
+    </div>`;
   }
-  function render(items, courses) {
-    const m = model(items), pending = m.tasks.filter(i => !i.completedAt), done = m.tasks.filter(i => i.completedAt);
-    const available = items.filter(i => isTask(i) && !i.completedAt && !m.tasks.some(r => r.docId === i.docId));
-    return `<section class="daily-checklist" id="dailyChecklist" data-day="${m.today}"><header><div><h2>${t("今天", "Today")} <small>${m.today}</small></h2><p>${m.done} / ${m.tasks.length} ${t("任务已完成", "tasks completed")} · ${m.events.length} ${t("项安排", "events")}</p></div><button data-action="daily-refresh">${t("刷新", "Refresh")}</button></header>
-      <details class="daily-add"><summary>＋ ${t("添加目标 / 从日程选择", "Add a goal / choose from schedule")}</summary><div class="daily-add-fields"><label>${t("要完成什么", "What to do")}<input id="dailyTitle" maxlength="160" placeholder="${t("例如：复习第 3 章", "e.g. Review chapter 3")}"></label><label>${t("关联课程", "Course")}<select id="dailyCourse"><option value="">${t("个人目标", "Personal goal")}</option>${courses.filter(c => c.name !== "Schedule & Deadlines").map(c => `<option value="${e(c.id)}">${e(c.name)}</option>`).join("")}</select></label><label>${t("目标数量（选填）", "Target quantity (optional)")}<input id="dailyTarget" type="number" min="1" max="100000"></label><button data-action="daily-add">${t("添加到今天", "Add to today")}</button></div>
-      <div class="daily-existing"><label>${t("所有课程中的待办", "Tasks across all courses")}<select id="dailyExisting"><option value="">${t("选择已有任务", "Choose an existing task")}</option>${available.map(i => `<option value="${e(i.docId)}">${e([i.course, i.title, schedule.floating(i).startsAt.slice(0,10)].filter(Boolean).join(" · "))}</option>`).join("")}</select></label><button data-action="daily-existing">${t("加入今日清单", "Add to today")}</button></div></details>
-      <h3>${t("要完成的", "To do")}</h3>${pending.map(i => row(i,m,courses)).join("") || `<p class="daily-empty">${t("今天的任务已清空，可以添加一个学习目标。", "Nothing pending today. Add a learning goal when ready.")}</p>`}
-      ${done.length ? `<details class="daily-completed"><summary>${t("已完成", "Completed")} (${done.length})</summary>${done.map(i => row(i,m,courses)).join("")}</details>` : ""}
-      <h3>${t("要参加的", "Events")}</h3>${m.events.map(i => row(i,m,courses)).join("") || `<p class="daily-empty">${t("今天没有已安排的活动。", "No events scheduled today.")}</p>`}
-      ${m.overdue.length ? `<details class="daily-backlog"><summary>${t("之前未完成，待安排", "Earlier unfinished tasks")} (${m.overdue.length})</summary>${m.overdue.map(i => row(i,m,courses,true)).join("")}</details>` : ""}
-      <p class="daily-footnote">${t("与所有课程及日程同步。计划日期不会改变作业截止时间。", "Synced with all courses and the schedule. Planning does not change deadlines.")}</p></section>`;
+  function addTools(items, courses, current, courseId) {
+    const shown = new Set(current.map(item => item.docId));
+    const available = items.filter(item => isTask(item) && !item.completedAt && !shown.has(item.docId));
+    return `<div class="daily-add">
+      <details><summary>${icon("M8 3v10M3 8h10")}${t("添加目标", "Add goal")}</summary>
+        <div class="daily-add-fields">
+          <label>${t("目标名称", "Goal name")}<input id="dailyTitle" maxlength="160" placeholder="${t("例如：复习第 3 章", "e.g. Review chapter 3")}"></label>
+          <label>${t("关联课程", "Course")}<select id="dailyCourse"><option value="">${t("个人目标", "Personal goal")}</option>${courses.filter(c => c.name !== "Schedule & Deadlines").map(c => `<option value="${e(c.id)}"${c.id === courseId ? " selected" : ""}>${e(c.name)}</option>`).join("")}</select></label>
+          <label>${t("目标数量（选填）", "Target quantity (optional)")}<input id="dailyTarget" type="number" min="1" max="100000"></label>
+          <button type="button" class="daily-primary" data-action="daily-add">${t("添加到今天", "Add to today")}</button>
+        </div>
+      </details>
+      <details><summary>${t("从日程选取", "Choose from Schedule")}</summary>
+        <div class="daily-existing">
+          ${available.length ? `<label>${t("所有课程中的待办", "Tasks across all courses")}<select id="dailyExisting"><option value="">${t("选择已有任务", "Choose an existing task")}</option>${available.map(i => `<option value="${e(i.docId)}">${e([i.course, i.title, schedule.floating(i).startsAt?.slice(0,10)].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>
+            <button type="button" data-action="daily-existing">${t("加入今天", "Add to today")}</button><p>${t("加入今天只调整计划日期，作业截止时间照旧。", "Adding to today preserves the original deadline.")}</p>`
+            : `<p>${t("暂无可加入的待办。", "No tasks available to add.")}</p>`}
+        </div>
+      </details>
+    </div>`;
   }
-  async function handle(button, { state, api, reload, renderPage, open, isCurrent }) {
+  function render(items, courses, { compact = false, filter = "all", completedOpen = false, pastOpen = false, courseId = "", today, now = Date.now(), notice = "", undo = null } = {}) {
+    const m = model(items, today, now);
+    const pending = m.tasks.filter(item => !item.completedAt), done = m.tasks.filter(item => item.completedAt).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
+    const past = m.events.filter(item => isEnded(item, now));
+    const upcoming = m.events.filter(item => !isEnded(item, now));
+    const tasks = compact || filter !== "events", events = compact || filter !== "tasks";
+    const flexible = tasks ? pending.filter(item => compact || !hasTimeToday(item, m.today)) : [];
+    const timed = [...(tasks && !compact ? pending.filter(item => hasTimeToday(item, m.today)) : []), ...(events ? (compact ? upcoming.slice(0, 3) : upcoming) : [])].sort(byStart);
+    const clockRows = timed.map(item => row(item, m.today, courses, {
+      clock: true, next: item === upcoming[0], compact
+    })).join("");
+    return `<section class="daily-checklist${compact ? " daily-compact" : ""}" id="dailyChecklist" data-day="${e(m.today)}">
+      <header class="daily-date"><div><h2><time datetime="${e(m.today)}">${e(m.today)}</time></h2><p>
+        ${m.tasks.length ? `${m.done} / ${m.tasks.length} ${t("项待办已完成", "tasks completed")}` : t("暂无待办", "No tasks yet")} · ${m.events.length} ${t("项安排", "events")}
+      </p></div><button type="button" class="daily-quiet" data-action="daily-refresh">${t("刷新", "Refresh")}</button></header>
+      <div class="daily-toolbar">
+        ${compact ? "" : `<div class="daily-filters" aria-label="${t("筛选时间线", "Filter timeline")}">${[["all", t("全部", "All")], ["tasks", t("待办", "Tasks")], ["events", t("日程", "Events")]].map(([id, label]) => `<button type="button" data-action="daily-filter" data-filter="${id}" aria-pressed="${filter === id}">${label}</button>`).join("")}</div>`}
+        ${addTools(items, courses, m.tasks, courseId)}
+      </div>
+      <div class="daily-notice"${notice ? "" : " hidden"}><span role="status" tabindex="-1">${e(notice)}</span>${undo ? `<button type="button" class="daily-quiet" data-action="daily-toggle" ${target(undo)}>${t("撤销", "Undo")}</button>` : ""}</div>
+      ${flexible.length || compact ? `<h3>${compact ? t("要完成的", "To do") : t("今天找时间做", "Flexible today")}</h3>${flexible.map(item => row(item, m.today, courses, { compact })).join("") || `<p class="daily-empty">${t("今天还没有待办。", "No tasks planned for today.")}</p>`}` : ""}
+      ${clockRows || compact ? `<h3>${compact ? t("接下来的安排", "Upcoming events") : t("按时间", "By time")}</h3>${clockRows || `<p class="daily-empty">${t("今天没有接下来的安排。", "No more events today.")}</p>`}` : ""}
+      ${!compact && !flexible.length && !clockRows ? `<p class="daily-empty">${t("这个视图下没有待处理项目。", "No pending items in this view.")}</p>` : ""}
+      ${!compact && events && past.length ? `<details class="daily-section" data-daily-state="past"${pastOpen ? " open" : ""}><summary>${t("已结束", "Ended")} (${past.length})</summary>${past.map(item => row(item, m.today, courses, { clock: true, ended: true })).join("")}</details>` : ""}
+      ${!compact && tasks && m.overdue.length ? `<details class="daily-section"><summary>${t("之前未完成，待安排", "Earlier unfinished tasks")} (${m.overdue.length})</summary>${m.overdue.map(item => row(item, m.today, courses, { backlog: true })).join("")}</details>` : ""}
+      ${tasks && done.length ? `<details class="daily-section daily-completed" data-daily-state="completed"${completedOpen ? " open" : ""}><summary>${t("已完成", "Completed")} (${done.length})</summary>${done.map(item => row(item, m.today, courses, { compact })).join("")}</details>` : ""}
+    </section>`;
+  }
+  async function handle(button, { state, api, reload, renderPage, isCurrent }) {
     const action = button.dataset.action;
-    if (action === "daily-open") {
-      const courseId = button.dataset.course;
-      await open();
-      const select = document.getElementById("dailyCourse");
-      if (state.page === "schedule" && state.dailyView === "today") {
-        if (select && [...select.options].some(option => option.value === courseId)) select.value = courseId;
-        document.querySelector('[data-action="daily-back"]')?.focus();
-      }
-      return;
-    }
     if (action === "daily-refresh") { await reload(isCurrent); if (isCurrent()) renderPage(); return; }
     const item = state.scheduleItems.find(i => i.docId === (action === "daily-existing" ? document.getElementById("dailyExisting").value : button.dataset.doc) && (action === "daily-existing" || i.courseId === button.dataset.course));
     const today = model([]).today;
@@ -93,11 +141,11 @@
       }
       if (isCurrent()) {
         await reload(isCurrent);
-        if (isCurrent()) renderPage();
+        if (isCurrent()) renderPage({ item, action });
       }
     }
     finally { button.disabled = false; }
   }
-  const api = { model, isTask, validate, entry, render, handle };
+  const api = { model, isTask, validate, entry, panelHeader, render, handle };
   if (node) module.exports = api; else scope.StudyBridgeDailyChecklist = api;
 })(typeof window !== "undefined" ? window : globalThis);

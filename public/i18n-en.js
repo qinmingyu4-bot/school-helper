@@ -80,6 +80,8 @@ Plus 学期卡|Plus semester pass
 暂时无法核对正式服版本。|The production build could not be verified.
 测试服中的更新均已发布。|All updates on beta have shipped.
 对话文件库|Chat files
+对话操作|Chat actions
+快捷指令|Shortcuts
 搜索对话文件|Search chat files
 搜索编号、文件名或内容|Search number, name or description
 文件 {0}|File {0}

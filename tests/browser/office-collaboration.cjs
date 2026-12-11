@@ -173,11 +173,12 @@ async function checkStudyComposerLayout(page) {
   );
   assert.ok(input && attach && choice && send, "The input and all three controls must be visible");
   const compact = await page.evaluate(() => matchMedia("(min-width:901px) and (pointer:fine)").matches);
-  if (compact) {
+  const phone = await page.evaluate(() => matchMedia("(max-width:700px)").matches);
+  if (compact || phone) {
     assert.ok(attach.x + attach.width <= input.x && input.x + input.width <= choice.x
-      && choice.x + choice.width <= send.x, "Desktop controls share one row without overlap");
+      && choice.x + choice.width <= send.x, "Compact controls share one row without overlap");
     for (const control of [attach, choice, send])
-      assert.ok(Math.abs(input.y + input.height - control.y - control.height) < 2, "Desktop controls align with the input");
+      assert.ok(Math.abs(input.y + input.height - control.y - control.height) < 2, "Compact controls align with the input");
 
     const chat = page.locator(".study-workspace .chat-area");
     const library = page.locator(".study-workspace .chat-file-library");
@@ -198,7 +199,7 @@ async function checkStudyComposerLayout(page) {
 
     const textarea = row.locator("#chatInput");
     await textarea.fill("First line\nSecond line\nThird line");
-    assert.ok((await textarea.boundingBox()).height > input.height, "Desktop input grows with a multiline draft");
+    assert.ok((await textarea.boundingBox()).height > input.height, "Compact input grows with a multiline draft");
     await textarea.fill("");
     assert.equal((await textarea.boundingBox()).height, input.height, "Clearing the draft restores the compact input");
   } else {

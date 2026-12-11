@@ -52,6 +52,18 @@ test("Chinese list labels handle punctuation, inline formatting and missing clos
   assert.match(markdown.render("- **日常办公/浏览："), /<li>日常办公\/浏览：<\/li>/);
 });
 
+test("Study prose reflows long saved answers without losing inline bold or sources", () => {
+  const source = "你这个追问是对的： **如果只做卷腹，但总体消耗没有超过摄入，身体不一定会瘦；也不会因为卷腹就专门减掉肚子脂肪。 **卷腹主要锻炼腹肌，不能指定身体从哪里减脂。研究综述也没有发现可靠的局部减脂效果。 ([来源](https://example.org))";
+  const html = markdown.render(source, true);
+  assert.match(html, /<strong>如果只做卷腹，[^<]+。 <\/strong><\/p>\n<p>卷腹主要锻炼腹肌/);
+  assert.match(html, /减脂效果。 \(<a href="https:\/\/example.org"/);
+  assert.doesNotMatch(html, /\*\*/);
+  assert.equal(markdown.renderBlocks(source, true).join(""), html);
+  assert.equal((markdown.render(source).match(/<p>/g) || []).length, 1);
+  assert.match(markdown.render("说明里有 **未完成，并且 **另一项**有意义。", true), /\*\*未完成，并且 <strong>另一项<\/strong>/);
+  assert.match(markdown.render("说明里有 `**测试。 **正文`。", true), /<code>\*\*测试。 \*\*正文<\/code>/);
+});
+
 test("Markdown source links and raw URLs render once without corrupting anchor attributes", () => {
   const url = "https://www.bankofchina.com/ca/en/pbservice/PerRMBSrv/202504/t20250429_25338780.html";
   const html = markdown.render(`[bankofchina.com](${url})\n\n${url}`);

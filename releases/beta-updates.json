@@ -1,19 +1,19 @@
 [
   {
     "id": "main-chat-ai-allowance",
-    "commit": "24e45d7decdd9aab5bbbba732dd932d658c6c9f4",
+    "commit": "3c277ab540e004e1bb22f46d0fb528ff981c447f",
     "betaDate": "2026-12-11",
     "area": [
       "学习",
       "Study"
     ],
     "title": [
-      "主聊天显示 AI 额度",
-      "AI allowance in Main chat"
+      "学习侧栏显示 AI 额度",
+      "AI allowance in the Study sidebar"
     ],
     "detail": [
-      "主聊天标题下显示本周剩余 AI 额度。点击可查看用量和恢复时间。",
-      "See the weekly AI allowance under the Main chat title. Open the row to view usage and reset time."
+      "在「课程与聊天」侧栏中，「主聊天」下方、「我的课程」上方显示原有的 AI 额度卡片，展开可查看用量和恢复时间。",
+      "Find the expandable AI allowance card between Main chat and My courses in the Courses and chats sidebar. Open it to view usage and reset time."
     ]
   },
   {

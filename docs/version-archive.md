@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.40.1 — 2026-12-12 — Study answer depth and verification
+
+- PATCH from verified AWS 1.40.0 (`0865543`). Refine the existing Study thinking levels with shared accuracy and completeness requirements and task-based reply length.
+
 ## 1.40.0 — 2026-12-12 — Problem set recovery and AI cost reporting
 
 - MINOR from AWS 1.39.2 (`9be5af6`). Resume independent review of unchanged drafts and report interrupted and retried study calls without double counting costs.

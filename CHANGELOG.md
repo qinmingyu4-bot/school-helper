@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.40.1 — 2026-12-12 — Study answer depth and verification
+
+- All Study thinking levels are instructed to check important facts, calculations and constraints, answer each requested part, and flag missing information. Higher levels add checks for assumptions and alternatives when warranted.
+- Reply length follows the question and the requested format. Everyday replies open with the answer and use short supporting points.
+
 ## 1.40.0 — 2026-12-12 — Problem set recovery and AI cost reporting
 
 - Recover interrupted study reservations by worker attempt without clearing other active requests. Preserve unknown provider costs for reconciliation.

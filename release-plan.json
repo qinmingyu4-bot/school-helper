@@ -1,10 +1,8 @@
 {
-  "previousCommit": "9be5af6eba07536f402180b641509ef4c88b453a",
-  "previousVersion": "1.39.2",
-  "version": "1.40.0",
-  "level": "minor",
-  "reason": "Recover incomplete problem sets after restarts and add interruption and retry reporting to developer AI costs.",
-  "features": [
-    "Problem set recovery cost breakdown"
-  ]
+  "previousCommit": "08655433b7ca9ea73c099bb6f4dc994f36153c5f",
+  "previousVersion": "1.40.0",
+  "version": "1.40.1",
+  "level": "patch",
+  "reason": "Refine existing Study thinking levels so every level checks key facts and constraints, and answer length follows the task and user request.",
+  "features": []
 }

@@ -73,12 +73,21 @@
       ["待核对请求", number(c.unknownRequests)], ["进行中请求", number(c.pendingRequests)],
       ["失败调用成本", money(c.failedUsd || 0)],
     ];
+    const recovery = c.studyRecovery;
+    const en = ui.locale().startsWith("en");
+    const recoveryDetails = recovery && (recovery.interrupted || recovery.retries) ? `
+      <h3>${en ? "Problem set recovery" : "题集恢复"}</h3>
+      <ul class="admin-usage-list">
+        <li><span>${en ? "Interrupted requests" : "中断调用"} · ${esc(number(recovery.interrupted))}</span><small>${esc(money(recovery.interruptedUsd))} · ${label("待核对请求")} ${esc(number(recovery.unknownInterrupted))}</small></li>
+        <li><span>${en ? "Requests on retried batches" : "重试批次调用"} · ${esc(number(recovery.retries))}</span><small>${esc(money(recovery.retryUsd))} · ${label("待核对请求")} ${esc(number(recovery.unknownRetries))}</small></li>
+      </ul>
+      <p class="admin-usage-note">${en ? "Recorded costs only. Groups can overlap and are already included in the total." : "仅显示已记录费用。两类调用可能重叠，费用已计入总额。"}</p>` : "";
     const list = c.sources.map((r) => `<li><span>${label(sourceNames[r.source] || "调用来源未标记")} · ${esc(r.model)}</span><small>${esc(money(r.calculatedUsd))} · ${esc(number(r.requests))} ${label("次请求")}${r.failedUsd ? ` · ${label("失败调用成本")} ${esc(money(r.failedUsd))}` : ""}${r.unknownRequests ? ` · ${label("待核对请求")} ${esc(number(r.unknownRequests))}` : ""}</small></li>`).join("");
     const officialItems = official?.status === "available" ? `<p class="admin-usage-note">${label("官方账单范围")}: ${esc(official.projectId)} · ${label(official.keyFiltered ? "已限定 API 密钥" : "项目全部密钥")} · ${label("读取时间")}: ${esc(date(official.fetchedAt))}</p>
       <ul class="admin-usage-list">${official.items.map((r) => `<li><span>${esc(r.label)}</span><small>${esc(money(r.amountUsd))}</small></li>`).join("")}</ul>` : "";
     return `<details class="admin-usage-days"><summary>${label("AI 费用明细与对账")}</summary>
       <p class="admin-usage-note">${label("完整费用记录开始于")}: ${esc(date(c.since))} · ${label("历史漏记不补算；当前日官方数据可能延迟。")}</p>
-      ${metricRows(rows)}<p class="admin-usage-note">${label("待核对预留估算")}: ${esc(money(c.estimatedUsd))} · ${label("不计入已记录成本；平台未知费用可能没有估算。")}</p>
+      ${metricRows(rows)}${recoveryDetails}<p class="admin-usage-note">${label("待核对预留估算")}: ${esc(money(c.estimatedUsd))} · ${label("不计入已记录成本；平台未知费用可能没有估算。")}</p>
       ${official?.coverageLimited ? `<p class="admin-usage-note">${label("官方可获取历史起点")}: ${esc(date(official.from, {dateStyle:"medium",timeZone:"UTC"}))} · ${label("更早或缺失记录未计入官方总额；历史快照会持续保存。")}</p>` : ""}
       ${official?.stale ? `<p class="admin-usage-note" role="status">${label("官方同步暂缓，正在显示上次成功读取的数据。")}</p>` : ""}
       ${official?.retryAt ? `<p class="admin-usage-note">${label("下次可同步时间")}: ${esc(date(official.retryAt))}</p>` : ""}

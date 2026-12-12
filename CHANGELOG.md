@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.40.0 — 2026-12-12 — Problem set recovery and AI cost reporting
+
+- Recover interrupted study reservations by worker attempt without clearing other active requests. Preserve unknown provider costs for reconciliation.
+- Resume independent review of unchanged drafts after a graceful restart. Never publish unchecked drafts or regenerate completed batches.
+- Include interruption and retry counts and calculated costs in the developer AI cost details and report API.
+
 ## 1.39.2 — 2026-12-11 — Mobile Study chat readability
 
 - Give phone-sized Study chats more space for messages with a compact header, a chat actions menu and a single-row input. Open shortcuts and chat files without moving the conversation.

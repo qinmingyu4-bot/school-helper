@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.40.0 — 2026-12-12 — Problem set recovery and AI cost reporting
+
+- MINOR from AWS 1.39.2 (`9be5af6`). Resume independent review of unchanged drafts and report interrupted and retried study calls without double counting costs.
+
 ## 1.39.2 — 2026-12-11 — Mobile Study chat readability
 
 - PATCH from verified AWS 1.39.1 (`0efb7de`). Compact the Study chat header and composer on phones. Format everyday replies with a short answer and supporting points, and repair paragraph breaks and Chinese emphasis in the renderer.

@@ -8,20 +8,21 @@ const { once } = require("node:events");
 const { setTimeout: delay } = require("node:timers/promises");
 test("HTTP problem sets persist through restart, restore progress and isolate accounts, courses and conversations", { timeout: 45000 }, async (t) => {
   const root = path.resolve(__dirname, ".."), directory = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-task-http-")), database = path.join(directory, "db.json");
+  const restartMarker = path.join(directory, "provider-in-flight");
   let child, base;
   const stop = async () => { if (child?.exitCode === null) { const exited = once(child, "exit"); child.kill(); await exited; } };
   t.after(async () => { await stop(); await fs.rm(directory, { recursive: true, force: true }); });
-  async function start() {
+  async function start(marker = "") {
     child = spawn(process.execPath, ["--require", "./tests/fixtures/echo-ai.js", "server.js"], { cwd: root, env: {
       ...process.env, NODE_ENV: "test", PORT: "0", STUDYBRIDGE_DB: "local", LOCAL_DB_FILE: database, LOCAL_DB_BACKUP_DISABLED: "true",
-      SESSION_SECRET: "task-http-test-only", REQUIRE_INVITE_CODE: "false", REQUIRE_EMAIL_VERIFICATION: "false", OPENAI_API_KEY: "fixture", OPENAI_WEB_SEARCH: "false", SMTP_HOST: "", SMTP_USER: "", SMTP_PASS: ""
+      TEST_STUDY_RESTART_MARKER: marker, TEST_STUDY_SETTLE_MS: "6500", SESSION_SECRET: "task-http-test-only", REQUIRE_INVITE_CODE: "false", REQUIRE_EMAIL_VERIFICATION: "false", OPENAI_API_KEY: "fixture", OPENAI_WEB_SEARCH: "false", SMTP_HOST: "", SMTP_USER: "", SMTP_PASS: ""
     }, stdio: ["ignore", "pipe", "pipe"] });
     base = await new Promise((resolve, reject) => {
       let output = ""; const timer = setTimeout(() => reject(Error("Startup timed out")), 10000);
       child.once("error", reject); child.stdout.on("data", (chunk) => { output += chunk; const match = output.match(/http:\/\/localhost:(\d+)/); if (match) { clearTimeout(timer); resolve(`http://127.0.0.1:${match[1]}`); } });
     });
   }
-  await start();
+  await start(restartMarker);
   const request = async (route, method = "GET", body, cookie = "") => {
     const response = await fetch(base + route, { method, headers: { cookie, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
     return { status: response.status, cookie: response.headers.get("set-cookie")?.split(";")[0], data: await response.json() };
@@ -46,10 +47,11 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   let view;
   async function until(check) {
     const deadline = Date.now() + 15000;
-    do { view = (await request(taskRoute, "GET", null, alice.cookie)).data.job; if (check(view)) return; await delay(50); } while (Date.now() < deadline);
+    do { view = (await request(taskRoute, "GET", null, alice.cookie)).data.job; if (await check(view)) return; await delay(50); } while (Date.now() < deadline);
     assert.fail(`Task state timed out: ${JSON.stringify(view)}`);
   }
-  await until((job) => job.completed > 0 && job.completed < 20);
+  await until(async (job) => job.completed > 0 && job.completed < 20 &&
+    await fs.access(restartMarker).then(() => true, () => false));
   const before = view.completed;
   await stop(); await start();
   const restored = (await request(route + "/study-jobs", "GET", null, alice.cookie)).data.jobs[0];
@@ -65,10 +67,13 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   assert.equal(messages.length, 2); assert.match(messages[1].content, /已完成 20\/20/);
   const state = JSON.parse(await fs.readFile(database, "utf8")); assert.ok(!JSON.stringify(state.materials).includes("MATH_TASK_FIXTURE"), "Task result payloads are persisted outside the resident material manifest");
   const jobCosts=Object.values(state.aiCosts || {}).flatMap(Object.values).filter(row=>row.operationId===accepted.data.job.id);
+  assert.ok(jobCosts.some(row => row.reason === "interrupted" && row.status === "unknown"));
+  assert.ok(jobCosts.some(row => row.studyRetry && row.outcome === "completed"));
   assert.ok(jobCosts.length>0, "Background study calls retain their job identity across restart");
   assert.ok(jobCosts.every(row=>row.source==='study' && row.trigger==='background' && row.userId===alice.data.user.id));
   const metered = await request(route + "/conversations", "POST", { title: "Review allowance" }, alice.cookie);
   const allowanceBefore = (await request("/api/me/ai-usage", "GET", null, alice.cookie)).data.usage;
+  assert.equal(allowanceBefore.pendingUsd, 0, "Graceful shutdown releases interrupted provider reservations");
   const usageBefore = allowanceBefore.usedUsd;
   const meteredTask = await request(route + "/chat", "POST", { ...body, conversationId: metered.data.conversation.id, requestId: "metered-review-job", thinkingEffort: "auto", message: "请解答整套题，保留过程和出处", attachments: [{ ...body.attachments[0], text: body.attachments[0].text.split("\n").slice(0, 18).join("\n") }] }, alice.cookie);
   assert.equal(meteredTask.status, 202);
@@ -81,7 +86,7 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   assert.equal(meteredView.status, "completed"); assert.equal(meteredView.completed, 6);
   const usageAfter = (await request("/api/me/ai-usage", "GET", null, alice.cookie)).data.usage;
   assert.equal(Math.round((usageAfter.usedUsd - usageBefore) * 1e6), 2835, "Charge one plan, two answers and two independent reviews to the task owner");
-  assert.equal(usageAfter.pendingUsd, allowanceBefore.pendingUsd, "New job releases its holds; interrupted pre-restart holds remain until expiry");
+  assert.equal(usageAfter.pendingUsd, allowanceBefore.pendingUsd, "New job releases its holds");
   assert.equal((await request("/api/me/ai-usage", "GET", null, bob.cookie)).data.usage.usedUsd, 0);
   const interactive = await request(route + "/conversations", "POST", { title: "Interactive scope" }, alice.cookie);
   for (const message of ["先给提示，等我回答再继续", "Explain question 2 only", "请问我几个问题来检查我是否真的理解了。", "这份试卷有多少道题？"]) {

@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-job-restart-provider-settlement",
+    "commit": "78463ad010633dca231abd83a0146993816b3ffd",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "题集重启恢复修复",
+      "Problem-set restart recovery"
+    ],
+    "detail": [
+      "重启后保留完成的解答，核对中断调用的额度。输入未变时继续复核草稿，开发者可查看中断和重试费用。",
+      "Resume unfinished work, reconcile interrupted reservations and recheck unchanged drafts. Show interruption and retry costs in developer reports."
+    ]
+  },
+  {
     "id": "mobile-study-chat-space",
     "commit": "62fbe62d3907a49fdc4f8655605cd1c87d975ef6",
     "betaDate": "2026-12-11",

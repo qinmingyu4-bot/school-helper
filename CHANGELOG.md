@@ -6,6 +6,8 @@
 
 ## Private beta — 2026-12-12 — Study chat thinking depth
 
+- At every thinking level, including Quick, address each requested part, check key calculations and constraints, and state any uncertainty that could change the result.
+
 - Higher thinking levels check more assumptions, alternatives and results when the question warrants it. The question and the student’s request set the reply length at every level. Everyday replies continue to lead with the answer and use bullets for distinct points.
 
 ## Private beta — 2026-12-11 — Mobile Study chat readability

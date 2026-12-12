@@ -78,7 +78,9 @@ test("study PDFs retain original private bytes across restart, API transports, s
   assert.equal(responses.model, "gpt-6.2-sol");
   assert.deepEqual(responses.reasoning, { effort: "medium" });
   const lengthPolicy = /Choose the length of the visible reply from the task and the user's request. Apply the same length standard at every thinking level/;
+  const accuracyPolicy = /At every thinking level, answer each requested part.*verify key calculations and units.*all stated constraints/;
   assert.match(responses.input[0].content, /check the main inference or calculation/);
+  assert.match(responses.input[0].content, accuracyPolicy);
   assert.match(responses.input[0].content, lengthPolicy);
   assert(responses.input[1].content[0].text.includes("Verified PDF page 1"), "page positions survive retained-attachment reload after restart");
   assert.equal(responses.input[1].content.find((part) => part.type === "input_file").file_data, dataUrl);
@@ -92,8 +94,20 @@ test("study PDFs retain original private bytes across restart, API transports, s
   assert.equal(fallback.reasoning_effort, "high");
   assert.match(fallback.messages[0].content, /test the assumptions that matter.*cross-check the main result/);
   assert.match(fallback.messages[0].content, lengthPolicy);
+  assert.match(fallback.messages[0].content, accuracyPolicy);
   assert.match(fallback.messages[0].content, /open with the direct answer in one sentence/);
   assert.equal(fallback.messages[1].content.find((part) => part.type === "file").file.file_data, dataUrl);
+  const quick = await request("/api/courses/general/chat", "POST", {
+    message: "Compare both fictional printing plans and check both constraints.", thinkingEffort: "low"
+  }, cookie);
+  assert.equal(quick.status, 201);
+  const quickRequest = JSON.parse(quick.data.messages[1].content);
+  assert.equal(quickRequest.reasoning?.effort ?? quickRequest.reasoning_effort, "low");
+  const quickSystem = (quickRequest.input ?? quickRequest.messages)[0].content;
+  assert.match(quickSystem, accuracyPolicy);
+  assert.match(quickSystem, /state the uncertainty and give a conditional answer or ask for the missing fact/);
+  assert.match(quickSystem, /Use the simplest sound approach that can satisfy all of the task requirements/);
+  assert.match(quickSystem, lengthPolicy);
   const doc = await request(route + "/documents", "POST", { title: "Source PDF", fileName: "source.pdf", fileType: "application/pdf", fileData: pdf.toString("base64") }, cookie);
   assert.equal(doc.status, 201); assert.equal(doc.data.document.hasSourcePdf, true); assert.equal(doc.data.document.dataUrl, undefined);
   assert.equal(doc.data.document.sourcePages[0].page, 1);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — AI reply sources
+
+- Hide inline citations and source disclosures by default in Study chats. Turn on Show sources in AI replies under Settings → Personalization to restore them in current and past replies. The choice is saved to the account.
+
 ## Private beta — 2026-12-12 — Study chat thinking depth
 
 - Higher thinking levels check more assumptions, alternatives and results when the question warrants it. The question and the student’s request set the reply length at every level. Everyday replies continue to lead with the answer and use bullets for distinct points.

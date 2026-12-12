@@ -172,6 +172,82 @@
       `<li><a href="${escape(href)}" data-study-source="">${escape(label)}</a></li>`).join("");
     return `<details class="study-source-disclosure"><summary>${escape(text("来源"))}</summary><ul>${rows}</ul></details>\n`;
   };
+
+  const sourceLabel = /^(?:来源|参考来源|Sources?)$/i;
+  const sourceStart = /[ \t]*([（(])[ \t]*(?:(?:来源|参考来源|Sources?)[ \t]*[:：]|$)/gi;
+  const sourceLinkClass = "study-source-link";
+
+  function markReplySources(children, Token) {
+    const citationLinks = new Set();
+    for (const [index, token] of children.entries()) {
+      if (token.type !== "link_open") continue;
+      const href = token.attrGet("href") || "";
+      const label = children[index + 1];
+      if (sourceLinks?.accepts(href) || /[?&]utm_source=(?:chatgpt\.com|openai)(?:[&#]|$)/i.test(href) ||
+          (label?.type === "text" && sourceLabel.test(label.content.trim()) && children[index + 2]?.type === "link_close")) {
+        citationLinks.add(token);
+        token.attrJoin("class", sourceLinkClass);
+      }
+    }
+
+    for (let i = 0; i < children.length; i++) {
+      const first = children[i];
+      if (first.type !== "text") continue;
+      sourceStart.lastIndex = 0;
+      for (const match of first.content.matchAll(sourceStart)) {
+        const { index } = match;
+        const opening = match[1], closing = opening === "（" ? "）" : ")";
+        if (!/[:：]$/.test(match[0]) && !citationLinks.has(children[i + 1])) continue;
+
+        const clone = (token, content) => Object.assign(new Token("text", "", 0), token, { content });
+        // Count only prose parentheses. Markdown already parsed links, code and math,
+        // so destination URLs and literal code cannot split the annotation.
+        let depth = 1, end;
+        for (let j = i; j < children.length && !end; j++) {
+          const token = children[j];
+          if (token.level < first.level || token.type.endsWith("break")) break;
+          if (token.type !== "text" || token.level !== first.level) continue;
+          for (let k = j === i ? index + match[0].length : 0; k < token.content.length; k++) {
+            const ch = token.content[k];
+            if (ch === opening) depth++;
+            if (ch === closing && --depth === 0) { end = { j, k: k + 1 }; break; }
+          }
+        }
+        if (!end) continue;
+
+        const last = children[end.j];
+        const note = new Token("study_source_annotation", "span", 0);
+        note.level = first.level;
+        note.children = last === first ? [clone(first, first.content.slice(index, end.k))]
+          : [clone(first, first.content.slice(index)), ...children.slice(i + 1, end.j), clone(last, last.content.slice(0, end.k))];
+        const replacement = [note];
+        if (index) replacement.unshift(clone(first, first.content.slice(0, index)));
+        if (end.k < last.content.length) replacement.push(clone(last, last.content.slice(end.k)));
+        children.splice(i, end.j - i + 1, ...replacement);
+        if (index) i++;
+        break;
+      }
+    }
+    return children.some(token => token.type === "study_source_annotation") &&
+      children.every(token => token.type === "study_source_annotation" ||
+        (token.type === "text" && !token.content.trim()) || token.type.endsWith("break"));
+  }
+
+  markdown.core.ruler.after("study_prose_paragraphs", "study_reply_sources", (state) => {
+    if (!state.env.illustrated) return;
+    for (const [i, token] of state.tokens.entries()) {
+      if (token.type === "inline" && markReplySources(token.children, state.Token)) {
+        const block = state.tokens[i - 1];
+        if (block?.type === "paragraph_open") block.attrJoin("class", "study-source-only");
+      }
+      if (token.type === "practice_paper_input") {
+        for (const choice of token.meta.choices || []) markReplySources(choice.children, state.Token);
+      }
+    }
+  });
+  markdown.renderer.rules.study_source_annotation = (tokens, index, options, env, renderer) =>
+    `<span class="study-source-annotation">${renderer.renderInline(tokens[index].children, options, env)}</span>`;
+
   function readChoiceList(tokens, start, end) {
     const choices = [];
     let index = start + 1;

@@ -56,12 +56,33 @@ test("Study prose reflows long saved answers without losing inline bold or sourc
   const source = "你这个追问是对的： **如果只做卷腹，但总体消耗没有超过摄入，身体不一定会瘦；也不会因为卷腹就专门减掉肚子脂肪。 **卷腹主要锻炼腹肌，不能指定身体从哪里减脂。研究综述也没有发现可靠的局部减脂效果。 ([来源](https://example.org))";
   const html = markdown.render(source, true);
   assert.match(html, /<strong>如果只做卷腹，[^<]+。 <\/strong><\/p>\n<p>卷腹主要锻炼腹肌/);
-  assert.match(html, /减脂效果。 \(<a href="https:\/\/example.org"/);
+  assert.match(html, /减脂效果。<span class="study-source-annotation"> \(<a href="https:\/\/example.org"/);
   assert.doesNotMatch(html, /\*\*/);
   assert.equal(markdown.renderBlocks(source, true).join(""), html);
   assert.equal((markdown.render(source).match(/<p>/g) || []).length, 1);
   assert.match(markdown.render("说明里有 **未完成，并且 **另一项**有意义。", true), /\*\*未完成，并且 <strong>另一项<\/strong>/);
   assert.match(markdown.render("说明里有 `**测试。 **正文`。", true), /<code>\*\*测试。 \*\*正文<\/code>/);
+});
+
+test("Study marks course and web citations without changing ordinary links or literal code", () => {
+  const task = "task_" + "a".repeat(40);
+  const reply = [
+    "结论（来源：讲义（修订版）.pdf，第 2 页）。",
+    "Result (Source: **Week 2 (revised)**, p. 3).",
+    "Live result. ([example.org](https://example.org/?utm_source=chatgpt.com))",
+    "（来源：讲义.pdf，第 4 页）",
+    `（来源：[讲义，第 2 页](/api/courses/demo/study-source/${task}?ref=1)）`,
+    "[Download the worksheet](https://example.org/worksheet) and `literal (Source: example)`"
+  ].join("\n\n");
+  const html = markdown.render(reply, true);
+  assert.match(html, /结论<span class="study-source-annotation">（来源：讲义（修订版）\.pdf，第 2 页）<\/span>。/);
+  assert.match(html, /Result<span class="study-source-annotation"> \(Source: <strong>Week 2 \(revised\)<\/strong>, p\. 3\)<\/span>\./);
+  assert.match(html, /Live result\.<span class="study-source-annotation"> \(<a[^>]+study-source-link/);
+  assert.match(html, /<p class="study-source-only"><span class="study-source-annotation">（来源：讲义\.pdf，第 4 页）/);
+  assert.match(html, /<details class="study-source-disclosure"><summary>来源<\/summary>.*data-study-source/);
+  assert.match(html, /<a href="https:\/\/example.org\/worksheet" target="_blank" rel="noopener noreferrer">Download the worksheet<\/a> and <code>literal \(Source: example\)<\/code>/);
+  assert.equal(markdown.renderBlocks(reply, true).join(""), html);
+  assert.doesNotMatch(markdown.render(reply), /class="study-source-(?:annotation|only|link)"/);
 });
 
 test("Markdown source links and raw URLs render once without corrupting anchor attributes", () => {

@@ -23,7 +23,8 @@
   function preferenceBackup({ appearance, learning, version, date = new Date() }) {
     return { format: "studybridge-preferences", formatVersion: 1, appVersion: String(version), exportedAt: date.toISOString(),
       appearance: { theme: appearance.theme, ...(appearance.mode === "dark" ? { mode: "dark" } : {}),
-        ...(appearance.logo === "color" ? { logo: "color" } : {}) }, learningStyle: { englishTerms: Boolean(learning.englishTerms), englishAnswers: Boolean(learning.englishAnswers),
+        ...(appearance.logo === "color" ? { logo: "color" } : {}),
+        ...(appearance.showReplySources === true ? { showReplySources: true } : {}) }, learningStyle: { englishTerms: Boolean(learning.englishTerms), englishAnswers: Boolean(learning.englishAnswers),
         chineseExplanations: Boolean(learning.chineseExplanations), customInstruction: String(learning.customInstruction || "") } };
   }
 
@@ -83,6 +84,7 @@
         <section id="settings-panel-appearance" class="settings-panel" aria-labelledby="settings-appearance-heading" hidden>${heading("appearance", ui.text("选择喜欢的 Logo 与界面色调，定制自己的学习空间。"))}
           <fieldset class="settings-logos"><legend>品牌 Logo</legend><p>书页成桥，连接学习的每一步。Logo 可独立于界面色调选择。</p><div class="settings-logo-grid">${logos.map((logo) => `<label class="settings-logo-option"><input type="radio" name="sb-logo" value="${logo.id}"><span class="settings-logo-preview" aria-hidden="true"><img src="${logo.image}" width="128" height="72" alt=""><span>StudyBridge</span></span><span class="settings-logo-name">${logo.name}<small>${logo.detail}</small></span></label>`).join("")}</div></fieldset>
           <div class="settings-block settings-display-mode"><label class="settings-toggle-row"><span><strong>黑夜模式</strong><small>暮色深灰：炭灰底色与香槟色点缀。关闭后恢复你选择的白天色调。</small></span><input type="checkbox" name="sb-dark-mode" role="switch"></label></div>
+          <div class="settings-block"><label class="settings-toggle-row"><span><strong>显示 AI 回复来源</strong><small>在学习区的回复中显示引用标注和来源链接。</small></span><input type="checkbox" name="sb-reply-sources" role="switch"></label></div>
           <fieldset class="settings-themes"><legend>界面色调</legend><p>保留默认蓝绿，也可选择柔和色调，或与首页一致的黑白灰简约。</p><div class="settings-theme-grid">${themes.map((theme) => `<label class="settings-theme-option"><input type="radio" name="sb-theme" value="${theme.id}"><span class="settings-theme-sample" style="--sample-accent:${theme.accent};--sample-tint:${theme.tint}"><i></i><i></i><i></i></span><span class="settings-theme-name">${theme.name}<small>${theme.detail}</small></span></label>`).join("")}</div></fieldset><div class="settings-save-row"><span class="settings-save-status" role="status" aria-live="polite"></span><button type="button" class="settings-retry" hidden>重试</button></div><p class="settings-caption">界面色调不会改变文档、幻灯片或表格中已经设置的内容颜色。</p>
         </section>
         <section id="settings-panel-reminders" class="settings-panel" aria-labelledby="settings-reminders-heading" hidden>${heading("reminders", ui.text("管理日程提醒和同学消息通知。"))}

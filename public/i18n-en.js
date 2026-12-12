@@ -153,6 +153,8 @@ Co-admin 工作台|Co-admin console
 申请已更新，请刷新后再试。|This request has already changed. Refresh and try again.
 另一项资料上传仍在处理中，请稍后重试。|Another upload is still processing. Try again shortly.
 来源|Sources
+显示 AI 回复来源|Show sources in AI replies
+在学习区的回复中显示引用标注和来源链接。|Show citations and source links in Study replies.
 查看出处原文|View source passage
 正在加载出处…|Loading the source…
 出处定位无效。|This source location is invalid.

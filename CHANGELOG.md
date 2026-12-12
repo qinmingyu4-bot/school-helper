@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta — 2026-12-12 — Study chat thinking depth
+
+- Higher thinking levels check more assumptions, alternatives and results when the question warrants it. The question and the student’s request set the reply length at every level. Everyday replies continue to lead with the answer and use bullets for distinct points.
+
 ## Private beta — 2026-12-11 — Mobile Study chat readability
 
 - Compact the Study chat header and input on phones. Show shortcuts and chat files in menus that leave the reading area in place.

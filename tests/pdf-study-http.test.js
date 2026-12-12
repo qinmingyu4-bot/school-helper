@@ -77,7 +77,9 @@ test("study PDFs retain original private bytes across restart, API transports, s
   const responses = JSON.parse(again.data.messages[1].content);
   assert.equal(responses.model, "gpt-6.2-sol");
   assert.deepEqual(responses.reasoning, { effort: "medium" });
-  assert.match(responses.input[0].content, /Explain the key reasons/);
+  const lengthPolicy = /Choose the length of the visible reply from the task and the user's request. Apply the same length standard at every thinking level/;
+  assert.match(responses.input[0].content, /check the main inference or calculation/);
+  assert.match(responses.input[0].content, lengthPolicy);
   assert(responses.input[1].content[0].text.includes("Verified PDF page 1"), "page positions survive retained-attachment reload after restart");
   assert.equal(responses.input[1].content.find((part) => part.type === "input_file").file_data, dataUrl);
   assert(responses.input[1].content[0].text.includes("只解释第一题，不要给其余题答案"));
@@ -88,7 +90,9 @@ test("study PDFs retain original private bytes across restart, API transports, s
   const fallback = JSON.parse(done.messages[1].content.split("\n\n")[1]);
   assert.equal(fallback.model, "gpt-6.2-sol");
   assert.equal(fallback.reasoning_effort, "high");
-  assert.match(fallback.messages[0].content, /explain how they fit together/);
+  assert.match(fallback.messages[0].content, /test the assumptions that matter.*cross-check the main result/);
+  assert.match(fallback.messages[0].content, lengthPolicy);
+  assert.match(fallback.messages[0].content, /open with the direct answer in one sentence/);
   assert.equal(fallback.messages[1].content.find((part) => part.type === "file").file.file_data, dataUrl);
   const doc = await request(route + "/documents", "POST", { title: "Source PDF", fileName: "source.pdf", fileType: "application/pdf", fileData: pdf.toString("base64") }, cookie);
   assert.equal(doc.status, 201); assert.equal(doc.data.document.hasSourcePdf, true); assert.equal(doc.data.document.dataUrl, undefined);

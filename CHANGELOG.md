@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.40.2 — 2026-12-12 — Restore previous Study reply policy
+
+- PATCH from AWS 1.40.1 (`ef83d02`). Restore the previously shipped Study reply policy after a live Quick comparison selected the wrong option in its opening recommendation. Keep testing the revised policy in private beta.
+
 ## 1.40.1 — 2026-12-12 — Study answer depth and verification
 
 - All Study thinking levels are instructed to check important facts, calculations and constraints, answer each requested part, and flag missing information. Higher levels add checks for assumptions and alternatives when warranted.

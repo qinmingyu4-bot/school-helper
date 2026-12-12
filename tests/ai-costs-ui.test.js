@@ -18,7 +18,7 @@ test('cost range controls are independent, bilingual, and ignore superseded resp
   const data = { from: '2026-11-14', through: '2026-11-20', since: '2026-11-14T00:00:00Z', activeUsers: 0,
     firstStudy: { reached: 0, eligible: 0 }, retention: { day1: { reached: 0, eligible: 0 }, day7: { reached: 0, eligible: 0 } },
     failed: 0, completed: 0, trend: [], features: [], aiCosts: { since: '2026-11-14T00:00:00Z', calculatedUsd: 3,
-      userUsd: 1, platformUsd: 2, unknownRequests: 0, pendingRequests: 0, estimatedUsd: 0, sources: [], official: { status: 'not_configured' } } };
+      studyRecovery: { interrupted: 1, retries: 2, unknownInterrupted: 1, unknownRetries: 0, interruptedUsd: 0, retryUsd: 0.005 }, userUsd: 1, platformUsd: 2, unknownRequests: 0, pendingRequests: 0, estimatedUsd: 0, sources: [], official: { status: 'not_configured' } } };
   const ui = context.StudyBridgeAdminUsage.create({ root, getAdmin: () => 'owner', api: (path) => {
     calls.push(path);
     if (path.includes('period=90') || path.includes('period=all')) return new Promise(resolve => pending.push(resolve));
@@ -26,6 +26,7 @@ test('cost range controls are independent, bilingual, and ignore superseded resp
   } });
   i18n.setLanguage('zh-CN', false);
   ui.sync(); await flush();
+  assert.match(costs.content.innerHTML, /重试批次调用 · 2/);
   assert.match(ui.html(), /总 AI 成本/);
   assert.match(costs.daily.innerHTML, /尚未连接官方账单/);
   assert.equal((costs.controls.innerHTML.match(/data-admin-usage-days=/g) || []).length, 6);
@@ -44,6 +45,7 @@ test('cost range controls are independent, bilingual, and ignore superseded resp
   assert.ok(calls.includes('/api/admin/ai-costs?period=all'));
   i18n.setLanguage('en', false); ui.sync();
   assert.match(costs.controls.innerHTML, /Last 365 days/);
+  assert.match(costs.content.innerHTML, /Requests on retried batches · 2/);
   assert.match(costs.content.innerHTML, /Total AI cost \(official spend\)/);
   i18n.setLanguage('zh-CN', false);
 });

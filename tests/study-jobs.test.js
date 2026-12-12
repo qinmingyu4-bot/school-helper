@@ -358,3 +358,26 @@ test("a Word problem set keeps the text and both labelled figures through planni
   const result = await waitFor(() => jobs.get("alice", "math", job.id), state => ["completed", "failed"].includes(state.status));
   assert.equal((await jobs.publicJob(result)).completed, 1, result.error);
 });
+
+for (const rejectDraft of [false, true]) test("restart during review rechecks the private draft, reject first draft: " + rejectDraft, async t => {
+  let reviews = 0;
+  const f = await fixture(t, { verify: async (messages, visuals, signal) => {
+    const { proposedAnswers } = JSON.parse(messages[1].content);
+    if (proposedAnswers.some(q => q.id === "q1") && ++reviews === 1)
+      await delay(10000, undefined, { signal });
+    return JSON.stringify({ checks: proposedAnswers.map(({ id }) => ({ id, valid: !(rejectDraft && id === "q1" && reviews === 2) })) });
+  } });
+  const first = f.service();
+  const job = await first.create(f.context, f.detected, "restart-review-1");
+  await waitFor(() => reviews, n => n === 1);
+  await first.stop();
+  const saved = await first.get("alice", "math", job.id);
+  assert.ok(saved.batches[0].draft);
+  assert.equal((await first.publicJob(saved)).questions[0].status, "pending");
+  const second = f.service();
+  const done = await waitFor(() => second.get("alice", "math", job.id), j => j.status === "completed");
+  assert.equal((await second.publicJob(done)).completed, 20);
+  assert.equal(reviews, rejectDraft ? 3 : 2);
+  assert.equal(f.calls.get("q1"), rejectDraft ? 2 : 1);
+  assert.equal(f.calls.get("q2"), 1);
+});

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Problem set recovery
+
+- Recover interrupted study reservations by worker attempt without clearing other active requests. Preserve unknown provider costs for reconciliation.
+- Resume independent review of unchanged drafts after a graceful restart. Never publish unchecked drafts or regenerate completed batches.
+- Include interruption and retry counts and calculated costs in the developer AI cost details and report API.
+
 ## Private beta — 2026-12-12 — Today’s checklist across student workspaces
 
 - Open today’s checklist from the top right on desktop, tablet and mobile. The calendar keeps its timeline and the other workspaces keep the current page open.

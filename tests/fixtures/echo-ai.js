@@ -40,7 +40,7 @@ globalThis.fetch = async (url, options) => {
       try { await delay(20000, undefined, { signal: options.signal }); }
       catch (error) {
         // Leave a deliberate gap between worker cancellation and provider settlement.
-        await delay(100);
+        await delay(Number(process.env.TEST_STUDY_SETTLE_MS || 100));
         throw error;
       }
     }

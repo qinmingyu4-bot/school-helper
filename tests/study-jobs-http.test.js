@@ -15,7 +15,7 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   async function start(marker = "") {
     child = spawn(process.execPath, ["--require", "./tests/fixtures/echo-ai.js", "server.js"], { cwd: root, env: {
       ...process.env, NODE_ENV: "test", PORT: "0", STUDYBRIDGE_DB: "local", LOCAL_DB_FILE: database, LOCAL_DB_BACKUP_DISABLED: "true",
-      TEST_STUDY_RESTART_MARKER: marker, SESSION_SECRET: "task-http-test-only", REQUIRE_INVITE_CODE: "false", REQUIRE_EMAIL_VERIFICATION: "false", OPENAI_API_KEY: "fixture", OPENAI_WEB_SEARCH: "false", SMTP_HOST: "", SMTP_USER: "", SMTP_PASS: ""
+      TEST_STUDY_RESTART_MARKER: marker, TEST_STUDY_SETTLE_MS: "6500", SESSION_SECRET: "task-http-test-only", REQUIRE_INVITE_CODE: "false", REQUIRE_EMAIL_VERIFICATION: "false", OPENAI_API_KEY: "fixture", OPENAI_WEB_SEARCH: "false", SMTP_HOST: "", SMTP_USER: "", SMTP_PASS: ""
     }, stdio: ["ignore", "pipe", "pipe"] });
     base = await new Promise((resolve, reject) => {
       let output = ""; const timer = setTimeout(() => reject(Error("Startup timed out")), 10000);
@@ -67,6 +67,8 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   assert.equal(messages.length, 2); assert.match(messages[1].content, /已完成 20\/20/);
   const state = JSON.parse(await fs.readFile(database, "utf8")); assert.ok(!JSON.stringify(state.materials).includes("MATH_TASK_FIXTURE"), "Task result payloads are persisted outside the resident material manifest");
   const jobCosts=Object.values(state.aiCosts || {}).flatMap(Object.values).filter(row=>row.operationId===accepted.data.job.id);
+  assert.ok(jobCosts.some(row => row.reason === "interrupted" && row.status === "unknown"));
+  assert.ok(jobCosts.some(row => row.studyRetry && row.outcome === "completed"));
   assert.ok(jobCosts.length>0, "Background study calls retain their job identity across restart");
   assert.ok(jobCosts.every(row=>row.source==='study' && row.trigger==='background' && row.userId===alice.data.user.id));
   const metered = await request(route + "/conversations", "POST", { title: "Review allowance" }, alice.cookie);

@@ -168,3 +168,34 @@ test('new provider calls retain feature, trigger and operation identity; unmeter
   assert.equal(rows[0].source,'mailbox');assert.equal(rows[0].trigger,'background');assert.equal(rows[0].operationId,'opaque-message-id');
   await assert.rejects(service.fetch('https://api.openai.com/v1/new-generation',options),{statusCode:503});assert.equal(calls,1);
 });
+
+for (const dynamo of [false, true]) test("study recovery isolates sibling holds and conserves budget " + (dynamo ? "Dynamo" : "local"), async t => {
+  const db = await fixture(t, dynamo);
+  const { reconcile } = require("../lib/study-recovery");
+  const job = { userId: "alice", courseId: "course", id: "task", interruptions: ["expired"] };
+  if (dynamo) await db.dynamo.transactPut([{ pk: "USER#alice", sk: "PROFILE", type: "user", data: { id: "alice" } }]);
+  else await db.createUser({ id: "alice", email: "alice@example.test" });
+  const day = new Date().toISOString().slice(0, 10);
+  const holds = Object.fromEntries(["expired", "live"].map(studyToken => [studyToken, {
+    studyToken, operationId: job.id, amount: 10000, account: "a", until: Date.now() + 60000
+  }]));
+  await db.changeAiUsage("alice", () => ({ periods: { week: { holds: structuredClone(holds), used: 42 } } }));
+  await db.changeAiCostControl("guard:" + day, () => ({ holds, spent: 0, userSpent: {}, failures: {} }));
+  await db.putAiCost({ id: "expired", operationId: job.id, studyToken: "expired", userId: "alice",
+    startedAt: day + "T00:00:00Z", status: "pending", amountMicros: null });
+  await db.putAiCost({ id: "retry", studyToken: "next", studyRetry: true, userId: "alice",
+    startedAt: day + "T00:01:00Z", status: "calculated", amountMicros: 1234 });
+  db.updateStudyJob = async (u, c, id, fn) => fn(structuredClone(job));
+  for (let i = 0; i < 2; i++) assert.deepEqual((await reconcile(db, job)).interruptions, []);
+  const state = await db.getAiCostControl("guard:" + day);
+  assert.deepEqual(Object.keys(state.holds), ["live"]);
+  assert.equal(state.userSpent.a, 10000);
+  assert.equal(state.spent, 10000);
+  const period = (await db.getAiUsage("alice")).periods.week;
+  assert.deepEqual(Object.keys(period.holds), ["live"]);
+  assert.equal(period.used, 42);
+  const report = await createAiCosts({ db, env: {} }).report(day, day);
+  assert.equal(report.calculatedUsd, 0.001234);
+  assert.equal(report.studyRecovery.unknownInterrupted, 1);
+  assert.equal(report.studyRecovery.retryUsd, 0.001234);
+});

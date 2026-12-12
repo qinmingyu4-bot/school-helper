@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-thinking-depth",
+    "commit": "453ffbf0fc151258eb0fa5d70547c0a06b98d257",
+    "betaDate": "2026-12-12",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "思考强度和回复篇幅",
+      "Thinking effort and reply length"
+    ],
+    "detail": [
+      "更高档位着重核对假设、方法和结果。篇幅跟随问题和明确要求，日常问答继续结论先行、细节分点。",
+      "Higher effort adds checks on assumptions, approaches, and results. The question and explicit requests set the length. Everyday answers lead with the takeaway and organize details in points."
+    ]
+  },
+  {
     "id": "mobile-study-chat-space",
     "commit": "62fbe62d3907a49fdc4f8655605cd1c87d975ef6",
     "betaDate": "2026-12-11",

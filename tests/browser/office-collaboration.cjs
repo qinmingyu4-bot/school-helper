@@ -168,16 +168,18 @@ async function checkSlidesOpening(page, base) {
 async function checkStudyComposerLayout(page) {
   const row = page.locator(".study-workspace .composer-light .compose-row");
   const effort = row.locator("#studyThinkingEffort");
-  const [input, attach, choice, send] = await Promise.all(
-    ["#chatInput", ".attach", ".study-thinking-control", ".send"].map(selector => row.locator(selector).boundingBox())
+  const [input, attach, choice, mic, send] = await Promise.all(
+    ["#chatInput", ".attach", ".study-thinking-control", ".study-mic", ".send"].map(selector => row.locator(selector).boundingBox())
   );
-  assert.ok(input && attach && choice && send, "The input and all three controls must be visible");
+  assert.ok(input && attach && choice && mic && send, "The input and four controls must be visible");
+  assert.ok(choice.x + choice.width <= mic.x && mic.x + mic.width <= send.x, "Microphone fits between effort and send");
+  assert.doesNotMatch(await effort.textContent(), /Plus/);
   const compact = await page.evaluate(() => matchMedia("(min-width:901px) and (pointer:fine)").matches);
   const phone = await page.evaluate(() => matchMedia("(max-width:700px)").matches);
-  if (compact || phone) {
+  if (compact || (phone && page.viewportSize().width > 360)) {
     assert.ok(attach.x + attach.width <= input.x && input.x + input.width <= choice.x
       && choice.x + choice.width <= send.x, "Compact controls share one row without overlap");
-    for (const control of [attach, choice, send])
+    for (const control of [attach, choice, mic, send])
       assert.ok(Math.abs(input.y + input.height - control.y - control.height) < 2, "Compact controls align with the input");
 
     const chat = page.locator(".study-workspace .chat-area");

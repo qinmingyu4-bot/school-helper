@@ -56,7 +56,7 @@
           card({
             name: "Pro",
             action: '<button type="button" class="plans-unavailable" disabled>' + text(tier === "pro" ? "当前方案" : "暂未开放") + '</button>'
-          }) + '</div>';
+          }) + '</div><p class="plans-note">' + text('仅 Plus 和 Pro 会员可使用「深度」和「极限」思考强度。') + '</p>';
       } else {
         const summary = '<p><b>' + text(pass.name) + '</b> · CAD ' + pass.cad + ' · ' + text(pass.days === 30 ? "30 天" : "120 天") + '</p>';
         const offer = data?.passes?.plans?.find(plan => plan.id === selected);

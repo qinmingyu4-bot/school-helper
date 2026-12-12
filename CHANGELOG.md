@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Study dictation
+
+- Compact the thinking selector and dim unavailable levels. Explain Extended and Max eligibility in membership plans.
+- Dictate editable questions in main and course chats. Cancel or retry transcription without sending, and discard stale audio on navigation.
+
 ## Private beta — 2026-12-12 — Problem set recovery
 
 - Recover interrupted study reservations by worker attempt without clearing other active requests. Preserve unknown provider costs for reconciliation.

@@ -1557,6 +1557,37 @@
     panel.refreshFiles();
   }
 
+  const dictation = window.StudyBridgeScheduleVoice.createDictation({
+    current: () => state.user && studyWorkspaceVisible() ? studyReplyKey() : null,
+    input: () => $("chatInput"),
+    async transcribe(blob, signal) {
+      blob = await window.StudyBridgeScheduleVoice.prepareSpeech(blob);
+      signal.throwIfAborted();
+      if (!blob) throw new Error(ui.text("未录到语音，请重试。"));
+      const extension = blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : "webm";
+      const file = new File([blob], `voice.${extension}`, { type: blob.type });
+      const [body] = await readFiles([file], 8 * 1024 * 1024);
+      signal.throwIfAborted();
+      if (!isGeneralChat()) body.courseName = state.courses.find(course => course.id === state.activeCourseId)?.name;
+      return (await api("/api/study/transcribe", { method: "POST", body, signal })).text;
+    },
+    update({ phase, message, retry }) {
+      const mic = root.querySelector(".study-mic");
+      if (!mic) return;
+      const active = phase !== "idle";
+      mic.dataset.phase = phase;
+      mic.title = ui.text(phase === "recording" ? "结束录音" : phase === "transcribing" ? "取消转写" : active ? "取消录音" : "语音输入");
+      mic.setAttribute("aria-label", mic.title);
+      const status = root.querySelector(".study-voice-status");
+      status.hidden = !message;
+      status.querySelector("span").textContent = ui.text(message);
+      status.querySelector('[data-action="retry-voice"]').hidden = !retry;
+      const send = root.querySelector('.compose-row [data-action="send-chat"]');
+      if (send) send.disabled = state.busy || active;
+    }
+  });
+  window.addEventListener("pagehide", dictation.cancel);
+
   function composerHtml() {
     const thinkingEffort = studyThinkingEffort();
     const advancedThinking = canUseAdvancedThinking();
@@ -1574,10 +1605,17 @@
           <textarea id="chatInput" rows="1" placeholder="输入问题…" aria-label="问题"></textarea>
           <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
           <input id="chatFile" class="hidden" type="file" multiple accept="${SUPPORTED_UPLOAD_ACCEPT},*/*">
-          <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort" aria-label="思考强度">
-            ${Object.entries(studyThinking.levels).map(([effort, { label, plusOnly }]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""} ${plusOnly && !advancedThinking ? "disabled" : ""}>${esc(ui.text(label))}${plusOnly ? " · Plus" : ""}</option>`).join("")}
+          <div class="study-input-tools"><label class="study-thinking-control" title="思考强度"><select id="studyThinkingEffort" aria-label="思考强度">
+            ${Object.entries(studyThinking.levels).map(([effort, { label, plusOnly }]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""} ${plusOnly && !advancedThinking ? "disabled" : ""}>${esc(ui.text(label))}</option>`).join("")}
           </select></label>
+          <button type="button" class="study-mic" data-action="study-voice" aria-label="语音输入" title="语音输入">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+          </button></div>
           <button class="send" data-action="${activeStudyTask() ? "stop-study-task" : activeStudyReply() ? "stop-chat" : "send-chat"}" ${state.busy ? "disabled" : ""} ${activeStudyReply() || activeStudyTask() ? ui.text('title="正在生成，点击停止" aria-label="停止生成"') : ui.text('aria-label="发送"')}>${sendButtonContent(Boolean(activeStudyReply() || activeStudyTask()))}</button>
+        </div>
+        <div class="study-voice-status" hidden><span role="status"></span>
+          <button type="button" data-action="retry-voice">重试转写</button>
+          <button type="button" data-action="cancel-voice">取消</button>
         </div>
         ${selectedUploadFilesHtml()}
       </footer>
@@ -1751,7 +1789,7 @@
     send.dataset.action = action;
     send.title = pending ? ui.message`${ui.text(replyPhases[activeStudyReply()?.assistant.phase] || "正在生成")}，点击停止` : ui.text("发送");
     send.setAttribute("aria-label", pending ? ui.text("停止生成") : ui.text("发送"));
-    send.disabled = state.busy;
+    send.disabled = state.busy || (!pending && dictation.active);
     if (!pending) updateStudySummaryButton();
   }
 
@@ -1809,12 +1847,14 @@
   }
 
   async function sendStudyChat(practice = null) {
+    if (!practice && dictation.active) return;
     if (state.busy || activeStudyReply() || activeStudyTask()) {
       if (practice) throw new Error(ui.text("请等待当前回复完成，再提交试卷。"));
       return;
     }
     if (!state.activeCourseId) throw new Error(ui.text("请先选择或新增课程，然后再提问。"));
     const input = $("chatInput");
+    if (!practice) dictation.cancel();
     const text = practice ? ui.text(practice.action === "submit" ? "提交了模拟试卷。" : "请逐题详细解析这份模拟试卷。") : input?.value || "";
     const files = practice ? [] : [...state.uploadFiles];
     const references = practice ? [] : draftReferences();
@@ -4468,6 +4508,9 @@
         }
         return;
       }
+      if (action === "study-voice") return dictation.toggle();
+      if (action === "cancel-voice") return dictation.cancel();
+      if (action === "retry-voice") return dictation.retry();
       if (action === "send-chat") {
         await sendStudyChat();
         return;
@@ -5128,6 +5171,7 @@
   root.addEventListener("change", () => queueMicrotask(saveScheduleDraft));
 
   function render() {
+    if (!state.user || state.page !== "study" || state.mode !== "student") dictation.cancel();
     const studyDailyFocus = studyDaily?.panel.contains(document.activeElement) ? document.activeElement : null;
     const studyToolPreview = $("studyToolPreview");
     if (studyToolPreview?.open && !isStudyToolPreviewCurrent(studyToolPreview)) studyToolPreview.close();
@@ -5261,6 +5305,7 @@
     if (samePage && adminWorkspace && previousAdminWorkspace) {
       adminWorkspace.scrollTop = previousAdminScroll;
     }
+    dictation.sync();
     const chat = root.querySelector(".study-workspace .chat-area");
     if (chat) {
       const library = root.querySelector(".chat-file-library");

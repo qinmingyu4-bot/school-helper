@@ -55,7 +55,97 @@
     }
     return { start, stop, cancel, get supported() { return supported; }, get phase() { return phase; } };
   }
-  const api = { createRecorder };
+  // MediaRecorder WebM streams often omit duration. A mono PCM header gives
+  // quota admission the exact duration even when the container had none.
+  async function prepareSpeech(blob, Context = scope.AudioContext || scope.webkitAudioContext) {
+    if (!Context) return blob;
+    let context;
+    try {
+      context = new Context({ sampleRate: 24000 });
+      const audio = await context.decodeAudioData(await blob.arrayBuffer());
+      const size = audio.length * 2;
+      if (!size || size + 44 > 8 * 1024 * 1024) return blob;
+      const view = new DataView(new ArrayBuffer(44 + size));
+      const tag = (offset, text) => [...text].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
+      tag(0, "RIFF"); tag(8, "WAVEfmt "); tag(36, "data");
+      for (const [offset, value] of [[4, 36 + size], [16, 16], [24, audio.sampleRate], [28, audio.sampleRate * 2], [40, size]])
+        view.setUint32(offset, value, true);
+      for (const [offset, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) view.setUint16(offset, value, true);
+      const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
+      let peak = 0;
+      for (let i = 0; i < audio.length; i++) {
+        let sample = 0;
+        for (const channel of channels) sample += channel[i];
+        sample = Math.max(-1, Math.min(1, sample / channels.length));
+        peak = Math.max(peak, Math.abs(sample));
+        view.setInt16(44 + 2 * i, Math.round(sample * 32767), true);
+      }
+      return peak ? new Blob([view.buffer], { type: "audio/wav" }) : null;
+    } catch { return blob; }
+    finally { await context?.close().catch(() => {}); }
+  }
+
+  function createDictation({ current, input, transcribe, update, recorderFactory = createRecorder }) {
+    let owner = null, request = null, clip = null, message = "";
+    const notify = () => update({ phase: request ? "transcribing" : recorder.phase, message, retry: !!clip && !request });
+    const recorder = recorderFactory({
+      onState(event) {
+        message = event.message;
+        if (message.startsWith("麦克风权限")) message = "麦克风权限未开启。请在浏览器设置中允许录音。";
+        notify();
+      },
+      onAudio: run
+    });
+    function cancel() {
+      owner = null;
+      request?.abort();
+      request = clip = null;
+      if (recorder.phase !== "idle") recorder.cancel();
+      message = "";
+      notify();
+    }
+    function sync() {
+      if (owner && (owner !== current() || !input())) cancel();
+      else notify();
+    }
+    async function run(blob) {
+      if (!owner || owner !== current() || request || !blob) return;
+      const controller = request = new AbortController();
+      clip = blob;
+      message = "正在把语音转成文字…";
+      notify();
+      try {
+        const text = await transcribe(blob, controller.signal);
+        if (controller !== request || owner !== current()) return;
+        const field = input();
+        if (!field) return;
+        // Insert without erasing selected text or edits made while transcribing.
+        const at = field.selectionEnd;
+        const left = /[a-z0-9]$/i.test(field.value.slice(0, at)) && /^[a-z0-9]/i.test(text);
+        const right = /[a-z0-9]$/i.test(text) && /^[a-z0-9]/i.test(field.value.slice(at));
+        field.setRangeText((left ? " " : "") + text + (right ? " " : ""), at, at, "end");
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.focus({ preventScroll: true });
+        clip = null;
+        message = "";
+      } catch (error) {
+        if (controller === request) message = error.message || "语音转写失败，可以重试。";
+      } finally {
+        if (request === controller) { request = null; sync(); }
+      }
+    }
+    function toggle() {
+      if (recorder.phase === "recording") return recorder.stop();
+      if (request || recorder.phase !== "idle") return cancel();
+      owner = current();
+      clip = null;
+      if (!owner) return;
+      if (!recorder.supported) { message = "请使用支持录音的浏览器或键盘听写。"; return notify(); }
+      return recorder.start();
+    }
+    return { toggle, cancel, sync, retry: () => run(clip), get active() { return !!request || recorder.phase !== "idle"; } };
+  }
+  const api = { createRecorder, createDictation, prepareSpeech };
   if (typeof module === "object" && module.exports) module.exports = api;
   else scope.StudyBridgeScheduleVoice = api;
 })(typeof window !== "undefined" ? window : globalThis);

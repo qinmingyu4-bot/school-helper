@@ -1163,6 +1163,20 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 问题|Question
 学习模式|Study mode
 思考强度|Thinking effort
+仅 Plus 和 Pro 会员可使用「深度」和「极限」思考强度。|Extended and Max thinking are available only to Plus and Pro members.
+取消转写|Cancel transcription
+正在录音，点击结束后转成文字。最多录制 2 分钟。|Recording for up to 2 minutes. Tap stop to transcribe.
+请允许使用麦克风…|Allow microphone access…
+正在结束录音…|Finishing recording…
+麦克风权限未开启。请在浏览器设置中允许录音。|Allow microphone access in your browser settings.
+无法使用麦克风，请检查设备，或直接输入文字。|Check your microphone or type instead.
+未录到语音，请重试。|No audio captured. Please try again.
+录音超过 8 MB，请分段录制。|Recording exceeds 8 MB. Record shorter clips.
+录音出错，请重试或输入文字。|Recording failed. Try again or type instead.
+录音未成功结束，请重试。|Could not finish recording. Try again.
+语音处理失败，请重试。|Audio processing failed. Try again.
+请使用支持录音的浏览器或键盘听写。|Use a browser with recording support or keyboard dictation.
+没有成功转成文字，请检查录音是否清晰后重试。|Could not transcribe the recording. Check audio clarity and retry.
 自动|Auto
 快速|Quick
 深入|Deep

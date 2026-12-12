@@ -3766,7 +3766,8 @@ if (directMessageMatch && method === "POST") {
     finally { res.off("close", disconnect); }
   }
 
-  if (url.pathname === "/api/schedule/transcribe" && method === "POST") {
+  if (["/api/schedule/transcribe", "/api/study/transcribe"].includes(url.pathname) && method === "POST") {
+    const studyVoice = url.pathname === "/api/study/transcribe";
     const user = await requireUser(req, res);
     if (!user) return;
     let file;
@@ -3775,9 +3776,9 @@ if (directMessageMatch && method === "POST") {
     catch (error) { return sendError(res, 400, error.message); }
     if (!process.env.OPENAI_API_KEY) return sendError(res, 503, "AI 语音服务尚未配置，仍可使用文字或手机键盘语音输入。");
     try {
-      const text = await scheduleTranscription.transcribeAudio(file, { request: (...args) => aiUsage.fetch(...args), apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-transcribe" });
+      const text = await scheduleTranscription.transcribeAudio(file, { studyVoice, courseName: body.courseName, request: (...args) => aiUsage.fetch(...args), apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-transcribe" });
       return sendJson(res, 200, { text });
-    } catch (error) { if (error.usageError) throw error; return sendError(res, 502, error.name === "TimeoutError" ? "语音转写超时，请重试或输入文字。" : "没有成功转成文字，请检查录音是否清晰后重试；尚未添加安排。"); }
+    } catch (error) { if (error.usageError) throw error; return sendError(res, 502, error.name === "TimeoutError" ? "语音转写超时，请重试或输入文字。" : studyVoice ? "没有成功转成文字，请检查录音是否清晰后重试。" : "没有成功转成文字，请检查录音是否清晰后重试；尚未添加安排。"); }
   }
 
   if (url.pathname === "/api/schedule/calendar" && method === "POST") {

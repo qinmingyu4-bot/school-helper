@@ -88,7 +88,7 @@ test("Study opens the compact checklist, shares completion with the timeline, an
 
   await page.locator('[data-action="show-main-menu"]').click();
   await page.locator('button[data-page="schedule"]').click();
-  await page.locator('.schedule-page-actions [data-action="daily-open"]').click();
+  await page.locator('.page-header [data-action="daily-open"]').click();
   await page.locator(".daily-filters").waitFor();
   assert.equal(await page.locator(".daily-study-panel").count(), 0);
   await page.locator('[data-action="daily-back"]').click();
@@ -107,5 +107,29 @@ test("Study opens the compact checklist, shares completion with the timeline, an
   await page.locator(".daily-study-panel.is-timeline .daily-filters").waitFor();
   await panel.locator('[data-action="daily-study-side"]').click();
   await panel.locator('[data-action="daily-study-close"]').click();
+  // Direct visits must not depend on opening Study or Calendar first.
+  const imported = await context.request.post(base + "/api/schedule/import", {
+    data: { timeZone: "UTC", items: [{ title: "Header assignment", kind: "DDL", course: "MAT101",
+      startsAt: new Date().toISOString().slice(0, 10) + "T18:00" }] }
+  });
+  assert.equal((await imported.json()).saved, 1);
+  for (const [width, destination] of [[390, "community"], [1024, "grades"], [1360, "tools"]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(base + "/app?page=" + destination);
+    const entry = page.locator(".daily-entry:visible");
+    await page.locator(".daily-entry[data-pending-ddl]:visible").waitFor();
+    assert.equal(await entry.count(), 1);
+    assert.equal(await entry.evaluate(el => getComputedStyle(el, "::after").width), "8px");
+    const before = page.url();
+    await entry.click();
+    const assignment = panel.locator(".daily-row").filter({ hasText: "Header assignment" });
+    await assignment.locator(".daily-check").click();
+    await panel.locator(".daily-completed[open] .daily-row").filter({ hasText: "Header assignment" }).waitFor();
+    assert.equal(await page.locator(".daily-entry[data-pending-ddl]").count(), 0);
+    await assignment.locator(".daily-check").click();
+    await page.locator(".daily-entry[data-pending-ddl]").first().waitFor({ state: "attached" });
+    await panel.locator('[data-action="daily-study-close"]').click();
+    assert.equal(page.url(), before);
+  }
   assert.deepEqual(errors, []);
 });

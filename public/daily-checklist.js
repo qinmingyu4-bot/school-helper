@@ -6,6 +6,10 @@
   const e = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const t = (zh, en) => ui.getLanguage() === "en" ? en : zh;
   const isTask = item => Boolean(item.checklist || item.learningTopicId || schedule.kind(item.kind) === "DDL" && !/\b(exam|quiz|midterm|final|test)\b|考试|小测|测验|期中考|期末考/i.test(item.title));
+  const pendingDeadline = item => !item.completedAt && schedule.kind(item.kind) === "DDL" && isTask(item) && Boolean(item.startsAt);
+  function hasPendingDeadline(items) {
+    return items.some(pendingDeadline);
+  }
   function validate(fields) {
     for (const [key, value] of Object.entries(fields)) {
       if (key === "plannedDate" && (typeof value !== "string" || value !== "" && !schedule.validDate(value))) throw new Error(t("请选择有效的计划日期。", "Choose a valid planned date."));
@@ -20,9 +24,11 @@
     const dueDay = item => item.startsAt.slice(0, 10);
     // A deadline remains visible on its due day even when planned for a different day.
     const current = tasks.filter(item => (item.plannedDate || dueDay(item)) === today || !item.checklist && dueDay(item) === today);
-    const overdue = tasks.filter(item => !item.completedAt && !current.includes(item) && (item.plannedDate || dueDay(item)) < today);
+    const currentSet = new Set(current);
+    const overdue = tasks.filter(item => !item.completedAt && !currentSet.has(item) && (item.plannedDate || dueDay(item)) < today);
     const events = rows.filter(item => !isTask(item) && dueDay(item) <= today && (item.endsAt || item.startsAt).slice(0, 10) >= today).sort((a,b) => a.startsAt.localeCompare(b.startsAt));
-    return { today, tasks: current, overdue, events, done: current.filter(item => item.completedAt).length };
+    const later = tasks.filter(item => pendingDeadline(item) && (item.plannedDate || dueDay(item)) > today && !currentSet.has(item)).sort(byStart);
+    return { today, tasks: current, overdue, later, events, done: current.filter(item => item.completedAt).length };
   }
   const icon = (path) => `<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
   const target = item => `data-doc="${e(item.docId)}" data-course="${e(item.courseId)}"`;
@@ -92,6 +98,7 @@
     const tasks = compact || filter !== "events", events = compact || filter !== "tasks";
     const flexible = tasks ? pending.filter(item => compact || !hasTimeToday(item, m.today)) : [];
     const timed = [...(tasks && !compact ? pending.filter(item => hasTimeToday(item, m.today)) : []), ...(events ? (compact ? upcoming.slice(0, 3) : upcoming) : [])].sort(byStart);
+    const earlier = compact ? m.overdue.filter(pendingDeadline) : m.overdue;
     const clockRows = timed.map(item => row(item, m.today, courses, {
       clock: true, next: item === upcoming[0], compact
     })).join("");
@@ -108,11 +115,12 @@
       ${clockRows || compact ? `<h3>${compact ? t("接下来的安排", "Upcoming events") : t("按时间", "By time")}</h3>${clockRows || `<p class="daily-empty">${t("今天没有接下来的安排。", "No more events today.")}</p>`}` : ""}
       ${!compact && !flexible.length && !clockRows ? `<p class="daily-empty">${t("这个视图下没有待处理项目。", "No pending items in this view.")}</p>` : ""}
       ${!compact && events && past.length ? `<details class="daily-section" data-daily-state="past"${pastOpen ? " open" : ""}><summary>${t("已结束", "Ended")} (${past.length})</summary>${past.map(item => row(item, m.today, courses, { clock: true, ended: true })).join("")}</details>` : ""}
-      ${!compact && tasks && m.overdue.length ? `<details class="daily-section"><summary>${t("之前未完成，待安排", "Earlier unfinished tasks")} (${m.overdue.length})</summary>${m.overdue.map(item => row(item, m.today, courses, { backlog: true })).join("")}</details>` : ""}
+      ${tasks && earlier.length ? `<details class="daily-section"><summary>${t("之前未完成，待安排", "Earlier unfinished tasks")} (${earlier.length})</summary>${earlier.map(item => row(item, m.today, courses, { backlog: true, compact })).join("")}</details>` : ""}
+      ${tasks && m.later.length ? `<details class="daily-section"><summary>${t("其他未完成的 DDL", "Other pending deadlines")} (${m.later.length})</summary>${m.later.map(item => row(item, m.today, courses, { compact })).join("")}</details>` : ""}
       ${tasks && done.length ? `<details class="daily-section daily-completed" data-daily-state="completed"${completedOpen ? " open" : ""}><summary>${t("已完成", "Completed")} (${done.length})</summary>${done.map(item => row(item, m.today, courses, { compact })).join("")}</details>` : ""}
     </section>`;
   }
-  async function handle(button, { state, api, reload, renderPage, isCurrent }) {
+  async function handle(button, { state, courses = state.courses, api, reload, renderPage, isCurrent }) {
     const action = button.dataset.action;
     if (action === "daily-refresh") { await reload(isCurrent); if (isCurrent()) renderPage(); return; }
     const item = state.scheduleItems.find(i => i.docId === (action === "daily-existing" ? document.getElementById("dailyExisting").value : button.dataset.doc) && (action === "daily-existing" || i.courseId === button.dataset.course));
@@ -123,7 +131,7 @@
       const targetValue = document.getElementById("dailyTarget").value, goalTarget = targetValue ? Number(targetValue) : 0;
       if (!title) throw new Error(t("请填写目标。", "Enter a goal."));
       validate({ goalTarget });
-      const course = state.courses.find(c => c.id === courseId);
+      const course = courses.find(c => c.id === courseId);
       endpoint = "/api/schedule/import";
       body = { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, source: "daily-checklist", items: [{ title, kind: "EVENT", startsAt: `${today}T23:59`, courseId, course: course?.name || "", checklist: true, untimed: true, plannedDate: today, goalTarget, goalProgress: 0 }] };
     } else {
@@ -146,6 +154,6 @@
     }
     finally { button.disabled = false; }
   }
-  const api = { model, isTask, validate, entry, panelHeader, render, handle };
+  const api = { model, isTask, hasPendingDeadline, validate, entry, panelHeader, render, handle };
   if (node) module.exports = api; else scope.StudyBridgeDailyChecklist = api;
 })(typeof window !== "undefined" ? window : globalThis);

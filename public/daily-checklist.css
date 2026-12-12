@@ -103,3 +103,40 @@
 @media(pointer:coarse) {
   :root .daily-checklist button,:root .daily-panel-header button,.daily-checklist summary { min-height:42px }
 }
+
+/* Keep one visible checklist entry in each student header. */
+.daily-entry { position:relative;flex-shrink:0;white-space:nowrap }
+.daily-entry[data-pending-ddl]::after {
+  content:"";position:absolute;inset-block-start:-3px;inset-inline-end:-3px;
+  width:8px;height:8px;border-radius:50%;background:#e34b4b;box-shadow:0 0 0 2px var(--panel);pointer-events:none;
+}
+.page-header > .daily-entry { margin-inline-start:auto }
+:is(.dm-header,#grade-module) > .daily-entry { padding:5px 10px;font-size:13px }
+.side-head > .daily-entry { display:none }
+:root #root > .daily-study-panel { position:fixed;z-index:85;height:100dvh }
+#root:has(> .daily-study-panel.is-timeline) > .app-shell { visibility:hidden }
+@media (min-width:901px) {
+  .app-shell:not(.admin-shell) .workspace:not(.study-workspace) > .page-header:has(.daily-entry) {
+    position:sticky;top:0;z-index:6;background:var(--panel);
+  }
+  .workspace:has(> .page-header .daily-entry) .community-compose-column { top:78px }
+  .study-workspace .study-heading-row { display:contents }
+  .study-workspace .course-chat-heading { min-width:min(18%,160px) }
+  .study-workspace .study-heading-row .daily-entry { order:1 }
+}
+@media (max-width:900px) {
+  .workspace :is(.page-header,.dm-header,#grade-module) > .daily-entry { display:none }
+  .side-head > .daily-entry { display:inline-flex;align-items:center;min-height:44px;padding-inline:7px;font-size:12px }
+  :root .app-shell:not(.admin-shell) .mobile-page-bar:has(.daily-entry) { grid-template-columns:auto minmax(0,1fr) auto }
+  .mobile-page-bar:has(.daily-entry) > strong { overflow:hidden;text-overflow:ellipsis;text-align:center }
+  .mobile-page-bar .daily-entry[data-pending-ddl]::after { inset-block-start:6px;inset-inline-end:0 }
+  #root:has(> .daily-study-panel) > .app-shell { visibility:hidden }
+  :root #root > .daily-study-panel { width:100% }
+}
+@media (max-width:440px) {
+  .side-head:has(.daily-entry) { gap:6px;flex-wrap:wrap }
+  :root .sidebar .side-head:has(.daily-entry) .brand-mark,
+  .side-head:has(.daily-entry) .sb-brand-symbol { width:30px;height:30px }
+  .sidebar .side-head:has(.daily-entry) > div:nth-child(2) { min-width:98px }
+  .sidebar .side-head:has(.daily-entry) strong { font-size:16px }
+}

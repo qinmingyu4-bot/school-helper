@@ -53,7 +53,7 @@
       const excerpt = (sources || []).map((source) => `${source.name}: ${source.quote}`).join("\n");
       if (input) { input.value = [input.value, prompt, excerpt].filter(Boolean).join("\n\n"); studyComposer.resize(); input.focus(); }
     },
-    onScheduleChange: () => loadScheduleItems(false)
+    onScheduleChange: () => loadScheduleItems(false).then(updateStudySchedule)
   });
   const studyComposer = window.StudyBridgeComposer.create({ root });
   const mobileNavigation = window.StudyBridgeMobileNavigation.create({
@@ -643,6 +643,7 @@
         <header class="side-head">
           <div class="brand-mark">${brandMarkHtml()}</div>
           <div><strong>StudyBridge</strong><span>${esc(state.user.name)} | ${esc(state.user.email)}</span></div>
+          ${state.mode === "student" ? dailyChecklist.entry() : ""}
           <button data-action="settings" aria-haspopup="dialog" title="Settings">设置</button>
         </header>
         ${state.mode === "student" && state.page === "study" ? ui.html`<button type="button" class="study-directory-back" data-action="show-main-menu">‹ 主菜单</button>` : ""}
@@ -760,6 +761,7 @@
     list.scrollTop = scrollTop;
   }
   function updateStudySchedule() {
+    syncDailyEntries();
     const banner = root.querySelector(".study-workspace > :is(.study-upcoming, .deadline-banner)");
     if (banner) banner.outerHTML = upcomingBanner();
     refreshStudyDailyIfIdle();
@@ -949,21 +951,27 @@
   function shellHtml(content) {
     const fullChat = state.mode !== "admin" && state.page === "classmates" && state.classmateChatOpen;
     const admin = state.mode === "admin";
+    const mobileDaily = admin || (state.page === "schedule" && state.dailyView === "today") ? "<span></span>" : headerDailyEntry();
     return ui.html`
       <div class="app-shell${fullChat ? " classmate-chat-shell" : ""}${admin ? " admin-shell" : ""}">
         ${sidebarHtml(fullChat)}
         <main class="workspace${state.mode !== "admin" && state.page === "study" ? " study-workspace" : state.page === "grades" ? " grades-workspace" : ""}${state.mode !== "admin" && state.page === "classmates" ? " classmates-workspace" : ""}${fullChat ? " classmate-chat-workspace" : ""}${admin ? " admin-workspace" : ""}" id="workspace" data-course-id="${esc(state.activeCourseId)}" data-conversation-id="${esc(state.activeConversationId)}">
-          <header class="mobile-page-bar">${!admin && state.page === "study" ? ui.html`<button type="button" data-mobile-action="study-panel" aria-expanded="false">‹ 课程与聊天</button><strong>学习</strong>${!isGeneralChat() && state.activeCourseId ? ui.html`<button type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料</button>` : "<span></span>"}` : `<button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong><span></span>`}</header>
+          <header class="mobile-page-bar">${!admin && state.page === "study" ? ui.html`<button type="button" data-mobile-action="study-panel" aria-expanded="false">‹ 课程与聊天</button><strong>学习</strong>${!isGeneralChat() && state.activeCourseId ? ui.html`<button type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料</button>` : "<span></span>"}` : `<button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong>${mobileDaily}`}</header>
           ${content}
         </main>
       </div>
     `;
   }
 
+  function headerDailyEntry() {
+    return dailyChecklist.entry("", { study: state.page !== "schedule" });
+  }
+
   function pageHeader(kicker, title, subtitle, back = true) {
     return `
       <header class="page-header">
         <div><h1 title="${esc(subtitle || title)}" aria-describedby="pageDescription">${esc(title)}</h1><p id="pageDescription">${esc(subtitle)}</p></div>
+        ${state.mode === "student" ? headerDailyEntry() : ""}
         ${back && state.page !== "study" ? ui.html`<button data-page="study">返回学习</button>` : ""}
       </header>
     `;
@@ -973,9 +981,9 @@
     if (!state.user) return authHtml(state.authMode);
     if (state.mode === "admin" && canManageInvites()) return shellHtml(adminPage());
     const pages = {
-      menu: () => ui.html`<header class="page-header"><h1>主导航</h1></header>`,
+      menu: () => ui.html`<header class="page-header"><h1>主导航</h1>${headerDailyEntry()}</header>`,
       study: studyPage,
-      grades: () => `<div id="grade-module" data-user-id="${esc(state.user.id)}" aria-label="${esc(ui.text("成绩规划"))}"></div>`,
+      grades: () => `<div id="grade-module" data-user-id="${esc(state.user.id)}" aria-label="${esc(ui.text("成绩规划"))}">${headerDailyEntry()}</div>`,
       community: communityPage,
       classmates: classmatesPage,
       schedule: schedulePage,
@@ -1151,8 +1159,48 @@
   let studyDaily = null;
   const dailyWrites = new Set();
 
+  function syncDailyEntries(scope = root) {
+    if (!state.user || state.mode !== "student") return;
+    const pending = dailyChecklist.hasPendingDeadline(state.scheduleItems);
+    for (const entry of scope.querySelectorAll(".daily-entry")) {
+      entry.toggleAttribute("data-pending-ddl", pending);
+      if (entry.dataset.action === "daily-study-open") entry.setAttribute("aria-expanded", String(Boolean(currentStudyDaily())));
+      if (pending) entry.setAttribute("aria-label", ui.getLanguage() === "en" ? "Today's checklist, unfinished deadlines" : "今日清单，有未完成的 DDL");
+      else entry.removeAttribute("aria-label");
+    }
+  }
+
+  // A direct visit to another workspace may never mount Study or Calendar.
+  // Share their last successful read and never delay or repaint the current editor.
+  let dailyPreviewRequest = null;
+  function refreshDailyPreview() {
+    if (!state.user || state.mode !== "student" || dailyWrites.has(state.user.id)
+      || Date.now() - (state.scheduleLoadedAt || 0) < 30000) return;
+    const generation = pageLoadGeneration;
+    if (dailyPreviewRequest === generation) return;
+    dailyPreviewRequest = generation;
+    const userId = state.user.id;
+    const current = () => generation === pageLoadGeneration && state.user?.id === userId && !dailyWrites.has(userId);
+    void loadScheduleItems(false, false, current).then(() => {
+      if (current()) updateStudySchedule();
+    }).catch(() => { /* Keep the last successful data. The panel also offers manual refresh. */ })
+      .finally(() => { if (dailyPreviewRequest === generation) dailyPreviewRequest = null; });
+  }
+
+  function dailyCourses() {
+    return state.courses.length ? state.courses : state.scheduleCourses || [];
+  }
+
+  function dailyPanelKey() {
+    return JSON.stringify([state.user?.id, state.page, state.page === "study" ? studyReplyKey() : ""]);
+  }
+
+  function dailyTrigger() {
+    return [...root.querySelectorAll('[data-action="daily-study-open"]')].find(button => button.getClientRects().length);
+  }
+
   function currentStudyDaily() {
-    return studyDaily && state.user && state.page === "study" && state.mode === "student" && studyDaily.key === studyReplyKey()
+    return studyDaily && state.user && state.mode === "student" && studyDaily.key === dailyPanelKey()
       ? studyDaily : null;
   }
 
@@ -1164,9 +1212,9 @@
       return;
     }
     const { panel } = studyDaily;
-    const workspace = root.querySelector(".study-workspace");
-    if (workspace && panel.parentNode !== workspace) workspace.append(panel);
-    root.querySelector('[data-action="daily-study-open"]')?.setAttribute("aria-expanded", "true");
+    const workspace = root.querySelector(".study-workspace") || root;
+    if (panel.parentNode !== workspace) workspace.append(panel);
+    syncDailyEntries();
   }
 
   function showStudyDaily() {
@@ -1175,7 +1223,7 @@
     const { panel, timeline, options } = session;
     const scroll = panel.scrollTop;
     panel.classList.toggle("is-timeline", timeline);
-    panel.innerHTML = dailyChecklist.panelHeader(timeline) + dailyChecklist.render(state.scheduleItems, state.courses, { ...options, compact: !timeline });
+    panel.innerHTML = dailyChecklist.panelHeader(timeline) + dailyChecklist.render(state.scheduleItems, dailyCourses(), { ...options, compact: !timeline });
     panel.scrollTop = scroll;
     syncStudyDaily();
   }
@@ -1183,14 +1231,15 @@
   function handleStudyDaily(action, courseId) {
     const session = currentStudyDaily();
     if (action === "daily-study-open") {
-      if (!state.user || state.page !== "study" || state.mode !== "student") return;
+      if (!state.user || state.mode !== "student" || state.page === "schedule") return;
       if (session) { handleStudyDaily("daily-study-close"); return; }
       const panel = document.createElement("dialog");
       panel.className = "daily-study-panel";
       panel.setAttribute("aria-labelledby", "dailyStudyTitle");
       panel.open = true;
-      studyDaily = { key: studyReplyKey(), panel, timeline: false, options: newDailyOptions(courseId) };
+      studyDaily = { key: dailyPanelKey(), panel, timeline: false, options: newDailyOptions(courseId) };
       showStudyDaily();
+      refreshDailyPreview();
       panel.querySelector("h2")?.focus({ preventScroll: true });
       return;
     }
@@ -1198,9 +1247,8 @@
     if (action === "daily-study-close") {
       session.panel.remove();
       studyDaily = null;
-      const trigger = root.querySelector('[data-action="daily-study-open"]');
-      trigger?.setAttribute("aria-expanded", "false");
-      trigger?.focus({ preventScroll: true });
+      syncDailyEntries();
+      dailyTrigger()?.focus({ preventScroll: true });
       return;
     }
     if (action === "daily-study-full" || action === "daily-study-side") {
@@ -1221,6 +1269,7 @@
     const { action } = button.dataset;
     if (action.startsWith("daily-study-")) { handleStudyDaily(action, button.dataset.course); return; }
     if (action === "daily-open") {
+      if (button.closest(".side-head") && mobileNavigation.enter("schedule") === null) return;
       scheduleDailyOptions = newDailyOptions(button.dataset.course);
       await loadPage("schedule", { scheduleView: "today" });
       if (state.page === "schedule" && state.dailyView === "today") $("dailyTimelineTitle")?.focus({ preventScroll: true });
@@ -1229,7 +1278,7 @@
     if (action === "daily-back") {
       state.dailyView = "calendar";
       render();
-      root.querySelector(".schedule-page-actions .daily-entry")?.focus();
+      [...root.querySelectorAll(".workspace .daily-entry")].find(entry => entry.getClientRects().length)?.focus();
       return;
     }
     const study = currentStudyDaily();
@@ -1250,8 +1299,9 @@
     dailyWrites.add(userId);
     state.dailyWriteRevision++;
     try {
-      await dailyChecklist.handle(button, { state, api, reload: (current) => loadScheduleItems(false, false, current), isCurrent: () => state.user?.id === userId,
+      await dailyChecklist.handle(button, { state, courses: dailyCourses(), api, reload: (current) => loadScheduleItems(false, false, current), isCurrent: () => state.user?.id === userId,
         renderPage: ({ item } = {}) => {
+          syncDailyEntries();
           if (!isCurrent()) {
             if (currentStudyDaily()) { updateStudySchedule(); showStudyDaily(); }
             else if (state.page === "schedule" && state.dailyView === "today") render();
@@ -2168,6 +2218,7 @@
             <button class="dm-icon-button" data-action="back-classmates" title="返回同学列表" aria-label="返回同学列表"><svg aria-hidden="true"><use href="/classmates-icons.svg#back"></use></svg></button>
             ${active ? classmateProfileAvatar(active.peer) : ""}
             <div class="dm-peer"><h2>${esc(active?.peer?.name || ui.text("请选择一位同学"))}</h2>${active ? `<p>SB ID: ${esc(active.peer?.sbId || "")}${active.peer?.school ? ` · ${esc(active.peer.school)}` : ""}</p>` : ""}</div>
+            ${headerDailyEntry()}
             <button class="dm-icon-button" data-action="refresh-classmates" title="刷新聊天" aria-label="刷新聊天"><svg aria-hidden="true"><use href="/classmates-icons.svg#refresh"></use></svg></button>
           </header>
           <div class="dm-list" role="log" aria-label="聊天记录">${messages.length ? messages.map((msg) => `<div class="dm-row ${msg.mine ? "mine" : ""}">${!msg.mine && active ? classmateProfileAvatar(active.peer) : ""}<div class="dm ${msg.mine ? "mine" : ""}">${!msg.mine ? `<span class="dm-sender">${esc(active?.peer?.name || ui.text("同学"))}</span>` : ""}<div class="dm-content">${esc(msg.content)}</div>${msg === pending ? pending.attachmentPreview : directAttachments.render(msg.attachments)}<small>${esc(msg.pending ? ui.text("正在发送") : formatDate(msg.createdAt))}</small></div></div>`).join("") : `<p class="empty">${state.busy ? ui.text("正在加载聊天记录…") : active ? ui.text("还没有聊天记录。先打个招呼吧。") : ui.text("选择同学后，这里会显示你们的聊天。")}</p>`}</div>
@@ -2195,6 +2246,7 @@
         <header class="dm-header">
           <button class="dm-icon-button" data-action="back-classmate-chat" title="返回聊天" aria-label="返回聊天"><svg aria-hidden="true"><use href="/classmates-icons.svg#back"></use></svg></button>
           <div class="dm-peer"><h2>${esc(peer?.name || ui.text("同学"))}的主页</h2></div>
+          ${headerDailyEntry()}
         </header>
         <div class="peer-profile-body">
           <div class="peer-profile-cover">${peer?.backgroundUrl ? ui.html`<img src="${esc(peer.backgroundUrl)}" alt="${esc(peer.name)}的背景图片">` : ""}</div>
@@ -2247,7 +2299,6 @@
       ${pageHeader("SCHEDULE", ui.text("日程"), ui.text("一个月历，收好你的课程、作业与生活安排。"))}
       <section class="schedule-layout">
         <div class="schedule-push-entry schedule-page-actions">
-          ${dailyChecklist.entry()}
           <button type="button" data-action="open-push-settings">系统提醒设置</button>
         </div>
         <div id="scheduleCalendarView" class="planner-view">${parts.calendar}</div>
@@ -3530,6 +3581,8 @@
     if (state.user?.id !== userId || revision !== state.dailyWriteRevision || !isCurrent()) return;
     if (refreshCourses) state.courses = data.courses || [];
     state.scheduleItems = (data.items || []).map(scheduleImport.floating);
+    state.scheduleLoadedAt = Date.now();
+    state.scheduleCourses = data.courses || [];
   }
 
   async function ensureScheduleCourse() {
@@ -3762,6 +3815,7 @@
       }
       const template = document.createElement("template");
       template.innerHTML = classmatesPage();
+      syncDailyEntries(template.content);
       for (const selector of [".dm-header", ".peer-profile-body"]) {
         const element = root.querySelector(selector);
         const next = template.content.querySelector(selector);
@@ -3776,6 +3830,7 @@
     }
     const template = document.createElement("template");
     template.innerHTML = classmatesPage();
+    if (state.classmateChatOpen) syncDailyEntries(template.content);
     const selectors = state.classmateChatOpen ? [".dm-header", ".dm-file-queue"] : [".friend-list", ".request-box"];
     for (const selector of selectors) {
       const current = root.querySelector(selector);
@@ -4843,9 +4898,11 @@
         scheduleManagementUi.open({ items: state.scheduleItems, item, group, operation: action.startsWith("edit") ? "edit" : "delete", api,
           isCurrent: () => state.user?.id === userId,
           onBatch: ({ operation, batch, items }) => {
+            state.dailyWriteRevision++;
             const selected = new Set(batch.map((entry) => `${entry.courseId}/${entry.docId}`));
             state.scheduleItems = state.scheduleItems.filter((entry) => !selected.has(`${entry.courseId}/${entry.docId}`));
             if (operation === "edit") state.scheduleItems.push(...items.map(scheduleImport.floating));
+            syncDailyEntries();
             if (state.page === "schedule") render();
             else if (currentStudyDaily()) { updateStudySchedule(); showStudyDaily(); }
           },
@@ -5249,6 +5306,8 @@
       if (sameChat) $("dmInput").value = previousDmDraft;
     }
     syncStudyDaily();
+    if (!studyDaily) syncDailyEntries();
+    if (state.page !== "study" && state.page !== "schedule") refreshDailyPreview();
     if (studyDailyFocus?.isConnected) studyDailyFocus.focus({ preventScroll: true });
     startClassmatesLive();
     updateClassmateUnreadDots();
@@ -5798,7 +5857,8 @@
 
   document.addEventListener("visibilitychange", async () => {
     const checklist = root.querySelector("#dailyChecklist");
-    if (document.hidden || !state.user || state.busy || !checklist) return;
+    if (document.hidden || !state.user || state.busy) return;
+    if (!checklist) { refreshDailyPreview(); return; }
     const generation = pageLoadGeneration, userId = state.user.id, study = currentStudyDaily();
     const isCurrent = () => generation === pageLoadGeneration && state.user?.id === userId && !dailyWrites.has(userId)
       && (study ? currentStudyDaily() === study : state.page === "schedule" && state.dailyView === "today");

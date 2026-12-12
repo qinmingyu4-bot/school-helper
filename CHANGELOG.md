@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Today’s checklist across student workspaces
+
+- Open today’s checklist from the top right on desktop, tablet and mobile. The calendar keeps its timeline and the other workspaces keep the current page open.
+- Show a small red dot while any actionable deadline remains unfinished across courses. Earlier and later deadlines are available in collapsed groups without changing today’s total. Completing the last deadline clears the dot and undo restores it.
+
 ## Private beta — 2026-12-12 — Upcoming tasks in Study
 
 - Show time until each deadline or start in the preview and full list. Filter the banner and list by DDL, Lecture, Tutorial or Event. Remember the selection per account on this device.

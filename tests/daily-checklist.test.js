@@ -107,3 +107,28 @@ test('both checklist views move completed tasks to the bottom and keep timed wor
   assert.ok(!eventsOnly.includes('Evening deadline'));
   assert.ok(eventsOnly.includes('Afternoon event'));
 });
+
+test('the header flags only actionable unfinished deadlines, independent of course, date and filters', () => {
+  const ignored = [
+    row('complete', { completedAt: '2026-11-13T01:00:00Z' }), row('lecture', { kind: 'LEC' }),
+    row('tutorial', { kind: 'TUT' }), row('event', { kind: 'EVENT' }), row('Final exam'),
+    row('goal', { kind: 'EVENT', checklist: true }), row('missing date', { startsAt: '' })
+  ];
+  assert.equal(daily.hasPendingDeadline([]), false);
+  assert.equal(daily.hasPendingDeadline(ignored), false);
+  const deadlines = [
+    row('Past assignment', { startsAt: '2026-11-12T12:00' }),
+    row('Current assignment', { courseId: 'other' }),
+    row('Future assignment', { kind: 'deadline', startsAt: '2026-11-18T12:00' })
+  ];
+  for (const item of deadlines) {
+    assert.equal(daily.hasPendingDeadline([...ignored, item]), true);
+    assert.equal(daily.hasPendingDeadline([...ignored, { ...item, completedAt: '2026-11-13T10:00:00Z' }]), false);
+  }
+  for (const compact of [true, false]) {
+    const html = daily.render(deadlines, [], { today: '2026-11-13', compact });
+    for (const item of deadlines) assert.ok(html.includes(`data-doc="${item.docId}"`));
+    assert.equal((html.match(/data-action="daily-toggle"/g) || []).length, 3);
+    assert.match(html, /0 \/ 1/);
+  }
+});

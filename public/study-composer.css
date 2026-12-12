@@ -92,7 +92,7 @@
     overflow-y:auto;
     box-shadow:var(--shadow);
   }
-  :root .study-workspace .composer-light .compose-row {
+  :root .app-shell:not(.admin-shell) .study-workspace .composer-light .compose-row {
     grid-template:"attach input effort send" / auto minmax(0, 1fr) auto auto;
     align-items:end;
     padding-block:4px;
@@ -202,7 +202,7 @@
     overflow-y:auto;
     box-shadow:var(--shadow);
   }
-  :root .study-workspace .composer-light .compose-row {
+  :root .app-shell:not(.admin-shell) .study-workspace .composer-light .compose-row {
     grid-template:"attach input effort send" / 44px minmax(0, 1fr) auto 44px;
     align-items:end;
     padding:3px;
@@ -340,10 +340,10 @@
 }
 @media (max-width:700px), (pointer:coarse) {
   :root .study-workspace .composer-light .study-mic { width:44px; height:44px; }
-  :root .study-workspace .composer-light .study-input-tools { gap:0; }
+  :root .study-workspace .composer-light .study-input-tools { gap:2px; }
 }
 @media (max-width:360px) {
-  :root .study-workspace .composer-light .compose-row {
+  :root .app-shell:not(.admin-shell) .study-workspace .composer-light .compose-row {
     grid-template:"input input input" auto "attach effort send" auto / 44px minmax(0,1fr) 44px;
   }
 }

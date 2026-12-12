@@ -1,5 +1,22 @@
 [
   {
+    "id": "daily-checklist-header-ddl",
+    "commit": "604546259ae000f8bc2b804a9a3dc28594127fbe",
+    "betaDate": "2026-12-12",
+    "area": [
+      "用户端 · 日程",
+      "Student workspace · Schedule"
+    ],
+    "title": [
+      "今日清单常驻入口与 DDL 红点",
+      "Checklist shortcut and deadline reminder"
+    ],
+    "detail": [
+      "在各功能区右上角打开今日清单。任一课程有未完成的 DDL 时显示红点，全部完成后消失，撤销完成后重新出现。",
+      "Open today’s checklist at the top right of each workspace. A red dot appears for unfinished deadlines across courses, clears when all are complete and returns if you undo completion."
+    ]
+  },
+  {
     "id": "study-upcoming-countdowns-filter",
     "commit": "be5761341d8993c2632efeea6e6d5bafbcee22b3",
     "betaDate": "2026-12-12",

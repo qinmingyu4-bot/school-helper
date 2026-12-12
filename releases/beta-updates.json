@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-upcoming-countdowns-filter",
+    "commit": "be5761341d8993c2632efeea6e6d5bafbcee22b3",
+    "betaDate": "2026-12-12",
+    "area": [
+      "学习区",
+      "Study"
+    ],
+    "title": [
+      "最近要做倒计时与分类筛选",
+      "Upcoming task countdowns and filters"
+    ],
+    "detail": [
+      "展开后逐条显示距截止或开始的时间。在右下角选择全部类型、DDL、Lecture、Tutorial 或活动，顶部提醒同步更新。",
+      "See the time until each deadline or start. Filter the reminder and list by DDL, Lecture, Tutorial or Event, or show all types."
+    ]
+  },
+  {
     "id": "study-reply-source-visibility",
     "commit": "eba50bb3dfa27cff2197e354a9bbb59f83d2e442",
     "betaDate": "2026-12-12",

@@ -29,7 +29,7 @@ test("hidden mobile Study coalesces incoming reply paints and restores the final
   const chat = { scrollHeight: 200, scrollTop: 0, clientHeight: 100 };
   const send = { dataset: { action: "send-chat" }, setAttribute() {} };
   const context = vm.createContext({
-    deferredStudyReply: null, deferredStudyTasks: false, studyTasks: null,
+    deferredStudyReply: null, deferredStudyTasks: false, studyTasks: null, dictation: { active: true },
     state: { page: "study", mode: "student", busy: false },
     mobileNavigation: { snapshot: () => ({ active: true, view, panel: false }) },
     classmateNotifications: { reconcileToast() {} }, studyComposer: { resize: () => composerResizes++ },
@@ -49,6 +49,7 @@ test("hidden mobile Study coalesces incoming reply paints and restores the final
   view = "page";
   context.resumeStudyWorkspace();
   assert.deepEqual(paints, ["First and final"]);
+  assert.equal(send.disabled, true, "Completing an AI reply must not enable send during dictation");
   assert.equal(removed, true);
   assert.equal(composerResizes, 1);
   assert.equal(context.deferredStudyReply, null);
@@ -102,7 +103,7 @@ test("feature switches keep desktop sidebar scroll, scoped to the account and mo
   let sidebar, workspace = { scrollTop: 0 }, mobile = false;
   const context = vm.createContext({
     state, ui: require("../public/i18n"), esc: (value) => String(value ?? ""),
-    dailyChecklist: require("../public/daily-checklist"),
+    dictation: { sync() {} }, dailyChecklist: require("../public/daily-checklist"),
     profile: () => ({}), profileSbId: () => "alice", brandMarkHtml: () => "", initials: () => "A",
     navButton: () => "", canManageInvites: () => false, isAdmin: () => false,
     usageView: { disclosureHtml: () => "" },

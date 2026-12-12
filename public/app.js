@@ -1821,6 +1821,7 @@
     if (send) {
       const task = activeStudyTask(), reply = activeStudyReply(), action = task ? "stop-study-task" : reply ? "stop-chat" : "send-chat";
       if (send.dataset.action !== action) send.innerHTML = sendButtonContent(Boolean(task || reply));
+      send.disabled = state.busy || (!task && !reply && dictation.active);
       send.dataset.action = action; send.setAttribute("aria-label", ui.text(task || reply ? "停止生成" : "发送")); send.title = ui.text(task || reply ? "停止生成" : "发送");
     }
   }

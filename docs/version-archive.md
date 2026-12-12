@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.39.3 — 2026-12-12 — Study answer depth and verification
+
+- PATCH from verified AWS 1.39.2 (`9be5af6`). Refine the existing Study thinking levels with shared accuracy and completeness requirements and task-based reply length.
+
 ## 1.39.2 — 2026-12-11 — Mobile Study chat readability
 
 - PATCH from verified AWS 1.39.1 (`0efb7de`). Compact the Study chat header and composer on phones. Format everyday replies with a short answer and supporting points, and repair paragraph breaks and Chinese emphasis in the renderer.

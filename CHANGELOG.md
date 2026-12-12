@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.39.3 — 2026-12-12 — Study answer depth and verification
+
+- All Study thinking levels are instructed to check important facts, calculations and constraints, answer each requested part, and flag missing information. Higher levels add checks for assumptions and alternatives when warranted.
+- Reply length follows the question and the requested format. Everyday replies open with the answer and use short supporting points.
+
 ## 1.39.2 — 2026-12-11 — Mobile Study chat readability
 
 - Give phone-sized Study chats more space for messages with a compact header, a chat actions menu and a single-row input. Open shortcuts and chat files without moving the conversation.

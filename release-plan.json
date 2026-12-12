@@ -1,8 +1,8 @@
 {
-  "previousCommit": "0efb7ded3fbaf4ccf1239a815e6c2d0481a8b695",
-  "previousVersion": "1.39.1",
-  "version": "1.39.2",
+  "previousCommit": "9be5af6eba07536f402180b641509ef4c88b453a",
+  "previousVersion": "1.39.2",
+  "version": "1.39.3",
   "level": "patch",
-  "reason": "Reclaim mobile Study conversation space and fix dense paragraphs and malformed Chinese bold in existing AI replies.",
+  "reason": "Refine existing Study thinking levels so every level checks key facts and constraints, and answer length follows the task and user request.",
   "features": []
 }

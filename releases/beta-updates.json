@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-reply-source-visibility",
+    "commit": "eba50bb3dfa27cff2197e354a9bbb59f83d2e442",
+    "betaDate": "2026-12-12",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "AI 回复来源默认隐藏",
+      "AI reply sources hidden by default"
+    ],
+    "detail": [
+      "在设置的个性化页面开启「显示 AI 回复来源」，即可在新旧回复中查看原有的引用和来源链接。开关随账号保存。",
+      "Turn on Show sources in AI replies under Settings → Personalization to restore citations and source links in current and past replies. The choice is saved to the account."
+    ]
+  },
+  {
     "id": "study-thinking-depth",
     "commit": "453ffbf0fc151258eb0fa5d70547c0a06b98d257",
     "betaDate": "2026-12-12",

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — AI reply sources
+## Private beta — 2026-12-12 — AI reply sources
 
 - Hide inline citations and source disclosures by default in Study chats. Turn on Show sources in AI replies under Settings → Personalization to restore them in current and past replies. The choice is saved to the account.
 

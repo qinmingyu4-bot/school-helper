@@ -18,7 +18,7 @@
   },
   {
     "id": "study-thinking-depth",
-    "commit": "453ffbf0fc151258eb0fa5d70547c0a06b98d257",
+    "commit": "7f7da7cf09bd6755c00b05583ce1f9bade75c7dc",
     "betaDate": "2026-12-12",
     "area": [
       "学习对话",
@@ -29,8 +29,8 @@
       "Thinking effort and reply length"
     ],
     "detail": [
-      "更高档位着重核对假设、方法和结果。篇幅跟随问题和明确要求，日常问答继续结论先行、细节分点。",
-      "Higher effort adds checks on assumptions, approaches, and results. The question and explicit requests set the length. Everyday answers lead with the takeaway and organize details in points."
+      "所有档位都答全必要问题、检查关键数字和约束，并说明会影响结论的不确定性。更高档位按需增加交叉核对。篇幅跟随题目与用户要求。",
+      "Every level covers required parts, checks key calculations and constraints, and states consequential uncertainty. Higher effort adds cross-checks when useful. The task and user request determine length."
     ]
   },
   {

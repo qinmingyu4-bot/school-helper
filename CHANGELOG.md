@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta — 2026-12-12 — Study comparison conclusions
+
+- Check each option against the constraints before drafting the opening recommendation. Carry the verified option, figures and conditions into the takeaway and state any calculable cutoff for missing amounts.
+
 ## Private beta — 2026-12-12 — Problem set recovery
 
 - Recover interrupted study reservations by worker attempt without clearing other active requests. Preserve unknown provider costs for reconciliation.

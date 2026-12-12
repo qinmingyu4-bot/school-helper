@@ -154,7 +154,7 @@
   },
   {
     "id": "study-job-restart-provider-settlement",
-    "commit": "fb7bc8d34829f6c68273bdfd4086bb56bea7f0f2",
+    "commit": "78463ad010633dca231abd83a0146993816b3ffd",
     "betaDate": "2026-12-11",
     "area": [
       "学习区",
@@ -165,8 +165,8 @@
       "Problem-set restart recovery"
     ],
     "detail": [
-      "关闭服务时等待取消中的 AI 调用结算用量，保留已完成题目并减少重启后题集只恢复到部分完成的情况。",
-      "Graceful shutdown allows interrupted AI requests to settle usage so unfinished problems can resume while completed answers stay saved."
+      "重启后保留完成的解答，核对中断调用的额度。输入未变时继续复核草稿，开发者可查看中断和重试费用。",
+      "Resume unfinished work, reconcile interrupted reservations and recheck unchanged drafts. Show interruption and retry costs in developer reports."
     ]
   },
   {

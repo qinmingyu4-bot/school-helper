@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Problem set recovery
+## Private beta — 2026-12-12 — Problem set recovery
 
 - Recover interrupted study reservations by worker attempt without clearing other active requests. Preserve unknown provider costs for reconciliation.
 - Resume independent review of unchanged drafts after a graceful restart. Never publish unchecked drafts or regenerate completed batches.

@@ -107,6 +107,8 @@ test("study PDFs retain original private bytes across restart, API transports, s
   assert.match(quickSystem, accuracyPolicy);
   assert.match(quickSystem, /state the uncertainty and give a conditional answer or ask for the missing fact/);
   assert.match(quickSystem, /Use the simplest sound approach that can satisfy all of the task requirements/);
+  assert.match(quickSystem, /each option paired with its own verified result/);
+  assert.match(quickSystem, /name, numbers and conditions in the opening agree with the supporting details/);
   assert.match(quickSystem, lengthPolicy);
   const doc = await request(route + "/documents", "POST", { title: "Source PDF", fileName: "source.pdf", fileType: "application/pdf", fileData: pdf.toString("base64") }, cookie);
   assert.equal(doc.status, 201); assert.equal(doc.data.document.hasSourcePdf, true); assert.equal(doc.data.document.dataUrl, undefined);

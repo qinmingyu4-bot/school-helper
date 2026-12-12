@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.40.2 — 2026-12-12 — Study comparison conclusions
+
+- PATCH from verified AWS 1.40.1 (`ef83d02`). Link each option to its checked result before writing the opening recommendation.
+
 ## 1.40.1 — 2026-12-12 — Study answer depth and verification
 
 - PATCH from verified AWS 1.40.0 (`0865543`). Refine the existing Study thinking levels with shared accuracy and completeness requirements and task-based reply length.

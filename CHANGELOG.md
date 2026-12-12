@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.40.2 — 2026-12-12 — Study comparison conclusions
+
+- Check each option against the constraints before drafting the opening recommendation. Carry the verified option, figures and conditions into the takeaway and state any calculable cutoff for missing amounts.
+
 ## 1.40.1 — 2026-12-12 — Study answer depth and verification
 
 - All Study thinking levels are instructed to check important facts, calculations and constraints, answer each requested part, and flag missing information. Higher levels add checks for assumptions and alternatives when warranted.

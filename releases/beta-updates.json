@@ -1,7 +1,7 @@
 [
   {
     "id": "study-thinking-depth",
-    "commit": "7f7da7cf09bd6755c00b05583ce1f9bade75c7dc",
+    "commit": "a023d89ad77c640507fe91a2ca5739a9f8ce53ce",
     "betaDate": "2026-12-12",
     "area": [
       "学习对话",
@@ -12,8 +12,8 @@
       "Thinking effort and reply length"
     ],
     "detail": [
-      "所有档位都答全必要问题、检查关键数字和约束，并说明会影响结论的不确定性。更高档位按需增加交叉核对。篇幅跟随题目与用户要求。",
-      "Every level covers required parts, checks key calculations and constraints, and states consequential uncertainty. Higher effort adds cross-checks when useful. The task and user request determine length."
+      "所有档位都答全必要问题、检查关键数字和约束，并说明会影响结论的不确定性。方案比较先核对各项结果，再写首句推荐。更高档位按需增加交叉核对。篇幅跟随题目与用户要求。",
+      "Every level covers required parts, checks key calculations and constraints, and states consequential uncertainty. Comparisons use the checked results to write the opening recommendation. Higher effort adds cross-checks when useful. The task and user request determine length."
     ]
   },
   {

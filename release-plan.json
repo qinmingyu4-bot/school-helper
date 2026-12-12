@@ -1,8 +1,8 @@
 {
-  "previousCommit": "08655433b7ca9ea73c099bb6f4dc994f36153c5f",
-  "previousVersion": "1.40.0",
-  "version": "1.40.1",
+  "previousCommit": "ef83d02fdeb5d2cb933f13e089c7cf3bca0bc7e0",
+  "previousVersion": "1.40.1",
+  "version": "1.40.2",
   "level": "patch",
-  "reason": "Refine existing Study thinking levels so every level checks key facts and constraints, and answer length follows the task and user request.",
+  "reason": "Correct inconsistent Study comparison takeaways by grounding the opening recommendation in checked option labels, costs and constraints.",
   "features": []
 }

@@ -7,7 +7,7 @@ const loaders = source.slice(source.indexOf("  const studyHistoryCache ="), sour
 
 test("Study puts the expandable allowance card between Main chat and My courses", () => {
   const directory = source.slice(source.indexOf("  function studySidebarHtml()"), source.indexOf("  function studyCourseDialog("));
-  const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function upcomingBanner()"));
+  const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function upcomingBanner("));
   const markup = vm.runInNewContext(`${directory}\nstudySidebarHtml()`, {
     ui: require("../public/i18n"), state: { mode: "student", courses: [], activeCourseId: "course" },
     courseChats: { visibleCourses: (courses) => courses }, chatSpaces: require("../public/chat-spaces"),
@@ -716,4 +716,37 @@ test("the course header offers older chats with the sidebar closed and restores 
   assert.equal(fresh.state.activeCourseId, "kept");
   assert.equal(fresh.state.activeConversationId, "earlier");
   assert.deepEqual(fresh.state.messages, [{ id: "old-message" }]);
+});
+
+test("Study upcoming preview filters before taking three and keeps empty filters reversible", () => {
+  const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+  const items = ["EVENT", "DDL", "LEC", "TUT", "DDL", "DDL", "DDL", "DDL"].map((kind, i) => ({
+    kind, title: kind + i, timeZone: "UTC", startsAt: new Date(Date.now() + (i + 1) * 86400000).toISOString()
+  }));
+  const state = { user: { id: "one" }, scheduleItems: items.slice().reverse() };
+  const render = vm.runInNewContext([
+    section("  function dueText(", "  function formatInlineText("),
+    section("  function upcomingScheduleItems(", "  function parseScheduleDoc("),
+    section("  const upcomingTypes =", "  const studyModeStorageKey"),
+    "upcomingBanner"
+  ].join("\n"), {
+    state, ui: require("../public/i18n"), scheduleImport: require("../public/schedule-import"),
+    formatDate: String, esc: String, $: () => null,
+    localStorage: { getItem: key => key.endsWith(".one") ? "DDL" : null }
+  });
+  const filtered = render();
+  assert.doesNotMatch(filtered, /EVENT0|LEC2|TUT3/);
+  assert.match(filtered, /DDL1[\s\S]*DDL4[\s\S]*DDL5[\s\S]*DDL6[\s\S]*study-upcoming-more[\s\S]*DDL7/);
+  assert.equal(filtered.match(/后截止/g).length, 5);
+  state.user.id = "two";
+  const preview = render().split("study-upcoming-more")[0];
+  assert.equal(preview.match(/<li>/g).length, 3);
+  assert.equal(preview.match(/data-countdown=/g).length, 4);
+  assert.equal(preview.match(/后开始/g).length, 3);
+  for (const kind of ["LEC", "TUT", "EVENT"]) {
+    assert.match(render(kind), new RegExp("<b>" + kind));
+    assert.equal(render(kind).match(/data-countdown=/g).length, 1);
+  }
+  state.scheduleItems = items.slice(1);
+  assert.match(render("EVENT"), /当前筛选下没有安排[\s\S]*studyUpcomingType[\s\S]*全部类型/);
 });

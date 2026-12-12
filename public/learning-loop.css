@@ -191,10 +191,10 @@
 :root .study-workspace .study-upcoming[open] > .study-upcoming-summary {
   border-end-end-radius: 0;
 }
-.study-workspace :is(.study-upcoming-summary, .study-upcoming-more > summary, .study-upcoming-panel > a):focus:not(:focus-visible) {
+.study-workspace :is(.study-upcoming-summary, .study-upcoming-more > summary, .study-upcoming-footer a):focus:not(:focus-visible) {
   outline: none;
 }
-.study-workspace :is(.study-upcoming-summary, .study-upcoming-more > summary, .study-upcoming-panel > a):focus-visible {
+.study-workspace :is(.study-upcoming-summary, .study-upcoming-more > summary, .study-upcoming-footer a):focus-visible {
   outline: 2px solid var(--green);
   outline-offset: -2px;
 }
@@ -238,9 +238,12 @@
   overflow-wrap: anywhere;
 }
 .study-upcoming-panel li b { font-size: 13px; font-weight: 600; }
-.study-upcoming-panel li span { font-size: 12px; color: var(--muted); }
+.study-upcoming-panel li div { flex: 1 1 120px; min-width: 0; }
+.study-upcoming-panel li strong { margin-inline-start: auto; font-size: 12px; font-weight: 600; color: var(--green); }
+.study-upcoming-panel li strong small { font-size: inherit; font-weight: 400; }
+.study-upcoming-panel li div span { display: block; font-size: 12px; color: var(--muted); }
 .study-upcoming-more > summary,
-.study-upcoming-panel > a {
+.study-upcoming-footer a {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -250,7 +253,28 @@
   text-decoration: none;
   cursor: pointer;
 }
-.study-upcoming-panel > a { border-top: 1px solid var(--line); }
+.study-upcoming-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--soft);
+  border-top: 1px solid var(--line);
+  padding: 3px 0;
+}
+.study-upcoming-footer select {
+  width: auto;
+  max-width: 60%;
+  min-height: 30px;
+  padding: 3px 6px;
+  font-size: 12px;
+  color: var(--green);
+  background-color: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
 .study-upcoming-more > summary span:nth-child(2),
 .study-upcoming-more[open] > summary span:first-child { display: none; }
 .study-upcoming-more[open] > summary span:nth-child(2) { display: inline; }
@@ -266,5 +290,5 @@
   :root .study-workspace .study-upcoming[open] > .study-upcoming-summary { border-end-start-radius: 0; }
 }
 @media (pointer: coarse) {
-  .study-upcoming-more > summary, .study-upcoming-panel > a { min-height: 44px; }
+  .study-upcoming-more > summary, .study-upcoming-footer a { min-height: 44px; }
 }

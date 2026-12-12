@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta — 2026-12-12 — Upcoming tasks in Study
+
+- Show time until each deadline or start in the preview and full list. Filter the banner and list by DDL, Lecture, Tutorial or Event. Remember the selection per account on this device.
+
 ## Private beta — 2026-12-12 — AI reply sources
 
 - Hide inline citations and source disclosures by default in Study chats. Turn on Show sources in AI replies under Settings → Personalization to restore them in current and past replies. The choice is saved to the account.

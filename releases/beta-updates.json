@@ -1,5 +1,22 @@
 [
   {
+    "id": "study-voice-thinking",
+    "commit": "c0a5b9e931d16a21e85b75a4c8e7a61060b447b3",
+    "betaDate": "2026-12-12",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "语音输入与精简思考强度菜单",
+      "Dictation and compact thinking controls"
+    ],
+    "detail": [
+      "点击麦克风录音，再点一次将文字填入草稿，可编辑后发送。普通用户的深度和极限选项置灰，会员套餐页说明可用档位。",
+      "Tap the microphone to record and tap again to insert editable text. Extended and Max are dimmed for standard accounts. See membership plans for eligibility."
+    ]
+  },
+  {
     "id": "daily-checklist-header-ddl",
     "commit": "604546259ae000f8bc2b804a9a3dc28594127fbe",
     "betaDate": "2026-12-12",

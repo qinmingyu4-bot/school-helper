@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Study dictation
+## Private beta — 2026-12-12 — Study dictation
 
 - Compact the thinking selector and dim unavailable levels. Explain Extended and Max eligibility in membership plans.
 - Dictate editable questions in main and course chats. Cancel or retry transcription without sending, and discard stale audio on navigation.

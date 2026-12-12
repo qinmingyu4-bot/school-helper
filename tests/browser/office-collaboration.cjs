@@ -398,6 +398,19 @@ async function checkMobileNavigation(browser, base) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     await signUp(context, base, "Navigation");
+    await context.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => ({
+        getTracks: () => [{ stop() { window.micReleased = true; } }]
+      });
+      window.MediaRecorder = class {
+        start() { this.state = "recording"; }
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable({ data: new Blob(["fixture"]) });
+          queueMicrotask(() => this.onstop());
+        }
+      };
+    });
     const page = await context.newPage();
     await page.goto(base + "/app");
     const study = page.locator('.sidebar [data-page="study"]');
@@ -416,6 +429,16 @@ async function checkMobileNavigation(browser, base) {
     await draft.waitFor();
     await page.locator(".course-chat-status").waitFor({ state: "hidden" });
     await checkStudyComposerLayout(page);
+    const mic = workspace.locator(".study-mic");
+    await page.route("**/api/study/transcribe", route => route.fulfill({ json: { text: "MAT137 的极限" } }));
+    await draft.fill("解释");
+    await mic.tap();
+    await workspace.locator('.study-mic[data-phase="recording"]').waitFor();
+    assert.ok(await workspace.locator(".compose-row .send").isDisabled());
+    await mic.tap();
+    await page.waitForFunction(() => document.querySelector("#chatInput").value === "解释MAT137 的极限", null, { timeout: 5000 });
+    assert.ok(await page.evaluate(() => window.micReleased));
+    await draft.fill("");
     const shortcuts = workspace.locator(".general-toolbar .quick-prompts");
     const help = workspace.locator(".product-help-launch");
     await help.waitFor();
@@ -440,7 +463,10 @@ async function checkMobileNavigation(browser, base) {
         for (const entry of entries) if (entry.oldValue !== node.dataset.mobileView) window.studyViewChanges.push(node.dataset.mobileView);
       }).observe(node, { attributes: true, attributeOldValue: true, attributeFilter: ["data-mobile-view"] });
     });
+    await mic.tap();
+    await workspace.locator('.study-mic[data-phase="recording"]').waitFor();
     await directory.tap();
+    assert.equal(await mic.getAttribute("data-phase"), "idle");
     await back.tap();
     await page.waitForURL(menuUrl);
     await study.waitFor();

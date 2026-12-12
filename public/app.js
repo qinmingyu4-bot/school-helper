@@ -57,7 +57,8 @@
   });
   const studyComposer = window.StudyBridgeComposer.create({ root });
   const mobileNavigation = window.StudyBridgeMobileNavigation.create({
-    navigate: (page) => loadPage(page), selectPage: selectSidebarPage, onWorkspaceShown: resumeStudyWorkspace
+    navigate: (page) => loadPage(page), selectPage: selectSidebarPage, onWorkspaceShown: resumeStudyWorkspace,
+    onWorkspaceHidden: () => dictation.cancel()
   });
   const brandMarkHtml = () => `<span class="sb-brand-symbol" aria-hidden="true"><img class="sb-logo-monochrome" src="/brand/book-bridge-monochrome.svg" width="128" height="72" alt=""><img class="sb-logo-color" src="/brand/book-bridge-color.svg" width="128" height="72" alt=""></span>`;
   const appearanceController = window.StudyBridgeAppearance.createController({

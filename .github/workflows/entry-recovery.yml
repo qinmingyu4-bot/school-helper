@@ -1,0 +1,36 @@
+name: Study entry recovery and draft retention
+on:
+  push:
+    branches: ['codex/step04-entry-baseline']
+    paths:
+      - '.github/workflows/entry-recovery.yml'
+      - 'tests/browser/entry-baseline.cjs'
+      - 'tests/browser/step03-browser.cjs'
+      - 'tests/browser/entry-recovery.cjs'
+      - 'tests/performance/study-job-baseline.cjs'
+permissions:
+  contents: read
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Check isolated AI queue, retry and billing invariants
+        if: matrix.engine == 'chromium'
+        run: node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"
+      - name: Verify delayed requests, back navigation and draft retention
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/entry-recovery.cjs ${{ matrix.engine }}

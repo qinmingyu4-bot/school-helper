@@ -1,0 +1,222 @@
+"use strict";
+// Step 04 diagnostics. Fixed, disposable loopback server with no external credentials.
+// No chat is sent, and no page contents, URL parameters, or cookies are logged.
+const assert = require("node:assert/strict");
+const { setTimeout: delay } = require("node:timers/promises");
+const { withServer } = require("./step03-browser.cjs");
+const study = "/app?page=study";
+const paths = {
+  session:"/api/me", courses:"/api/courses", history:"/api/courses/general/messages",
+  jobs:"/api/courses/general/study-jobs", schedule:"/api/schedule/items"
+};
+const draft = "试写 · Keep this unfinished draft";
+const evidence = [];
+function record(scenario, data) {
+  const row = {scenario,...data};
+  evidence.push(row);
+  console.log("SB04R "+JSON.stringify(row));
+}
+async function login(api,password) {
+  const r = await api.post("/api/auth/login?view=workspace",
+    {data:{identifier:"student@example.test",password}});
+  assert.equal(r.status(),200);
+  assert.equal((await r.json()).user.id,"student");
+  const history = await api.get(paths.history+"?conversationId=default");
+  assert.equal(history.status(),200);
+  assert.equal((await history.json()).messages.length,20);
+}
+function inspect() {
+  const q = s => document.querySelector(s);
+  const shown = el => !!(el?.getClientRects().length && getComputedStyle(el).visibility!=="hidden");
+  const at = name => Math.round(performance.getEntriesByName("studybridge:"+name)[0]?.startTime || 0);
+  const input = q("#chatInput");
+  return {
+    ms:Math.round(performance.now()),session:at("session-settled"),mounted:at("workspace-mounted"),
+    settled:at("initial-page-settled"),menu:!!q("#workspace[inert]"),
+    login:shown(q("#authEmail")), refresh:shown(q('.auth-shell button[onclick*="reload"]')),
+    input:shown(input) && !input.disabled && !input.readOnly && !q("#workspace[inert]"),
+    history:document.querySelectorAll("#messages .message.user").length,
+    pending:shown(q("#messages .course-chat-status")), retry:shown(q('[data-action="retry-study"]')),
+    send:shown(q('[data-action="send-chat"]:enabled')) && !q("#workspace[inert]")
+  };
+}
+async function ready(page) {
+  await page.waitForFunction(() => performance.getEntriesByName("studybridge:initial-page-settled").length &&
+    document.querySelector('#workspace[data-course-id="general"]:not([inert]) [data-action="send-chat"]:enabled') &&
+    document.querySelectorAll("#messages .message.user").length===20);
+  const view = await page.evaluate(inspect);
+  assert.ok(view.send && view.input && !view.pending && !view.login);
+  assert.deepEqual(await page.locator("#messages .message.user > div").allTextContents(),
+    Array.from({length:20},(_,n)=>"Worksheet item "+n));
+  return view;
+}
+async function enter(page) {
+  await page.goto(study,{waitUntil:"domcontentloaded"});
+  return ready(page);
+}
+
+async function run(baseURL,password) {
+  assert.match(baseURL,/^http:\/\/127\.0\.0\.1:\d+$/);
+  const pw = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
+  const api = await pw.request.newContext({baseURL});
+  let storageState;
+  try {
+    await login(api,password);
+    storageState = await api.storageState();
+  } finally { await api.dispose(); }
+  if (process.argv[2]==="--fixture") return console.log("Isolated account and history checked");
+  const engine = process.argv[2];
+  assert.ok(["chromium","webkit"].includes(engine));
+  const browser = await pw[engine].launch({proxy:{server:"http://127.0.0.1:1",bypass:"127.0.0.1,localhost"}});
+  const mobile = engine==="webkit";
+  const device = mobile ? {viewport:{width:390,height:844},isMobile:true,hasTouch:true} :
+    {viewport:{width:1440,height:940}};
+  async function isolated(test, options={}) {
+    const context = await browser.newContext({baseURL,storageState,locale:"zh-CN",
+      timezoneId:"Asia/Shanghai",serviceWorkers:"block",...device,...options});
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(20000);
+      const docs=[],errors=[],counts={};
+      page.on("pageerror",()=>errors.push("script"));
+      page.on("request",req=>{
+        const url = new URL(req.url());
+        if (url.origin!==baseURL && /^https?:$/.test(url.protocol)) errors.push("external");
+        if (req.method()==="POST" && /\/(chat|study-jobs)$/.test(url.pathname)) errors.push("chat");
+        if (req.isNavigationRequest() && req.resourceType()==="document") docs.push(url.pathname);
+        for (const [key,path] of Object.entries(paths)) if (url.pathname===path) counts[key]=(counts[key]||0)+1;
+      });
+      await test(page,docs,counts);
+      assert.deepEqual(errors,[]);
+    } finally { await context.close(); }
+  }
+
+  try {
+    await isolated(async (page,docs)=>{
+      await page.goto("/");
+      await page.locator("#hero-title").waitFor();
+      await page.goto(study);
+      await page.locator("#authEmail").waitFor();
+      assert.equal(new URL(page.url()).pathname,"/login");
+      assert.equal(new URL(page.url()).searchParams.get("page"),"study");
+      assert.equal(await page.locator("#messages .message").count(),0);
+      record("visitor",{engine,docs});
+    },{storageState:undefined});
+
+    await isolated(async (page,docs)=>{
+      await login(page.request,password);
+      assert.equal((await page.request.post("/api/auth/logout")).status(),200);
+      await page.goto(study);
+      await page.locator("#authEmail").fill("student@example.test");
+      await page.locator("#authPassword").fill(password);
+      assert.equal(await page.locator("#messages .message").count(),0);
+      await page.locator('[data-action="login"]').click();
+      await page.locator('#workspace:not([inert]) #chatInput').waitFor();
+      await page.waitForFunction(()=>document.querySelectorAll("#messages .message.user").length===20);
+      record("sign-in-again",{engine,docs,rows:await page.locator("#messages .message.user").count()});
+    },{storageState:undefined});
+
+    if (mobile) for (const [width,height] of [[820,1180],[1180,820]]) {
+      await isolated(async(page,docs,counts)=>{
+        const view=await enter(page);
+        record("tablet-direct",{engine,width,height,docs,counts,view});
+      },{viewport:{width,height}});
+    }
+    // An earlier destination may preload behind the mobile menu in a new tab.
+    if (mobile) for (const route of ["/app",study]) for (let round=1;round<=3;round++) {
+      await isolated(async(page,docs,counts)=>{
+        const previous=await page.context().newPage();
+        await previous.goto("/app?page=schedule");
+        await previous.waitForFunction(()=>performance.getEntriesByName("studybridge:initial-page-settled").length);
+        assert.equal(await previous.evaluate(()=>localStorage.getItem("studybridge.page")),"schedule");
+        await previous.close();
+        await page.goto(route);
+        await page.waitForFunction(()=>performance.getEntriesByName("studybridge:initial-page-settled").length);
+        const before=await page.evaluate(inspect);
+        const pre={...counts};
+        if (before.menu) await page.locator('.side-nav [data-page="study"]:visible').first().click();
+        const view=await ready(page);
+        await page.waitForFunction(()=>performance.getEntriesByType("resource")
+          .filter(e=>new URL(e.name).pathname==="/api/schedule/items").length>=1);
+        record("after-schedule",{engine,round,direct:route===study,docs,pre,counts,before,view});
+      });
+    }
+
+    // Hold one read at a time. No blocked request is sent to a provider.
+    for (const key of ["session","courses","history","jobs","schedule"]) {
+      await isolated(async(page,docs,counts)=>{
+        let started,release;
+        const intercepted=new Promise(resolve=>{started=resolve;});
+        const gate=new Promise(resolve=>{release=resolve;});
+        await page.route(url=>url.pathname===paths[key],async route=>{
+          started(); await gate; await route.continue().catch(()=>{});
+        },{times:1});
+        try {
+          const request=page.waitForRequest(r=>new URL(r.url()).pathname===paths[key]);
+          await Promise.all([request,page.goto(study,{waitUntil:"domcontentloaded"})]);
+          await intercepted;
+          await delay(2200);
+          const early=await page.evaluate(inspect);
+          await delay(8500);
+          const late=await page.evaluate(inspect);
+          release();
+          if (key==="session" && late.refresh) {
+            await page.locator('.auth-shell button[onclick*="reload"]').click();
+          }
+          const recovered=await ready(page);
+          record("slow-read",{engine,key,early,late,recovered,docs,counts});
+        } finally { release(); }
+      });
+    }
+    await isolated(async(page,docs,counts)=>{
+      await page.route(u=>u.pathname===paths.history,r=>r.abort("failed"),{times:1});
+      await page.goto(study);
+      await page.locator('[data-action="retry-study"]').waitFor();
+      await page.locator("#chatInput").fill(draft);
+      await page.locator('[data-action="retry-study"]').click();
+      const view=await ready(page);
+      record("history-retry",{engine,docs,counts,view,retained:(await page.inputValue("#chatInput"))===draft});
+    });
+    await isolated(async(page,docs,counts)=>{
+      await enter(page);
+      await page.locator("#chatInput").fill(draft);
+      await page.context().setOffline(true);
+      await page.context().setOffline(false);
+      await ready(page);
+      record("reconnect",{engine,docs,counts,retained:(await page.inputValue("#chatInput"))===draft});
+    });
+    // Observe a real back navigation. A new document and BFCache are separate results.
+    await isolated(async(page,docs,counts)=>{
+      await page.addInitScript(()=>addEventListener("pageshow",e=>{window.restoredFromCache=e.persisted;}));
+      await enter(page);
+      await page.goto("/landing.html");
+      await page.locator("#hero-title").waitFor();
+      await page.goBack({waitUntil:"commit"});
+      const view=await ready(page);
+      record("back",{engine,docs,counts,persisted:await page.evaluate(()=>window.restoredFromCache===true),view});
+    });
+    // Keep reload last: an absent draft is a release blocker. Recheck within a fixed batch.
+    for (let round=1;round<=3;round++) {
+      await isolated(async(page,docs,counts)=>{
+        await enter(page);
+        await page.locator("#chatInput").fill(draft);
+        assert.equal(await page.inputValue("#chatInput"),draft);
+        if (mobile) {
+          await page.locator('[data-mobile-action="study-panel"]:visible').first().click();
+          await page.locator('.mobile-study-bar [data-mobile-action="menu"]:visible').first().click();
+          await page.locator('.side-nav [data-page="study"]:visible').first().click();
+          await ready(page);
+        }
+        const before=(await page.inputValue("#chatInput"))===draft;
+        await page.reload({waitUntil:"domcontentloaded"});
+        const view=await ready(page);
+        const retained=(await page.inputValue("#chatInput"))===draft;
+        record("reload",{engine,round,menuRoundTrip:mobile,before,retained,docs,counts,view});
+      });
+    }
+    const holds = evidence.filter(row=>row.before===false || row.retained===false);
+    console.log("SB04_RESULT "+JSON.stringify({engine,observations:evidence.length,blocked:holds.length}));
+    assert.equal(holds.length,0,"HOLD: unsent draft not preserved. Stop before any release.");
+  } finally { await browser.close(); }
+}
+withServer(require.resolve("./entry-baseline.cjs"),run).catch(err=>{console.error(err);process.exitCode=1;});

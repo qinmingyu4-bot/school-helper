@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Co-admin Plus grants
+
+- Share the three monthly grants per Co-admin across single-use invitations and direct upgrades. Preserve the creator controls, pending release review and previously issued invitations.
+- Direct hosted beta grants to the main account system and reject both local grant operations there.
+
 ## Private beta — 2026-12-12 — Study comparison conclusions
 
 - Check each option against the constraints before drafting the opening recommendation. Carry the verified option, figures and conditions into the takeaway and state any calculable cutoff for missing amounts.

@@ -11,11 +11,24 @@
     let context = null, jobs = [], generation = 0, timer = null, owner = null, failure = "";
     let mutation = 0;
     const pending = new Map();
+    const operationKey = (chat, id) => JSON.stringify([key(chat), id]);
     const retrying = () => [...pending.values()].some(op => op.action === "retry" && op.scope === key(getContext()));
     const validJob = (job, expected) => typeof job?.id === "string" && job.id
+      && (job.revision == null || (Number.isSafeInteger(job.revision) && job.revision >= 0))
       && (job.conversationId == null || job.conversationId === expected.conversationId)
       && (active(job) || ["completed", "partial", "needs_input", "canceled", "failed"].includes(job.status));
     const current = (expected, sequence) => sequence === generation && key(getContext()) === key(expected) && visible();
+    // The server revision belongs to one job. The local mutation counter only
+    // guards reads that started before a write, including an empty snapshot.
+    function newest(previous, incoming) {
+      if (previous?.revision == null) return incoming;
+      if (incoming.revision == null || incoming.revision < previous.revision) return previous;
+      // A duplicate read is not a transition. Older servers can acknowledge
+      // an explicit action at the same revision, including a re-entry check.
+      if (incoming.revision === previous.revision && incoming.status !== previous.status
+          && !pending.has(operationKey(context, previous.id))) return previous;
+      return incoming;
+    }
     function schedule() {
       clearTimeout(timer);
       if (jobs.some(active) && visible()) timer = setTimeout(() => void sync(), pollMs);
@@ -33,11 +46,14 @@
         if (response?.error || !Array.isArray(response?.jobs) || response.jobs.some(job => !validJob(job, expected))) {
           throw new Error("Invalid task snapshot");
         }
-        const next = response.jobs, changed = JSON.stringify(next) !== JSON.stringify(jobs) || failure;
+        const previous = new Map(jobs.map(job => [job.id, job]));
+        if (new Set(response.jobs.map(job => job.id)).size !== response.jobs.length) throw new Error("Duplicate task ID");
+        const next = response.jobs.map(job => newest(previous.get(job.id), job));
+        const changed = JSON.stringify(next) !== JSON.stringify(jobs) || failure;
         jobs = next; failure = ""; if (changed) onChange?.();
         return true;
       } catch {
-        if (!valid()) return;
+        if (!valid() || atRead !== mutation) return false;
         failure = "进度暂时无法更新，后台任务仍在继续。"; onChange?.();
         return false;
       } finally { if (valid()) schedule(); }
@@ -49,22 +65,28 @@
       return sync(prefetched, stillCurrent, atRead);
     }
     function accept(expected, job) {
-      if (key(getContext()) !== key(expected)) return;
+      if (key(getContext()) !== key(expected) || !validJob(job, expected)) return;
       if (key(context) !== key(expected)) { jobs = []; generation++; }
       context = { ...expected }; owner = expected.userId;
-      mutation++;
-      jobs = [job, ...jobs.filter((item) => item.id !== job.id)]; onChange?.(); schedule();
+      const previous = jobs.find(item => item.id === job.id);
+      if (newest(previous, job) === job) {
+        mutation++;
+        jobs = [job, ...jobs.filter(item => item.id !== job.id)];
+      }
+      // Merge the chosen version into the optimistic reply even for a late acknowledgement.
+      onChange?.(); schedule();
     }
     async function action(id, action) {
       const job = jobs.find((item) => item.id === id);
-      if (!job || pending.has(id) || key(getContext()) !== key(context) || retrying()) return;
+      const opKey = operationKey(context, id);
+      if (!job || pending.has(opKey) || key(getContext()) !== key(context) || retrying()) return;
       const expected = { ...context }, sequence = generation;
       const op = { scope: key(expected), action };
       const sameChat = () => op.scope === key(getContext()) && op.scope === key(context) && visible();
-      pending.set(id, op); onChange?.();
+      pending.set(opKey, op); onChange?.();
       try {
         const response = await request(`/api/courses/${expected.courseId}/study-jobs/${id}`, { method: "POST", body: { action } });
-        if (pending.get(id) !== op) return;
+        if (pending.get(opKey) !== op || op.scope !== key(getContext())) return;
         mutation++;
         if (!sameChat()) return;
         // A second visit may already have fetched the pre-retry snapshot.
@@ -73,15 +95,15 @@
           if (await sync() === false && sameChat()) onUncertain?.();
           return;
         }
-        jobs = jobs.map((item) => item.id === id ? response.job : item); failure = "";
+        jobs = jobs.map((item) => item.id === id ? newest(item, response.job) : item); failure = "";
       } catch (error) {
-        if (pending.get(id) !== op || !sameChat()) return;
+        if (pending.get(opKey) !== op || !sameChat()) return;
         mutation++;
         onUncertain?.();
         throw error;
       } finally {
-        if (pending.get(id) === op) {
-          pending.delete(id);
+        if (pending.get(opKey) === op) {
+          pending.delete(opKey);
           if (sameChat()) { onChange?.(); schedule(); }
         }
       }
@@ -105,7 +127,7 @@
       const labels = { accepting: "正在保存题目", queued: "等待处理", planning: "正在识别题目并匹配课程资料", running: "正在分批解答", completed: "整套题已完成", partial: "部分题目需要重试", failed: "任务未完成", canceled: "任务已停止", needs_input: "请补充标明题号的清晰题图或资料" };
       const incomplete = ["partial", "failed", "canceled", "needs_input"].includes(job.status);
       const retryable = incomplete && (job.status !== "needs_input" || job.batches?.some((batch) => batch.status !== "done"));
-      const button = (action, label) => `<button type="button" data-action="study-task-${action}" data-job="${esc(job.id)}" ${pending.has(job.id) ? "disabled" : ""}>${esc(text(label))}</button>`;
+      const button = (action, label) => `<button type="button" data-action="study-task-${action}" data-job="${esc(job.id)}" ${pending.has(operationKey(context, job.id)) ? "disabled" : ""}>${esc(text(label))}</button>`;
       return `<div class="study-task-status" role="status"><span>${esc(text(labels[job.status] || "等待处理"))}${job.total ? ` · ${esc(progress(job.completed, job.total))}` : ""}</span>${active(job) ? button("cancel", "停止任务") : `${retryable ? button("retry", "重试未完成题目") : ""}${incomplete ? button("supplement", "补充题图或条件") : ""}`}${job.error ? `<span class="reply-notice">${esc(text(job.error))}</span>` : ""}${failure ? `<span class="reply-notice">${esc(text(failure))}</span>` : ""}${active(job) ? `<small>${esc(text("后台会继续处理，刷新页面可恢复进度。"))}</small>` : incomplete ? `<small>${esc(text("补充资料后继续提问，已完成的解答会保留。"))}</small>` : ""}</div>`;
     }
     function supplement(id, messages = []) {

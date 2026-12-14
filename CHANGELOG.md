@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study task progress
+
+- Ignore older task revisions when polling, retrying, canceling or receiving a delayed acknowledgement. Keep refreshing the current task until it finishes and isolate replies after changes of account, course or chat.
+
 ## Unreleased — Duplicate Study submissions
 
 - Keep one problem-set task and one reply when overlapping submissions use different request IDs. Remember accepted retries after completion and allow a fresh run with a new ID.

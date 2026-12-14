@@ -89,3 +89,25 @@ test("fail closed on cross-owner messages, orphan attachments and corrupt quota 
     await assert.rejects(check(), {message:"Beta restore verification failed."});
   }
 });
+
+test("the real attachment counter is metadata, never a replacement for attachment bytes", async t => {
+  const {StudyBridgeDatabase} = require("../lib/database");
+  async function populate(s, dir, file) {
+    const db = new StudyBridgeDatabase();
+    db.dynamo = null;
+    db.local.file = file;
+    await db.chatFileNumbers("u","general","with #",[{id:"group",files:[{},{}]}]);
+    s.materials = (await db.local.load()).materials;
+  }
+  const good = await fixture(t,populate);
+  await good.check();
+  const broken = await fixture(t, async (...args) => {
+    await populate(...args);
+    Object.values(args[0].materials)[0].next = 0;
+  });
+  await assert.rejects(broken.check());
+  const missing = await fixture(t, async s => {
+    s.documents.d = {id:"d",userId:"u",courseId:"general",figureCount:1};
+  });
+  await assert.rejects(missing.check());
+});

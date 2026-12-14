@@ -26,7 +26,7 @@ echo "beta-batch-${batch##*.}"
 sudo -n chown studybridge-beta:studybridge-beta "$batch"
 sudo -n -u studybridge-beta /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C.UTF-8 \
   /usr/bin/timeout -k 10s 480s /usr/bin/nice -n 15 /usr/bin/ionice -c 3 \
-  /usr/bin/node scripts/beta-checkpoint.js save "$batch" "$previous"
+  /usr/bin/node --max-old-space-size=512 scripts/beta-checkpoint.js save "$batch" "$previous"
 seal
 trap - EXIT
 sudo -n test -f "$batch/receipt.json"

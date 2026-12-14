@@ -10,6 +10,15 @@ const { verify, preflight, capture, layout, restore, writeExclusive } = require(
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const check = ok => { if (!ok) throw Error("Incomplete beta checkpoint."); };
 
+// Keep capacity available to the running web services during the drill.
+async function requireMemory(databaseBytes, materialBytes = 0) {
+  if (process.platform !== "linux") return;
+  const available = Number(/MemAvailable:\s+(\d+)/.exec(await fs.readFile("/proc/meminfo","utf8"))?.[1]) * 1024;
+  const reserve = 256 * 1024 ** 2;
+  check(available > reserve + 12 * databaseBytes + 5 * materialBytes);
+  check(7 * databaseBytes + 4 * materialBytes < 460 * 1024 ** 2);
+}
+
 async function readFile(file) {
   const stat = await fs.lstat(file);
   check(stat.isFile() && stat.nlink === 1 && stat.size > 0);
@@ -31,7 +40,7 @@ async function settings(configRoot, dataRoot) {
 }
 
 async function auditInFreshProcess(source, restored) {
-  const result = await promisify(execFile)(process.execPath, [__filename, "audit", source, restored], {
+  const result = await promisify(execFile)(process.execPath, ["--max-old-space-size=512", __filename, "audit", source, restored], {
     env: {}, cwd: path.dirname(restored), timeout: 120000, maxBuffer: 2048
   });
   const coverage = JSON.parse(result.stdout);
@@ -53,11 +62,14 @@ async function checkpoint({ root, configRoot, dataRoot, previous, onStage = () =
   const createdAt = new Date().toISOString();
   onStage("configuration");
   const config = await settings(configRoot, dataRoot);
+  await requireMemory((await fs.lstat(dbFile)).size);
   const dataBytes = await readFile(dbFile);
   const state = JSON.parse(dataBytes);
   check(Object.keys(state.users || {}).length > 0);
   onStage("inventory");
   const initial = await preflight(dbFile, real);
+  const largest = initial.materialFiles.reduce((n, e) => Math.max(n, e.bytes), 0);
+  await requireMemory(dataBytes.length, largest);
   const bytes = Object.values(initial).flat().reduce((n, f) => n + f.bytes + 4096, dataBytes.length);
   const disk = await fs.statfs(real);
   check(disk.bavail * disk.bsize > 2 * bytes + Math.max(512 * 1024 ** 2, disk.blocks * disk.bsize * 0.05));
@@ -83,6 +95,7 @@ async function checkpoint({ root, configRoot, dataRoot, previous, onStage = () =
     await restore(source, isolated);
     const restoreMs = Date.now() - start;
     onStage("business-read");
+    await requireMemory(dataBytes.length, largest);
     const first = await auditInFreshProcess(source, isolated);
     check(isDeepStrictEqual(first, await auditInFreshProcess(source, isolated)));
     onStage("consistency");

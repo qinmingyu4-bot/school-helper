@@ -4178,7 +4178,7 @@
         const confirmedUser = await confirmWorkspaceSession(data.user?.id);
         if (entryUrl.searchParams.get("continue") === "testing_server") return location.replace("/testing_server");
         state.user = confirmedUser;
-        state.mode = isAdmin() && feedbackView.hasLink() ? "admin" : "student";
+        state.mode = entryMode(entryUrl, "student");
         await loadPage(entryUrl.searchParams.get("page") || "study", { officeShare: officeTools.takeSharedLink() });
         if (entryUrl.searchParams.has("scheduleItem") || entryUrl.searchParams.has("classmateChat")) await openPushLink(entryUrl);
         return;

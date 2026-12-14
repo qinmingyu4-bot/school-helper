@@ -4,6 +4,7 @@
 
 - Share the three monthly grants per Co-admin across single-use invitations and direct upgrades. Preserve the creator controls, pending release review and previously issued invitations.
 - Direct hosted beta grants to the main account system and reject both local grant operations there.
+- Respect an authorized workbench destination after password sign-in using the same role check as an existing session.
 
 ## Private beta — 2026-12-12 — Study comparison conclusions
 

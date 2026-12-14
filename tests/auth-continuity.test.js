@@ -34,7 +34,11 @@ function harness(action, fail = false) {
     setToast: message => { state.toast = message; }, render: () => calls.push('render'),
     root: { querySelector: () => null, insertAdjacentHTML: () => calls.push('notice') }
   });
-  vm.runInContext(handler + requestWithTimeout, context);
+  const entry = source.slice(source.indexOf('  function entryMode('), source.indexOf('  async function boot('));
+  context.canManageInvites = () => context.isAdmin() || state.user?.role === 'co-admin';
+  context.feedbackView = { hasLink: () => false };
+  context.STUDENT_PAGES = ['study', 'schedule', 'classmates'];
+  vm.runInContext(handler + requestWithTimeout + entry, context);
   const button = { dataset: { action }, isConnected: true };
   return { calls, state, context, button, run: () => context.handleAction(button), expire: () => expire() };
 }
@@ -76,6 +80,23 @@ test('Google state rejects external or malformed destinations', () => {
     const oauth = startGoogleOAuth({ mode: 'login', target });
     assert.deepEqual(verifyGoogleOAuth(oauth.state, oauth.cookie).target, {});
   }
+});
+
+test('password sign-in keeps an authorized workbench target without promoting students', async () => {
+  for (const role of ['student', 'co-admin', 'admin']) {
+    const h = harness('login');
+    h.state.user.role = role;
+    h.context.isAdmin = () => h.state.user?.role === 'admin';
+    h.context.location.href = 'https://example.test/login?page=admin';
+    await h.run();
+    assert.equal(h.state.mode, role === 'student' ? 'student' : 'admin', role);
+    assert.deepEqual(h.calls, ['request', 'request', 'admin']);
+  }
+  const studentPage = harness('login');
+  studentPage.state.user.role = 'co-admin';
+  studentPage.context.location.href = 'https://example.test/login?page=study';
+  await studentPage.run();
+  assert.equal(studentPage.state.mode, 'student');
 });
 
 test('workspace sign-in requires the same account on a subsequent request', async () => {

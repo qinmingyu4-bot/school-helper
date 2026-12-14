@@ -113,8 +113,13 @@ async function scenario(browser,baseURL,password,viewport) {
     await pending.waitFor();
     const side=tab=>page.locator('.side-nav [data-page="'+tab+'"]:visible').first();
     if (!await side("schedule").isVisible()) {
-      await page.locator('[data-mobile-action="study-panel"]:visible').first().click();
-      await page.locator('.mobile-study-bar [data-mobile-action="menu"]:visible').first().click();
+      const wide = page.locator('[data-action="show-main-menu"]:visible');
+      if (await wide.isVisible()) {
+        await wide.click();
+      } else {
+        await page.locator('[data-mobile-action="study-panel"]:visible').first().click();
+        await page.locator('.mobile-study-bar [data-mobile-action="menu"]:visible').first().click();
+      }
     }
     await side("schedule").click();
     await page.locator("#scheduleManual").waitFor({state:"attached"});

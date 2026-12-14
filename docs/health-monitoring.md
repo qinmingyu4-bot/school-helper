@@ -39,6 +39,30 @@ or connected mailbox. An unusually long cycle can report stale until it complete
 this does not cancel work. Inspect job/account errors when an individual operation
 fails despite healthy dispatch. State resets on process restart.
 
+### Study result recovery
+
+When one saved answer is missing, corrupt or inconsistent with its batch, the
+worker defers that set and can dispatch other students' tasks. The job stays
+active. File checks back off from 1 to 2, 4, 8, 16, 32 and then 60 seconds per
+worker. A restart resets the delay. These checks do not call a provider or
+consume an answer attempt. Canceling a deferred task still works.
+
+Look for `Study result read deferred` in the service log. The diagnostic
+contains the first 12 hex digits of SHA-256 of the job ID, a category
+(`missing`, `corrupt`, `invalid`, or `storage`) and a retry delay in ms.
+An unchanged category is logged at most once per minute per active job.
+Unclassified result I/O errors and a failed attempt to return a claim to
+the queue fail readiness even during backoff. A failed queue scan or dispatch
+also fails readiness. These signals do not send an external notification
+unless an uptime monitor has been configured.
+
+For a single affected set, verify the stored reference and restore only
+the matching, verified original in accordance with the recovery procedure.
+Check that the saved work reappears and just the unfinished questions run.
+Do not clear the queue, recreate the set or replace the live database from
+an old snapshot. If reverting the worker, confirm unreadable references are
+resolved first, since the previous scheduler can stall on them.
+
 Push `delivery.lastAcceptedAt` records the last successful provider response;
 `lastFailureAt` records the last non-expired-subscription transport failure. Expired
 404/410 subscriptions continue to be removed normally. `deviceReceipt` remains

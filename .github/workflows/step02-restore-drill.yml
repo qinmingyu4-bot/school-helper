@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.repository == 'qinmingyu4-bot/school-helper' && github.actor == 'qinmingyu4-bot' && github.run_attempt == 1
+    if: github.repository == 'qinmingyu4-bot/school-helper' && github.actor == 'qinmingyu4-bot' && github.run_attempt == 1 && github.event.before == '688b7f6cb5c2138c5f0484bf06da63ee2c28a4f3'
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:

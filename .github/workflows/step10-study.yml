@@ -1,0 +1,41 @@
+name: Step 10 beta study comparison
+on:
+  push:
+    branches: ['codex/step10-role-joint']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Prepare the last deployed beta and the same local fixtures
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 038deedc9210248c24fa2e8dbb5f517ac8e4f0a4 HEAD
+          mkdir "$RUNNER_TEMP/before"
+          git archive 038deedc9210248c24fa2e8dbb5f517ac8e4f0a4 | tar xf - -C "$RUNNER_TEMP/before"
+          cmp package-lock.json "$RUNNER_TEMP/before/package-lock.json"
+          ln -s "$PWD/node_modules" "$RUNNER_TEMP/before/node_modules"
+          cp tests/browser/{step03-browser,step10-study}.cjs "$RUNNER_TEMP/before/tests/browser/"
+          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Exercise existing study data on both builds
+        run: |
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          (cd "$RUNNER_TEMP/before" && node tests/browser/step10-study.cjs ${{ matrix.engine }})
+          node tests/browser/step10-study.cjs ${{ matrix.engine }}

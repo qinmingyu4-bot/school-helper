@@ -124,6 +124,16 @@ if [[ -n "$wechat_file" ]]; then
   rm -f -- "$wechat_file"
 fi
 
+# Only compare nonvolatile records. Keep digests off the deployment log.
+study_signature() {
+  (cd "$release" && sudo -n -u studybridge-beta /usr/bin/env -i PATH=/usr/bin:/bin \
+    /usr/bin/node --max-old-space-size=512 scripts/beta-study-state.js "$1")
+}
+if [[ "${BETA_DEPLOY_MODE:-}" == repair ]]; then
+  prior_study="$(study_signature before)"
+  [[ "$prior_study" =~ ^[a-f0-9]{64}$ ]]
+  echo "Beta repair preflight found no active study or creative tasks."
+fi
 link="$release.current"
 sudo -n ln -s "$release" "$link"
 if [[ ! -L "$current" ]]; then
@@ -164,4 +174,13 @@ fi
 pid="$(systemctl show "$service" -p MainPID --value)"
 test "$(sudo -n readlink -f "/proc/$pid/cwd")" = "$release"
 test "$(sudo -n cat "$current/.release-commit")" = "$target"
+if [[ "${BETA_DEPLOY_MODE:-}" == repair ]]; then
+  # A concurrent edit must never be reversed or overwritten. Flag it for
+  # review separately after the ordinary application health checks pass.
+  if current_study="$(study_signature after)" && [[ "$prior_study" == "$current_study" ]]; then
+    echo "Beta study records unchanged after activation."
+  else
+    echo "::warning::Beta records changed. Hold further releases for reconciliation."
+  fi
+fi
 echo "Verified private beta deployment at $target"

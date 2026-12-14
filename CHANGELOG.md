@@ -1,5 +1,11 @@
 # Changelog
 
+## Private beta candidate — 2026-12-14 — Co-admin Plus grants and sign-in (sb-fix-03-role)
+
+- Share the three monthly grants per Co-admin across single-use invitations and direct upgrades. Preserve the creator controls, pending release review and previously issued invitations.
+- Direct hosted beta grants to the main account system and reject both local grant operations there.
+- Respect an authorized workbench destination after password sign-in using the same role check as an existing session.
+
 ## Private beta candidate — 2026-12-14 — Recoverable beta backups
 
 - Include creative originals, references and unfinished classroom imports in local snapshots. Verify a dedicated beta checkpoint in a new directory before activation. A failed check keeps the previous release active. No production switch or restore into the live store.

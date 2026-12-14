@@ -1,5 +1,22 @@
 [
   {
+    "id": "sb-fix-03-role",
+    "commit": "09d2f66851655089d26ad10e73e60a4f174cf6ab",
+    "betaDate": "2026-12-14",
+    "area": [
+      "工作台与登录",
+      "Workbench and sign-in"
+    ],
+    "title": [
+      "协管 Plus 名额与登录后跳转",
+      "Shared Plus allowance and sign-in destination"
+    ],
+    "detail": [
+      "协管发放 Plus 邀请码和直接升级共用每月 3 个名额。托管测试服由主站统一管理权益。使用密码登录后，按权限返回所选工作台。",
+      "Co-admin invitations and direct Plus grants share a monthly limit of three. The main site manages hosted beta grants. Password sign-in returns to the selected workbench when authorized."
+    ]
+  },
+  {
     "id": "study-voice-thinking",
     "commit": "c0a5b9e931d16a21e85b75a4c8e7a61060b447b3",
     "betaDate": "2026-12-12",

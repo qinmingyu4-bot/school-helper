@@ -7,7 +7,7 @@ function buildDesktopPreview(root, comparison) {
   const read = file => fs.readFileSync(path.join(dir, file), 'utf8');
   const app = read('app.js');
   // Evaluate the same template functions that render the logged-in tools route.
-  const functions = ['sidebarHtml', 'navButton', 'classmateUnreadDot', 'shellHtml', 'pageHeader',
+  const functions = ['sidebarHtml', 'scheduleSubtitle', 'navButton', 'classmateUnreadDot', 'shellHtml', 'pageHeader',
     'profileAvatarHtml', 'toolsPage', 'toolsWorkspaceHtml'].map(name => {
     const begin = app.indexOf('  function ' + name + '(');
     const end = app.indexOf('\n  }', begin);

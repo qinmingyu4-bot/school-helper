@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/entry-recovery.yml'
       - 'public/**'
+      - 'scripts/desktop-notes-preview.cjs'
       - 'tests/browser/study-drafts.cjs'
       - 'tests/browser/study-progress.cjs'
       - 'tests/browser/entry-baseline.cjs'

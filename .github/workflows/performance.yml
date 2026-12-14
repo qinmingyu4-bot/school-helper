@@ -9,6 +9,7 @@ on:
       - 'public/**'
       - 'server.js'
       - 'tests/*performance*'
+      - 'tests/study-jobs.test.js'
       - 'tests/static-assets.test.js'
       - '.github/workflows/performance.yml'
   pull_request:

@@ -371,19 +371,70 @@ for (const rejectDraft of [false, true]) test("restart during review rechecks th
       await delay(10000, undefined, { signal });
     return JSON.stringify({ checks: proposedAnswers.map(({ id }) => ({ id, valid: !(rejectDraft && id === "q1" && reviews === 2) })) });
   } });
+  // Stop at review, never halfway through a *different* batch's checkpoint.
+  // The two-slot interruption path is exercised separately below.
+  const slot = "fixture-other-student";
+  assert.equal(await f.db.studySlot(1, slot, Date.now() + 60000, true), true);
   const first = f.service();
   const job = await first.create(f.context, f.detected, "restart-review-1");
   await waitFor(() => reviews, n => n === 1);
   await first.stop();
+  assert.equal(await f.db.studySlot(1, slot, 0), true);
   const saved = await first.get("alice", "math", job.id);
   assert.ok(saved.batches[0].draft);
   assert.equal((await first.publicJob(saved)).questions[0].status, "pending");
   const second = f.service();
-  const done = await waitFor(() => second.get("alice", "math", job.id), j => j.status === "completed");
+  const done = await waitFor(() => second.get("alice", "math", job.id), j => ["completed", "failed", "partial"].includes(j.status));
+  assert.equal(done.status, "completed", done.error);
   assert.equal((await second.publicJob(done)).completed, 20);
   assert.equal(reviews, rejectDraft ? 3 : 2);
   assert.equal(f.calls.get("q1"), rejectDraft ? 2 : 1);
   assert.equal(f.calls.get("q2"), 1);
+});
+
+test("stopping during a sibling checkpoint recovers the saved draft and pauses only the uncertain write", async t => {
+  let reviewing = false, writing = false, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const f = await fixture(t, { verify: async (messages, visuals, signal) => {
+    const { proposedAnswers } = JSON.parse(messages[1].content);
+    if (!reviewing && proposedAnswers.some(q => q.id === "q1")) {
+      reviewing = true;
+      signal.addEventListener("abort", release, { once: true });
+      await gate;
+      signal.throwIfAborted();
+    }
+    return JSON.stringify({ checks: proposedAnswers.map(({ id }) => ({ id, valid: true })) });
+  } });
+  const write = f.db.writeMaterial.bind(f.db);
+  f.db.writeMaterial = async (user, course, ref, value) => {
+    if (!writing && ref.includes("#draft#b2:")) {
+      writing = true;
+      await gate;
+    }
+    return write(user, course, ref, value);
+  };
+  const first = f.service();
+  const job = await first.create(f.context, f.detected, "interrupt-two-phases");
+  try {
+    await waitFor(() => reviewing && writing, Boolean);
+    await first.stop();
+  } finally { release(); }
+  const second = f.service();
+  const read = () => second.get("alice", "math", job.id);
+  const done = j => ["completed", "failed", "partial"].includes(j.status);
+  const partial = await waitFor(read, done);
+  assert.equal(partial.status, "partial");
+  const view = await second.publicJob(partial);
+  assert.equal(view.completed, 15);
+  assert.match(view.error, /已暂停/);
+  assert.equal(f.calls.get("q1"), 1);
+  assert.equal(f.calls.get("q6"), 1);
+  await second.retry(partial);
+  const complete = await waitFor(read, done);
+  assert.equal(complete.status, "completed");
+  assert.equal((await second.publicJob(complete)).completed, 20);
+  assert.equal(f.calls.get("q1"), 1);
+  assert.equal(f.calls.get("q6"), 2);
 });
 
 test("a failed checkpoint pauses only that batch and never publishes or automatically re-solves it", async t => {

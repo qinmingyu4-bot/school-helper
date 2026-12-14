@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Duplicate Study submissions
+
+- Keep one problem-set task and one reply when overlapping submissions use different request IDs. Remember accepted retries after completion and allow a fresh run with a new ID.
+
 ## Unreleased — Study job isolation
 
 - Defer unreadable saved answers per problem set so other students can finish. Resume after recovery without spending a model attempt on the file check or repeating verified questions. Keep shared storage failures visible in service health.

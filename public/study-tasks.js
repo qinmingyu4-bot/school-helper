@@ -7,50 +7,84 @@
   const active = (job) => ["accepting", "queued", "planning", "running"].includes(job.status);
   const key = (context) => JSON.stringify([context?.userId, context?.courseId, context?.conversationId]);
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-  function create({ request, getContext, visible = () => true, onChange, text = (value) => value, progress = (done, total) => `已完成 ${done}/${total} 题`, pollMs = 1500 }) {
+  function create({ request, getContext, visible = () => true, onChange, onUncertain, text = (value) => value, progress = (done, total) => `已完成 ${done}/${total} 题`, pollMs = 1500 }) {
     let context = null, jobs = [], generation = 0, timer = null, owner = null, failure = "";
-    const pending = new Set();
+    let mutation = 0;
+    const pending = new Map();
+    const retrying = () => [...pending.values()].some(op => op.action === "retry" && op.scope === key(getContext()));
+    const validJob = (job, expected) => typeof job?.id === "string" && job.id
+      && (job.conversationId == null || job.conversationId === expected.conversationId)
+      && (active(job) || ["completed", "partial", "needs_input", "canceled", "failed"].includes(job.status));
     const current = (expected, sequence) => sequence === generation && key(getContext()) === key(expected) && visible();
     function schedule() {
       clearTimeout(timer);
       if (jobs.some(active) && visible()) timer = setTimeout(() => void sync(), pollMs);
     }
-    async function sync(prefetched) {
+    async function sync(prefetched, stillCurrent = () => true, atRead = mutation) {
       const expected = context, sequence = generation;
-      if (!expected || !current(expected, sequence)) return;
+      const valid = () => stillCurrent() && current(expected, sequence);
+      if (!expected || !valid()) return;
       try {
         const response = await (prefetched || request(`/api/courses/${expected.courseId}/study-jobs?conversationId=${encodeURIComponent(expected.conversationId)}`));
-        if (response.error) throw response.error;
-        if (!current(expected, sequence)) return;
-        const next = response.jobs || [], changed = JSON.stringify(next) !== JSON.stringify(jobs) || failure;
+        if (!valid()) return;
+        // The request may have started before load(), while history was still in flight.
+        if (atRead !== mutation) return false;
+        // Only an explicit list is a snapshot. Missing or unknown statuses cannot prove it is safe to send.
+        if (response?.error || !Array.isArray(response?.jobs) || response.jobs.some(job => !validJob(job, expected))) {
+          throw new Error("Invalid task snapshot");
+        }
+        const next = response.jobs, changed = JSON.stringify(next) !== JSON.stringify(jobs) || failure;
         jobs = next; failure = ""; if (changed) onChange?.();
+        return true;
       } catch {
-        if (!current(expected, sequence)) return;
+        if (!valid()) return;
         failure = "进度暂时无法更新，后台任务仍在继续。"; onChange?.();
-      } finally { if (current(expected, sequence)) schedule(); }
+        return false;
+      } finally { if (valid()) schedule(); }
     }
-    async function load(next, prefetched) {
+    async function load(next, prefetched, stillCurrent, atRead) {
       clearTimeout(timer); generation++;
       if (owner !== next.userId || key(context) !== key(next)) jobs = [];
       owner = next.userId; context = { ...next }; failure = "";
-      await sync(prefetched);
+      return sync(prefetched, stillCurrent, atRead);
     }
     function accept(expected, job) {
       if (key(getContext()) !== key(expected)) return;
       if (key(context) !== key(expected)) { jobs = []; generation++; }
       context = { ...expected }; owner = expected.userId;
+      mutation++;
       jobs = [job, ...jobs.filter((item) => item.id !== job.id)]; onChange?.(); schedule();
     }
     async function action(id, action) {
       const job = jobs.find((item) => item.id === id);
-      if (!job || pending.has(id)) return;
+      if (!job || pending.has(id) || key(getContext()) !== key(context) || retrying()) return;
       const expected = { ...context }, sequence = generation;
-      pending.add(id); onChange?.();
+      const op = { scope: key(expected), action };
+      const sameChat = () => op.scope === key(getContext()) && op.scope === key(context) && visible();
+      pending.set(id, op); onChange?.();
       try {
         const response = await request(`/api/courses/${expected.courseId}/study-jobs/${id}`, { method: "POST", body: { action } });
-        if (!current(expected, sequence)) return;
+        if (pending.get(id) !== op) return;
+        mutation++;
+        if (!sameChat()) return;
+        // A second visit may already have fetched the pre-retry snapshot.
+        // Verify that visit with a GET, without ever replaying the action.
+        if (generation !== sequence || !validJob(response?.job, expected) || response.job.id !== id) {
+          if (await sync() === false && sameChat()) onUncertain?.();
+          return;
+        }
         jobs = jobs.map((item) => item.id === id ? response.job : item); failure = "";
-      } finally { pending.delete(id); if (current(expected, sequence)) { onChange?.(); schedule(); } }
+      } catch (error) {
+        if (pending.get(id) !== op || !sameChat()) return;
+        mutation++;
+        onUncertain?.();
+        throw error;
+      } finally {
+        if (pending.get(id) === op) {
+          pending.delete(id);
+          if (sameChat()) { onChange?.(); schedule(); }
+        }
+      }
     }
     function mergeMessages(messages) {
       if (key(context) !== key(getContext())) return messages;
@@ -83,8 +117,8 @@
       const source = original ? [original.displayText || original.content || "", ...(original.attachments || []).map((item) => item.name)].join(" · ").slice(0, 1000) : "";
       return (source ? text("原提问：") + source + "\n" : "") + text("请结合这次补充的题图或条件，继续以下未完成题目：") + (numbers || text("上次未能读清的题目")) + "。\n" + text("只处理这些题目；请讲清方法和关键步骤。资料仍不足时，请指出具体缺项，不要猜答案。") + "\n" + text("补充说明：");
     }
-    return { load, accept, action, mergeMessages, html, supplement, active: () => key(context) === key(getContext()) ? jobs.find(active) : null,
-      clear() { generation++; clearTimeout(timer); jobs = []; context = null; owner = null; pending.clear(); } };
+    return { load, accept, action, retrying, revision: () => mutation, mergeMessages, html, supplement, active: () => key(context) === key(getContext()) ? jobs.find(active) : null,
+      clear() { generation++; mutation++; clearTimeout(timer); jobs = []; context = null; owner = null; pending.clear(); } };
   }
   return { create, active };
 });

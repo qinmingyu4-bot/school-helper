@@ -174,7 +174,9 @@
   };
   const studyReplyKey = (userId = state.user?.id, courseId = state.activeCourseId, conversationId = state.activeConversationId) => courseChats.key(userId, courseId, conversationId || courseChats.DEFAULT_ID);
   const activeStudyReply = () => studyReplies.get(studyReplyKey());
-  const studyTasks = window.StudyBridgeStudyTasks?.create({ request: api,
+  const studyTasks = window.StudyBridgeStudyTasks?.create({
+    request: (path, options) => options?.method ? apiWithTimeout(path, options) : studyRead(path),
+    onUncertain: () => { state.studyStatus = "retry"; render(); },
     getContext: () => ({ userId: state.user?.id, courseId: state.activeCourseId, conversationId: state.activeConversationId }),
     visible: () => state.page === "study" && state.mode === "student", onChange: updateStudyTasks, text: (value) => ui.text(value),
     progress: (done, total) => ui.message`已完成 ${done}/${total} 题` });
@@ -1096,7 +1098,7 @@
   }
 
   function canSummarizeStudyChat() {
-    return state.activeCourseId && !studyHistoryPending() && !activeStudyReply() && !activeStudyTask()
+    return state.activeCourseId && !studySendBlocked() && !studyHistoryPending() && !activeStudyReply() && !activeStudyTask()
       && state.messages.some((message) => message.id && typeof message.content === "string" && message.content.trim());
   }
 
@@ -1341,6 +1343,9 @@
           <div class="quick-prompts" aria-label="${isGeneralChat() ? ui.text("主聊天快捷问题") : ui.text("学习快捷指令")}">${quickPromptsHtml()}</div>
         </div>
         <details class="chat-file-library" data-owner="${esc(state.user?.id)}" data-language="${ui.getLanguage()}"><summary><svg class="chat-files-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7v12h18V7h-9l-2-2H3z"/></svg><span class="chat-files-label">对话文件库</span><small></small></summary><div class="file-library-body"><input type="search" aria-label="搜索对话文件" placeholder="搜索编号、文件名或内容"><div class="file-results" aria-live="polite"></div></div></details>
+        ${state.studyStatus === "unavailable" ? ui.html`<small data-study-status role="status">任务组件未加载，请保留草稿并刷新页面。</small>` : ""}
+        ${state.studyStatus === "checking" ? ui.html`<small data-study-status role="status">正在确认后台任务，可以先写问题。</small>` : ""}
+        ${state.studyStatus === "retry" ? ui.html`<small data-study-status role="status">暂时无法确认后台任务，已暂停发送。 <button type="button" data-action="retry-study-status">重新检查任务状态</button></small>` : ""}
         ${draftNotice()}
         <div class="compose-row">
           <textarea id="chatInput" rows="1" placeholder="输入问题…" aria-label="问题"></textarea>
@@ -1349,7 +1354,7 @@
           <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort">
             ${Object.entries(studyThinkingChoices).map(([effort, label]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""}>${esc(ui.text(label))}</option>`).join("")}
           </select></label>
-          <button class="send" data-action="${activeStudyTask() ? "stop-study-task" : activeStudyReply() ? "stop-chat" : "send-chat"}" ${state.busy ? "disabled" : ""} ${activeStudyReply() || activeStudyTask() ? ui.text('title="正在生成，点击停止" aria-label="停止生成"') : ui.text('aria-label="发送"')}>${sendButtonContent(Boolean(activeStudyReply() || activeStudyTask()))}</button>
+          <button class="send" data-action="${activeStudyTask() ? "stop-study-task" : activeStudyReply() ? "stop-chat" : "send-chat"}" ${studySendBlocked() ? "disabled" : ""} ${activeStudyReply() || activeStudyTask() ? ui.text('title="正在生成，点击停止" aria-label="停止生成"') : ui.text('aria-label="发送"')}>${sendButtonContent(Boolean(activeStudyReply() || activeStudyTask()))}</button>
         </div>
         ${selectedUploadFilesHtml()}
       </footer>
@@ -1523,7 +1528,7 @@
     send.dataset.action = action;
     send.title = pending ? ui.message`${ui.text(replyPhases[activeStudyReply()?.assistant.phase] || "正在生成")}，点击停止` : ui.text("发送");
     send.setAttribute("aria-label", pending ? ui.text("停止生成") : ui.text("发送"));
-    send.disabled = state.busy;
+    send.disabled = studySendBlocked();
     if (!pending) updateStudySummaryButton();
   }
 
@@ -1554,6 +1559,7 @@
     if (send) {
       const task = activeStudyTask(), reply = activeStudyReply(), action = task ? "stop-study-task" : reply ? "stop-chat" : "send-chat";
       if (send.dataset.action !== action) send.innerHTML = sendButtonContent(Boolean(task || reply));
+      send.disabled = studySendBlocked();
       send.dataset.action = action; send.setAttribute("aria-label", ui.text(task || reply ? "停止生成" : "发送")); send.title = ui.text(task || reply ? "停止生成" : "发送");
     }
   }
@@ -1581,7 +1587,7 @@
   }
 
   async function sendStudyChat(practice = null) {
-    if (state.busy || activeStudyReply() || activeStudyTask()) {
+    if (studySendBlocked() || activeStudyReply() || activeStudyTask()) {
       if (practice) throw new Error(ui.text("请等待当前回复完成，再提交试卷。"));
       return;
     }
@@ -3168,7 +3174,7 @@
   async function refreshCourseConversations(courseId, isCurrent = () => true) {
     const userId = state.user.id;
     const read = ++conversationReadSequence;
-    const data = await api(`/api/courses/${courseId}/conversations`);
+    const data = await studyRead(`/api/courses/${courseId}/conversations`);
     if (!Array.isArray(data.conversations)) throw new Error(ui.text("对话列表暂时无法加载。"));
     if (state.user?.id !== userId || !isCurrent()) return data.conversations;
     // A background reply can finish its directory refresh after a newer navigation.
@@ -3283,23 +3289,66 @@
     }
   }
 
+  function studyRead(path) {
+    return apiWithTimeout(path, { cache: "no-store" }, 8000);
+  }
+
+  function studySendBlocked() {
+    return Boolean(state.busy || state.studyHistoryLoading || state.studyHistoryError || state.studyStatus || studyTasks?.retrying?.());
+  }
+
+  // A retry only reads the current job list. It never replays a prompt or an AI action.
+  async function confirmStudyStatus(prefetched, atRead) {
+    const generation = pageLoadGeneration, key = studyReplyKey();
+    const current = () => generation === pageLoadGeneration && state.page === "study"
+      && state.mode === "student" && state.user && studyReplyKey() === key;
+    const context = { userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId };
+    const retry = !prefetched;
+    state.studyStatus = retry ? "checking" : "pending";
+    if (retry) render();
+    const notice = retry ? null : window.setTimeout(() => {
+      if (!current() || state.studyStatus !== "pending") return;
+      state.studyStatus = "checking";
+      render();
+    }, 1200);
+    try {
+      const confirmed = await studyTasks.load(context, prefetched, current, atRead);
+      if (!current()) return;
+      if (confirmed) state.messages = studyTasks.mergeMessages(state.messages);
+      state.studyStatus = confirmed ? "" : "retry";
+    } catch {
+      if (current()) state.studyStatus = "retry";
+    } finally {
+      if (notice !== null) window.clearTimeout(notice);
+      if (retry && current()) render();
+    }
+  }
+
+  async function retryStudyStatus() {
+    if (!studyTasks || !state.user || state.mode !== "student" || state.page !== "study" ||
+        state.busy || state.studyHistoryError || state.studyStatus !== "retry" || state.studyHistoryKey !== studyReplyKey()) return;
+    await confirmStudyStatus();
+  }
+
   function prefetchStudyChat(courseId, conversationId) {
     const suffix = `?conversationId=${encodeURIComponent(conversationId)}`;
     // Settle speculative reads immediately: a deleted saved ID may be replaced
     // by the directory response, and its failure must never become unhandled.
-    const read = path => api(path).then(data => ({ data }), error => ({ error }));
+    const read = path => studyRead(path).then(data => ({ data }), error => ({ error }));
     return {
       courseId, conversationId,
+      taskRevision: studyTasks?.revision?.(),
       history: read(`/api/courses/${courseId}/messages${suffix}`),
-      tasks: studyTasks ? api(`/api/courses/${courseId}/study-jobs${suffix}`).catch(error => ({ error })) : Promise.resolve({ jobs: [] })
+      tasks: studyTasks ? studyRead(`/api/courses/${courseId}/study-jobs${suffix}`).catch(error => ({ error })) : null
     };
   }
 
   async function loadStudy(isCurrent = () => true, reuseCourses = false, preview = null) {
     if (!reuseCourses || !state.courses.some(course => course.id === state.activeCourseId)) {
-      const coursesData = await api("/api/courses");
+      const coursesData = await studyRead("/api/courses");
       if (!isCurrent()) return;
-      state.courses = coursesData.courses || [];
+      if (!Array.isArray(coursesData?.courses)) throw new Error(ui.text("课程列表暂时无法加载。"));
+      state.courses = coursesData.courses;
     }
     if (!isGeneralChat() && !courseChats.visibleCourses(state.courses).some(course => course.id === state.activeCourseId)) {
       switchStudyChat(chatSpaces.general.id, "default");
@@ -3352,7 +3401,8 @@
       state.studyHistoryLoading = false;
       rememberStudyHistory();
       render();
-      if (studyTasks) { await studyTasks.load({ userId: state.user.id, courseId, conversationId }, prefetched.tasks); if (!isCurrent() || courseId !== state.activeCourseId || conversationId !== state.activeConversationId) return; state.messages = studyTasks.mergeMessages(state.messages); }
+      if (studyTasks) await confirmStudyStatus(prefetched.tasks, prefetched.taskRevision);
+      else state.studyStatus = "unavailable";
     } else {
       state.docs = [];
       state.messages = [];
@@ -3434,7 +3484,7 @@
     // Grades and direct Docs entry load their own content.
     if (page === "menu" || page === "grades" || officeDocumentId) { state.busy = false; render(); return; }
     state.busy = true;
-    if (page === "study") { state.studyHistoryLoading = true; state.studyHistoryError = ""; }
+    if (page === "study") { state.studyHistoryLoading = true; state.studyHistoryError = ""; state.studyStatus = ""; }
     if (page === "community") { state.community = null; state.communityError = ""; state.communityFocusedPost = null; state.communityMoreLoading = false; }
     render();
     try {
@@ -4126,6 +4176,7 @@
         return;
       }
       if (action === "retry-study") { await loadPage("study"); return; }
+      if (action === "retry-study-status") { await retryStudyStatus(); return; }
       if (action === "select-course") {
         await selectCourse(button.dataset.id);
         return;
@@ -4288,6 +4339,7 @@
         return;
       }
       if (action === "stop-study-task" || action === "study-task-cancel" || action === "study-task-retry") {
+        if (action === "study-task-retry" && studySendBlocked()) return;
         const id = button.dataset.job || activeStudyTask()?.id;
         if (id) await studyTasks.action(id, action === "study-task-retry" ? "retry" : "cancel");
         return;
@@ -5164,9 +5216,9 @@
     if (url.origin === location.origin && url.pathname === "/app") void openPushLink(url).catch((error) => setToast(error.message));
   });
 
-  async function apiWithTimeout(path, options = {}) {
+  async function apiWithTimeout(path, options = {}, timeoutMs = 10000) {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await api(path, { ...options, signal: controller.signal });
     } finally {
@@ -5512,7 +5564,7 @@
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || composingChatInputs.has(event.target)) return;
       if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
       event.preventDefault();
-      if (event.repeat || !state.user || state.page !== "study" || state.busy || activeStudyReply() || activeStudyTask()) return;
+      if (event.repeat || !state.user || state.page !== "study" || studySendBlocked() || activeStudyReply() || activeStudyTask()) return;
       if (!event.target.value.trim() && !state.uploadFiles.length) return;
       root.querySelector('[data-action="send-chat"]')?.click();
       return;

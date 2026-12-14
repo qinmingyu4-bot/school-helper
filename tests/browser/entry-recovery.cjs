@@ -37,6 +37,7 @@ function inspect() {
     input:shown(input) && !input.disabled && !input.readOnly && !q("#workspace[inert]"),
     history:document.querySelectorAll("#messages .message.user").length,
     pending:shown(q("#messages .course-chat-status")), retry:shown(q('[data-action="retry-study"]')),
+    checking:shown(q("[data-study-status]")), statusRetry:shown(q('[data-action="retry-study-status"]')),
     send:shown(q('[data-action="send-chat"]:enabled')) && !q("#workspace[inert]")
   };
 }
@@ -82,7 +83,7 @@ async function run(baseURL,password) {
       page.on("request",req=>{
         const url = new URL(req.url());
         if (url.origin!==baseURL && /^https?:$/.test(url.protocol)) errors.push("external");
-        if (req.method()==="POST" && /\/(chat|study-jobs)$/.test(url.pathname)) errors.push("chat");
+        if (req.method()==="POST" && /\/(chat|study-jobs)(\/|$)/.test(url.pathname)) errors.push("chat");
         if (req.isNavigationRequest() && req.resourceType()==="document") docs.push(url.pathname);
         for (const [key,path] of Object.entries(paths)) if (url.pathname===path) counts[key]=(counts[key]||0)+1;
       });
@@ -228,6 +229,69 @@ async function run(baseURL,password) {
       }
     }
 
+    // Status recovery must only read the current thread. A 200 with invalid
+    // data is not proof that the student has no background job.
+    await isolated(async(page,docs,counts)=>{
+      const input=page.locator("#chatInput");
+      const retry=page.locator('[data-action="retry-study-status"]:enabled');
+      const send=page.locator('[data-action="send-chat"]');
+      const expected=Array.from({length:20},(_,n)=>"Worksheet item "+n);
+      const isStatus=req=>new URL(req.url()).pathname===paths.jobs;
+      const queries=[];
+      let writes=0,release;
+      const gate=new Promise(resolve=>{release=resolve;});
+      await page.route(u=>u.pathname.startsWith("/api/courses/"),async route=>{
+        const req=route.request();
+        if (req.method()!=="GET") { writes++; return route.abort(); }
+        if (!isStatus(req)) return route.continue();
+        queries.push(new URL(req.url()).searchParams.get("conversationId"));
+        const n=queries.length;
+        if (n===1) return route.fulfill({status:503,json:{error:"Temporary failure"}});
+        if (n===2) {
+          await gate;
+          return route.fulfill({status:200,json:{jobs:{}}});
+        }
+        return route.fulfill({status:200,json:{jobs:[]}});
+      });
+      const checkBlocked=async attempts=>{
+        await retry.waitFor({state:"visible"});
+        assert.ok(await send.isDisabled());
+        assert.ok(await input.isEditable());
+        assert.deepEqual(await page.locator("#messages .message.user > div").allTextContents(),expected);
+        assert.deepEqual([counts.courses,counts.history,counts.jobs,writes],[1,1,attempts,0]);
+      };
+      try {
+        await page.goto(study,{waitUntil:"domcontentloaded"});
+        await checkBlocked(1);
+        await input.fill(draft);
+        await input.press("Enter");
+        assert.equal(await input.inputValue(),draft);
+        const [second]=await Promise.all([
+          page.waitForRequest(isStatus),
+          // Two attempts in the same event turn, without a locator auto-wait
+          // turning the second click into a separate retry after the failure.
+          retry.evaluate(button=>{button.click();button.click();})
+        ]);
+        assert.equal(second.method(),"GET");
+        assert.ok(await send.isDisabled());
+        assert.deepEqual([counts.jobs,writes],[2,0]);
+        const malformed=page.waitForResponse(r=>r.request()===second);
+        release();
+        await (await malformed).finished();
+        await checkBlocked(2);
+        assert.equal(await input.inputValue(),draft);
+        await retry.click();
+        const view=await ready(page);
+        const retained=(await input.inputValue())===draft;
+        assert.ok(retained);
+        assert.equal(await retry.count(),0);
+        assert.deepEqual(queries,["default","default","default"]);
+        assert.deepEqual([counts.courses,counts.history,counts.jobs,writes],[1,1,3,0]);
+        assert.deepEqual(docs,["/app"]);
+        record("status-only-retry",{engine,docs,counts,writes,retained,view});
+      } finally { release(); }
+    });
+
     // Hold one read at a time. No blocked request is sent to a provider.
     for (const key of ["session","courses","history","jobs","schedule"]) {
       await isolated(async(page,docs,counts)=>{
@@ -243,14 +307,26 @@ async function run(baseURL,password) {
           await intercepted;
           await delay(2200);
           const early=await page.evaluate(inspect);
+          if (["courses","history","jobs"].includes(key)) await page.locator("#chatInput").fill(draft);
           await delay(8500);
           const late=await page.evaluate(inspect);
           release();
-          if (key==="session" && late.refresh) {
+          if (key==="session") {
+            assert.ok(late.refresh);
             await page.locator('.auth-shell button[onclick*="reload"]').click();
-          }
+          } else if (key==="courses" || key==="history") {
+            assert.ok(late.retry && !late.send && late.input);
+            await page.locator('[data-action="retry-study"]').click();
+          } else if (key==="jobs") {
+            assert.ok(early.checking && !early.statusRetry && early.input && !early.send);
+            assert.ok(late.statusRetry && !late.send && !late.retry && late.input && late.history===20);
+            await page.locator('[data-action="retry-study-status"]').click();
+          } else assert.ok(late.send && late.history===20);
           const recovered=await ready(page);
-          record("slow-read",{engine,key,early,late,recovered,docs,counts});
+          const retained=["courses","history","jobs"].includes(key) ? (await page.inputValue("#chatInput"))===draft : null;
+          assert.notEqual(retained,false);
+          if (key==="jobs") assert.deepEqual([counts.courses,counts.history,counts.jobs],[1,1,2]);
+          record("slow-read",{engine,key,early,late,recovered,docs,counts,retained});
         } finally { release(); }
       });
     }

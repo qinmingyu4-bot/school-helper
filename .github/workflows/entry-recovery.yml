@@ -38,3 +38,5 @@ jobs:
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-drafts.cjs ${{ matrix.engine }}
       - name: Verify delayed requests, back navigation and draft retention
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/entry-recovery.cjs ${{ matrix.engine }}
+      - name: Measure all three cold and returning entry paths
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/entry-baseline.cjs ${{ matrix.engine }}

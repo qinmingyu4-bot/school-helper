@@ -222,3 +222,12 @@ test("DynamoDB appearance uses a separate user-owned record without touching PRO
   assert.deepEqual(await db.getUserAppearance("alice"), { theme: "dusty-rose", mode: "dark" });
   assert.equal(await db.getUserAppearance("bob"), null);
 });
+
+test("the single reply sources switch belongs to Personalization beside dark mode", async () => {
+  const settings = await fs.readFile(path.join(__dirname, "../public/settings.js"), "utf8");
+  const panel = settings.match(/<section id="settings-panel-appearance"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(panel);
+  assert.equal(settings.match(/name="sb-reply-sources"/g)?.length, 1);
+  assert.ok(panel.includes('name="sb-reply-sources"'), "Reply sources must be reachable under Personalization");
+  assert.ok(panel.indexOf('name="sb-dark-mode"') < panel.indexOf('name="sb-reply-sources"'));
+});

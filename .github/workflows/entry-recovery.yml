@@ -6,6 +6,7 @@ on:
       - '.github/workflows/entry-recovery.yml'
       - 'public/**'
       - 'lib/**'
+      - 'docs/engineering-remediation.md'
       - 'releases/beta-updates.json'
       - 'scripts/check-remediation-compatibility.py'
       - 'tests/browser/step10-study.cjs'

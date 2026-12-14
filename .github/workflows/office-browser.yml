@@ -4,6 +4,7 @@ on:
   push:
     branches-ignore: [main]
     paths:
+      - 'scripts/check-remediation-compatibility.py'
       - '.github/workflows/office-browser.yml'
       - 'client/office-*.mjs'
       - 'lib/office-*.js'

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — StudyBridge remediation integration on 1.41.0
+
+- Reconcile accepted voice drafts, task filters, sources and five effort levels with draft recovery, send guards and background task retries. Keep the four pending regular updates isolated in the compatibility branch.
+
 ## Unreleased — StudyBridge remediation compatibility
 
 - Restore only the destination draft and attachments when a saved conversation no longer exists.

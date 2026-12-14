@@ -28,6 +28,21 @@ Roll back application code only, keeping the current database and materials.
 Check verified answers, pending reviews, one final reply and the original cost
 rows before resuming. Older code may regenerate an answer on another interruption.
 
+## Study retry reporting
+
+A retry is counted per recorded provider request, not per button click. One
+manual retry can include both a solution and an independent review. Match
+`operationId` (job), `studyBatchId` (batch or plan), `studyToken` (attempt)
+and `id` (request). The first attempt after an explicit retry of previously
+attempted work is manual. An automatic retry or worker recovery is automatic.
+A batch waiting on prerequisites is initial until first dispatched. A provider
+request can be both interrupted and a retry. Never sum those group totals.
+
+Keep the historical `studyRetry` flag. Older flagged rows without a known
+`studyAttemptKind` stay unclassified. Do not infer or rewrite past charges.
+A late usage receipt updates the same request ID and UTC day. Costs continue to
+come from the original ledger, independently of these reporting labels.
+
 ## Financial meaning and coverage
 
 Credit purchases/card charges are funding, not consumption. Taxes, currency

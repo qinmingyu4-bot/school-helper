@@ -75,12 +75,18 @@
     ];
     const recovery = c.studyRecovery;
     const en = ui.locale().startsWith("en");
+    const retryBreakdown = recovery?.retries && recovery.manualRetries != null ? [
+      (en ? "Automatic " : "自动重试 ") + number(recovery.automaticRetries),
+      (en ? "Manual " : "手动重试 ") + number(recovery.manualRetries),
+      recovery.unclassifiedRetries ? (en ? "Unclassified " : "未分类 ") + number(recovery.unclassifiedRetries) : ""
+    ].filter(Boolean).join(" · ") : "";
     const recoveryDetails = recovery && (recovery.interrupted || recovery.retries) ? `
       <h3>${en ? "Problem set recovery" : "题集恢复"}</h3>
       <ul class="admin-usage-list">
         <li><span>${en ? "Interrupted requests" : "中断调用"} · ${esc(number(recovery.interrupted))}</span><small>${esc(money(recovery.interruptedUsd))} · ${label("待核对请求")} ${esc(number(recovery.unknownInterrupted))}</small></li>
         <li><span>${en ? "Requests on retried batches" : "重试批次调用"} · ${esc(number(recovery.retries))}</span><small>${esc(money(recovery.retryUsd))} · ${label("待核对请求")} ${esc(number(recovery.unknownRetries))}</small></li>
       </ul>
+      ${retryBreakdown ? `<p class="admin-usage-note">${esc(retryBreakdown)}</p>` : ""}
       <p class="admin-usage-note">${en ? "Recorded costs only. Groups can overlap and are already included in the total." : "仅显示已记录费用。两类调用可能重叠，费用已计入总额。"}</p>` : "";
     const list = c.sources.map((r) => `<li><span>${label(sourceNames[r.source] || "调用来源未标记")} · ${esc(r.model)}</span><small>${esc(money(r.calculatedUsd))} · ${esc(number(r.requests))} ${label("次请求")}${r.failedUsd ? ` · ${label("失败调用成本")} ${esc(money(r.failedUsd))}` : ""}${r.unknownRequests ? ` · ${label("待核对请求")} ${esc(number(r.unknownRequests))}` : ""}</small></li>`).join("");
     const officialItems = official?.status === "available" ? `<p class="admin-usage-note">${label("官方账单范围")}: ${esc(official.projectId)} · ${label(official.keyFiltered ? "已限定 API 密钥" : "项目全部密钥")} · ${label("读取时间")}: ${esc(date(official.fetchedAt))}</p>

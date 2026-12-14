@@ -160,6 +160,9 @@ for (const scenario of ["normal", "timeout", "cancel", "restart", "partial"]) {
       assert.equal(row.operationId, task.id);
       assert.equal(attempts.get(row.studyToken), call.attempt);
       assert.equal(row.studyRetry, call.retry);
+      call.kind = row.studyAttemptKind;
+      call.batchId = row.studyBatchId;
+      assert.equal(call.batchId, call.phase === "plan" ? "plan" : call.keys.includes("q1") ? "b1" : "b2");
       assert.equal(row.amountMicros, call.amount);
       if (call === paused) {
         assert.equal(row.status, "unknown");
@@ -180,6 +183,18 @@ for (const scenario of ["normal", "timeout", "cancel", "restart", "partial"]) {
     }
     const account = await usage.status(owner);
     const report = await costs.report(start, day(), owner);
+    // Derive expectations from the scenario and dispatch order, independently of the attempt context.
+    const tail = scenario === "partial" ? ["automatic", "automatic", "manual", "manual"]
+      : ["restart", "timeout"].includes(scenario) ? ["automatic"] : [];
+    assert.deepEqual(trace.map(c => c.kind), [...Array(5).fill("initial"), ...tail]);
+    assert.deepEqual(trace.map(c => c.retry), [...Array(5).fill(false), ...tail.map(() => true)]);
+    const totals = report.studyRecovery;
+    assert.equal(totals.retries, tail.length);
+    assert.equal(totals.manualRetries, scenario === "partial" ? 2 : 0);
+    assert.equal(totals.automaticRetries, tail.length - totals.manualRetries);
+    assert.equal(totals.unclassifiedRetries, 0);
+    assert.equal(totals.retryUsd, trace.slice(5).reduce((sum, call) => sum + call.amount, 0) / 1e6);
+    assert.equal(report.requests, trace.length);
     const periods = Object.values((await db.getAiUsage(owner)).periods);
     assert.equal(periods.reduce((n, p) => n + (p.operations?.[task.id]?.used || 0), 0), known);
     assert.equal(account.pendingUsd, 0);
@@ -195,7 +210,7 @@ for (const scenario of ["normal", "timeout", "cancel", "restart", "partial"]) {
     }
     assert.equal(budget, known + estimate);
     if (process.env.STUDY_TEST_TRACE === "1") t.diagnostic("SB08 " + JSON.stringify({
-      scenario, task: task.id, snapshots, calls: trace, known, estimate, unknown: report.unknownRequests,
+      scenario, retryTotals: totals, task: task.id, snapshots, calls: trace, known, estimate, unknown: report.unknownRequests,
       budget, endPending: account.pendingUsd, replies: published.length
     }));
   });

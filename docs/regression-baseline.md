@@ -8,6 +8,7 @@ node --test tests/regression-*.test.js
 
 | 文件 | 验证范围 |
 | --- | --- |
+| regression-hosted-roles | 分离主站与托管测试站的会话和数据库，核对身份撤销、测试站发放拒绝和主站共享额度 |
 | regression-login-roles | 五种身份的邮箱及 SB ID 登录、会话重开、登出、管理入口和同月第四次发码拒绝 |
 | regression-role-quota | 邀请与直接授予 Plus 共享月度名额、重复请求、跨月重置、权限约束及开发者对照 |
 | regression-learning-flow | 两个账号、两门课程、会话和附件、导入两页 PDF、批注保存、重开、删除和空间回收 |
@@ -16,7 +17,15 @@ node --test tests/regression-*.test.js
 ## 对照方式
 
 1. 每个版本使用独立工作目录。记录提交、时间、时区、测试文件和失败断言。同一情形至少重复两轮，保留源版本和候选版本的差异。
-2. 旧版本如果没有协管额度模块，不能直接跑依赖该模块的 regression-role-quota。用其余三个文件重放相同请求，保留第四次发码的断言，缺少的能力单独登记，不得按通过处理。
-3. 在 UTC 和 America/Toronto 各跑一次原有的 daily-checklist.test.js，覆盖本地日期与 UTC 不同的时段。记录测试输入的日期和界面用于判定“今天”的时区。
+2. 旧版本如果没有协管额度模块，不能直接跑依赖该模块的 regression-role-quota。用不直接引用该模块的用例重放相同请求，保留第四次发码的断言，缺少的能力单独登记，不得按通过处理。
+3. 在 UTC、America/Toronto 和 Asia/Shanghai 分别运行 daily-checklist.test.js。固定时钟覆盖本地午夜、多伦多夏令时切换。核对日期标签和当天任务 ID，避免误把未来分组的按钮当作当天任务。
 4. 这些用例使用本地存储及进程内请求，不连接已部署的站点。聊天只验证消息存取，未发起 AI、支付或邮件请求。真机交互、远程身份同步及沙盒付款须另行验收。
 5. 发生数据串用、权限差异或不可复现的结果时，停止后续变更。修复后先复测失败用例，再复跑正常对照。禁止整包覆盖任一环境。
+
+## 浏览器和托管身份
+
+在干净副本使用 CI 同版本的 Playwright 和 Chromium。把 OFFICE_PLAYWRIGHT_MODULE 设为安装的 Playwright 模块绝对路径，运行 `node tests/browser/step03-browser.cjs`。使用临时文件库、独立浏览器上下文和回环地址。协管操作使用合成账号。测试主站的共享名额和界面锁定，托管站的权限另由 regression-hosted-roles 和 private-beta.test.js 检查。
+
+## 支付范围
+
+billing-http 和 alipay-http 使用隔离的支付服务替身，可验证授权、签名、重复回调与会员状态。外部支付服务的实际沙盒订单需单独记录，不能用替身测试结果代替。禁止在上述用例中加载真实站点配置。

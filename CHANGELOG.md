@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study job isolation
+
+- Defer unreadable saved answers per problem set so other students can finish. Resume after recovery without spending a model attempt on the file check or repeating verified questions. Keep shared storage failures visible in service health.
+
 ## Unreleased — Study recovery
 
 - Bound Study startup reads and explain delays when checking background work. Keep drafts editable and offer a read-only status retry before allowing another submission.

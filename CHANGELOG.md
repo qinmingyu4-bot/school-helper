@@ -2,6 +2,8 @@
 
 ## Unreleased — Study recovery
 
+- On a plain mobile /app visit, load the menu directly. Share its deadline preview with the first Study or Calendar visit without overwriting desktop preferences.
+
 - Retain unsent Study text across a same-tab reload, scoped to the signed-in account, course and chat. Clear it on confirmed submission, explicit sign-out or deletion. Files must be selected again.
 
 ## 1.40.2 — 2026-12-12 — Restore previous Study reply policy

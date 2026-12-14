@@ -411,7 +411,7 @@
     }, 2600);
   }
 
-  function setPage(page) {
+  function setPage(page, entryMenu = false) {
     if (page !== "schedule") cancelScheduleVoice();
     if (state.mode !== "admin" && page === "tools" && state.tool === "email") { page = "email"; state.tool = "docs"; localStorage.setItem("studybridge.tool", "docs"); }
     if (state.mode === "admin") page = "admin";
@@ -424,6 +424,8 @@
     }
     if (page !== "classmates") stopClassmatesLive();
     if (page !== "tools") creativeTools.stop();
+    // A narrow-screen landing is not a new desktop preference or a new history entry.
+    if (entryMenu && page === "menu") return;
     localStorage.setItem("studybridge.page", page);
     const sharedFragment = page === "tools" && state.officeEntry?.share ? officeTools.shareFragment(state.officeEntry.share) : "";
     history.replaceState(mobileNavigation.historyState(), "", `/app?page=${encodeURIComponent(page)}&v=${VERSION}${sharedFragment}`);
@@ -676,6 +678,11 @@
     email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'
   });
 
+  function scheduleSubtitle(fallback) {
+    const due = nextDue();
+    return due ? ui.message`${due.title} · 还有 ${dueText(due.startsAt)}` : ui.text(fallback);
+  }
+
   function navButton(page) {
     const [, title, sub] = pageLabels[page];
     const active = state.page === page ? "active" : "";
@@ -683,7 +690,7 @@
       <button class="nav-card ${active}" data-page="${page}" ${active ? 'aria-current="page"' : ""}>
         <span aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false">${navIconPaths[page]}</svg></span>
         <b>${esc(ui.text(title))}${page === "classmates" ? classmateUnreadDot() : ""}</b>
-        <small>${esc(page === "schedule" && nextDue() ? ui.message`${nextDue().title} · 还有 ${dueText(nextDue().startsAt)}` : ui.text(sub))}</small>
+        <small>${esc(page === "schedule" ? scheduleSubtitle(sub) : ui.text(sub))}</small>
       </button>
     `;
   }
@@ -751,6 +758,8 @@
     list.scrollTop = scrollTop;
   }
   function updateStudySchedule() {
+    const menuLabel = root.querySelector('.side-nav [data-page="schedule"] small');
+    if (menuLabel) menuLabel.textContent = scheduleSubtitle(pageLabels.schedule[2]);
     const banner = root.querySelector(".study-workspace .deadline-banner");
     if (banner) banner.outerHTML = upcomingBanner();
   }
@@ -3286,7 +3295,7 @@
     };
   }
 
-  async function loadStudy(isCurrent = () => true, reuseCourses = false) {
+  async function loadStudy(isCurrent = () => true, reuseCourses = false, preview = null) {
     if (!reuseCourses || !state.courses.some(course => course.id === state.activeCourseId)) {
       const coursesData = await api("/api/courses");
       if (!isCurrent()) return;
@@ -3329,7 +3338,7 @@
       const replyAtLoad = activeStudyReply();
       // Materials and calendar must never gate chat history or replace the composer.
       if (!isGeneralChat()) void loadStudyMaterials(courseId, isCurrent);
-      void loadScheduleItems(false, false, isCurrent).then(() => {
+      void loadScheduleItems(false, false, isCurrent, preview).then(() => {
         if (isCurrent()) updateStudySchedule();
       }).catch(() => {});
       if (prefetched.courseId !== courseId || prefetched.conversationId !== conversationId) prefetched = prefetchStudyChat(courseId, conversationId);
@@ -3350,9 +3359,12 @@
     }
   }
 
-  async function loadScheduleItems(refreshCourses = true, strict = false, isCurrent = () => true) {
+  async function loadScheduleItems(refreshCourses = true, strict = false, isCurrent = () => true, preview = null) {
     const userId = state.user?.id;
-    const data = await api("/api/schedule/items");
+    const usable = preview && preview.userId === userId && preview.revision === state.dailyWriteRevision
+      && Date.now() - preview.at < 10000;
+    if (!usable) state.menuSchedule = null;
+    const data = await (usable ? preview.read : api("/api/schedule/items"));
     if (state.user?.id !== userId || !isCurrent()) return;
     if (refreshCourses) state.courses = data.courses || [];
     state.scheduleItems = (data.items || []).map(scheduleImport.floating);
@@ -3372,7 +3384,7 @@
     return course;
   }
 
-  async function loadPage(page, { scheduleView = "calendar", reuseStudyCourses = false, officeShare, officeDocumentId } = {}) {
+  async function loadPage(page, { scheduleView = "calendar", reuseStudyCourses = false, officeShare, officeDocumentId, entryMenu = false } = {}) {
     if (state.page === "grades" && page !== "grades") {
       const planner = root.querySelector("#grade-module")?.gradePlanner;
       if (planner && !await planner.flush()) return;
@@ -3396,7 +3408,10 @@
     const generation = ++classmatesGeneration;
     if (page === "schedule") state.dailyView = scheduleView;
     const previousPage = state.page;
-    setPage(page);
+    // Only the very next page may use this optional preview. A manual refresh always reads again.
+    const preview = previousPage === "menu" ? state.menuSchedule : null;
+    state.menuSchedule = null;
+    setPage(page, entryMenu);
     page = state.page;
     if (page === "study" && (previousPage !== "study" || !state.activeCourseId)) {
       state.studyMainMenu = false;
@@ -3407,14 +3422,23 @@
     // finally blocks must leave the newer page's data, drafts and busy state alone.
     const isCurrent = () => pageGeneration === pageLoadGeneration && state.user?.id === userId && state.page === page
       && (page !== "classmates" || generation === classmatesGeneration);
-    // The menu has no page data. Grades and direct Docs entry load their own content.
+    if (page === "menu" && entryMenu) {
+      state.busy = false;
+      const menu = state.menuSchedule = { userId, revision: state.dailyWriteRevision, at: Date.now(), read: api("/api/schedule/items") };
+      void loadScheduleItems(false, false, isCurrent, menu).then(() => {
+        if (isCurrent() && state.menuSchedule === menu) updateStudySchedule();
+      }).catch(() => { if (state.menuSchedule === menu) state.menuSchedule = null; });
+      render();
+      return;
+    }
+    // Grades and direct Docs entry load their own content.
     if (page === "menu" || page === "grades" || officeDocumentId) { state.busy = false; render(); return; }
     state.busy = true;
     if (page === "study") { state.studyHistoryLoading = true; state.studyHistoryError = ""; }
     if (page === "community") { state.community = null; state.communityError = ""; state.communityFocusedPost = null; state.communityMoreLoading = false; }
     render();
     try {
-      if (page === "study") await loadStudy(isCurrent, reuseStudyCourses);
+      if (page === "study") await loadStudy(isCurrent, reuseStudyCourses, preview);
       if (page === "community") {
         const query = communityQuery();
         const hasSelection = state.communityChannel === "all" || Boolean(communityValue().trim());
@@ -3457,7 +3481,7 @@
           state.directMessageReadIds = [];
         }
       }
-      if (page === "schedule") await loadScheduleItems(true, false, isCurrent);
+      if (page === "schedule") await loadScheduleItems(true, false, isCurrent, preview);
       if (page === "email") await mailboxView.load({ isCurrent });
       if (page === "tools" && state.tool !== "email") {
         const data = await api("/api/courses");
@@ -5224,7 +5248,16 @@
       const mailboxResult = new URL(location.href).searchParams.get("mailbox");
       if (mailboxResult) mailboxView.setBanner(({ connected: ui.text("邮箱已绑定。可在设置中单独开启自动 AI 分析。"), denied: ui.text("此次邮箱授权未完成，你仍可以粘贴邮件生成回复。"), failed: ui.text("邮箱绑定未成功，请在设置中重试。") })[mailboxResult] || ui.text("请在设置中查看邮箱连接状态。"), { showInbox: mailboxResult === "connected" });
       const savedPage = localStorage.getItem("studybridge.page");
-      const initialPage = loadPage(urlPage || savedPage || "study", { officeShare: officeTools.takeSharedLink() });
+      const officeShare = officeTools.takeSharedLink();
+      const savedView = history.state?.sbMobile;
+      const plainMobile = entryUrl.pathname === "/app" && state.mode === "student"
+        && window.matchMedia?.("(max-width: 900px)")?.matches && !urlPage && !officeShare
+        && !["billing", "mailbox", "wechatSettings", "scheduleItem", "classmateChat"].some(key => entryUrl.searchParams.has(key));
+      const resume = plainMobile && savedView?.userId === state.user.id && savedView.view === "page"
+        && STUDENT_PAGES.includes(savedView.page) && savedView.page !== "menu" ? savedView.page : null;
+      const entryMenu = Boolean(plainMobile && !resume);
+      const destination = entryMenu ? "menu" : urlPage || resume || savedPage || "study";
+      const initialPage = loadPage(destination, { officeShare, entryMenu });
       window.performance.mark("studybridge:workspace-mounted");
       await initialPage;
       focusAdminUsersEntry(entryUrl);

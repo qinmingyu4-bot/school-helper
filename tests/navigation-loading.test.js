@@ -68,7 +68,7 @@ function harness(defer = []) {
     $: () => ({ value: formDraft }), mobileNavigation: { closeStudyPanel() {} },
     setPage(page) {
       if (page === "tools" && state.tool === "email") { page = "email"; state.tool = "docs"; }
-      state.page = state.mode === "admin" ? "admin" : ["study", "schedule", "tools", "email", "profile", "community", "classmates"].includes(page) ? page : "study";
+      state.page = state.mode === "admin" ? "admin" : ["study", "schedule", "tools", "email", "profile", "community", "classmates", "grades", "menu"].includes(page) ? page : "study";
     },
     render() { renders.push(state.page); formDraft = ""; },
     updateStudyMaterials() {}, updateStudySchedule() {},
@@ -719,4 +719,43 @@ test("the course header offers older chats with the sidebar closed and restores 
   assert.equal(fresh.state.activeCourseId, "kept");
   assert.equal(fresh.state.activeConversationId, "earlier");
   assert.deepEqual(fresh.state.messages, [{ id: "old-message" }]);
+});
+
+test("only the next Study or Calendar visit may consume a fresh same-account menu preview", async () => {
+  const path="/api/schedule/items";
+  for (const dest of ["study","schedule"]) {
+    const h=harness([path]);
+    await h.context.loadPage("menu",{entryMenu:true});
+    assert.deepEqual(h.requests.map(r=>r.path),[path]);
+    assert.equal(h.state.busy,false);
+    const moving=h.context.loadPage(dest);
+    h.requests[0].resolve({courses:[{id:"from-calendar"}],items:[{title:"Preview"}]});
+    await moving;
+    assert.equal(h.requests.filter(r=>r.path===path).length,1);
+    assert.equal(h.state.scheduleItems[0].title,"Preview");
+    assert.equal(h.state.courses[0]?.id,dest==="study"?undefined:"from-calendar");
+    const next=h.context.loadPage("schedule");
+    assert.equal(h.requests.filter(r=>r.path===path).length,2);
+    h.requests.at(-1).resolve({items:[]});
+    await next;
+  }
+});
+test("a failed, expired, edited or other-account preview never replaces the latest calendar", async () => {
+  const path="/api/schedule/items";
+  for(const cause of ["fail","stale","write","user","intermediate"]) {
+    const h=harness([path]);
+    await h.context.loadPage("menu",{entryMenu:true});
+    if (cause==="fail") { h.requests[0].reject(new Error("Offline")); await new Promise(resolve=>setImmediate(resolve)); }
+    if (cause==="stale") h.state.menuSchedule.at-=11000;
+    if (cause==="write") h.state.dailyWriteRevision=5;
+    if (cause==="user") h.state.user={id:"other"};
+    if (cause==="intermediate") await h.context.loadPage("grades");
+    const next=h.context.loadPage("schedule");
+    assert.equal(h.requests.filter(r=>r.path===path).length,2,cause);
+    h.requests.at(-1).resolve({items:[{title:"Current"}]});
+    await next;
+    h.requests[0].resolve({items:[{title:"Obsolete"}]});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(h.state.scheduleItems[0].title,"Current");
+  }
 });

@@ -1,0 +1,68 @@
+name: Candidate 02A isolated local backup verification
+on:
+  push:
+    branches: ['codex/step02a-rehearsal-20261214']
+    paths: ['.github/workflows/step02a-restore-drill.yml']
+permissions:
+  contents: read
+concurrency:
+  group: sb-archived-restore-drill
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'qinmingyu4-bot/school-helper' && github.actor == 'qinmingyu4-bot' && github.run_attempt == 1 && github.event.before == 'ad3006fae3b732039c8266ef91f19ec73998d1d3'
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate fixed recovery tools
+        working-directory: ops/restore-drill
+        run: |
+          set -euo pipefail
+          mkdir lib scripts
+          cp ../../lib/local-backup.js ../../lib/backup-creative.js ../../lib/backup-imports.js lib/
+          cp ../../scripts/release-backup.js scripts/
+          sha256sum -c checksums.txt
+          node --check read-restored.cjs
+          node --check offline.cjs
+          node --check exercise.cjs
+          python3 -m py_compile drill.py
+      - name: Check private copy in place, with no data transfer back
+        working-directory: ops/restore-drill
+        env:
+          REMOTE: ${{ secrets.LIGHTSAIL_HOST }}
+          LOGIN: ${{ secrets.LIGHTSAIL_USER }}
+          KEY64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          test -n "$REMOTE" && test -n "$LOGIN" && test -n "$KEY64" || exit 1
+          printf '%s' "$KEY64" | tr -d '[:space:]' | base64 -d | tr -d '\r' > "$work/key"
+          printf '\n' >> "$work/key"
+          unset KEY64
+          ssh-keygen -y -P '' -f "$work/key" >/dev/null 2>&1 || exit 1
+          ssh-keyscan -T 10 -t ed25519 "$REMOTE" > "$work/hosts" 2>/dev/null
+          actual=$(awk '$2=="ssh-ed25519"{print $2,$3}' "$work/hosts" | sort -u | sha256sum | cut -d' ' -f1)
+          test "$actual" = ec2f5bfed35ea4f0753e9e99299cc2832c386c62316d02856816cc0b03e01af5 || exit 1
+          echo "verified-host"
+          # No application changes, deploy commands, live config loading, or service startup.
+          tar -cf - -- drill.py offline.cjs read-restored.cjs exercise.cjs lib/local-backup.js lib/backup-creative.js lib/backup-imports.js scripts/release-backup.js checksums.txt |
+            ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o IdentitiesOnly=yes -o ForwardAgent=no \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/hosts" -i "$work/key" "$LOGIN@$REMOTE" '
+                set -eu
+                umask 077
+                ulimit -c 0
+                sandbox=$(mktemp -d "$HOME/.sb-step02a.XXXXXXXX")
+                trap '\''rm -rf -- "$sandbox"'\'' EXIT
+                cd "$sandbox"
+                tar -xf - --no-same-owner
+                sha256sum -c --status checksums.txt
+                runtime=$(command -v node)
+                env -i HOME="$HOME" PATH="$(dirname "$runtime"):/usr/bin:/bin" LC_ALL=C.UTF-8 \
+                  nice -n 15 ionice -c 3 timeout 660s python3 -I -B drill.py
+              ' 2>/dev/null |
+            grep -Ex 'manifest-and-capacity-ok|independent-copy-ok|daily-roundtrip-ok|release-roundtrip-ok|two-independent-reads-and-hashes-ok|isolated-copy-removed|data-checks-ok|required-samples-ok|hold-(daily|release|preflight|manifest|capacity|materials|creative|copy|read|restart|compare|cleanup|receipt|business-checks|sample-coverage)'

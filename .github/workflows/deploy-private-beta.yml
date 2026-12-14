@@ -62,6 +62,8 @@ jobs:
           LIGHTSAIL_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
           WECHAT_OA_APP_ID: ${{ secrets.BETA_WECHAT_OA_APP_ID }}
           WECHAT_OA_APP_SECRET: ${{ secrets.BETA_WECHAT_OA_APP_SECRET }}
+          DEPLOY_MODE: >-
+            ${{ startsWith(github.event.head_commit.message, 'Deploy private beta: [repair]') && 'repair' || 'standard' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -89,7 +91,10 @@ jobs:
           printf '%s' "$LIGHTSAIL_SSH_KEY_B64" | tr -d '[:space:]' | base64 -d | tr -d '\r' > "$key"
           printf '\n' >> "$key"
           ssh-keygen -y -f "$key" > /dev/null
-          ssh-keyscan -T 10 -H "$LIGHTSAIL_HOST" > "$work/hosts"
+          ssh-keyscan -T 10 -t ed25519 "$LIGHTSAIL_HOST" > "$work/hosts" 2>/dev/null
+          actual="$(awk '$2=="ssh-ed25519"{print $2,$3}' "$work/hosts" | sort -u | sha256sum | cut -d' ' -f1)"
+          test "$actual" = ec2f5bfed35ea4f0753e9e99299cc2832c386c62316d02856816cc0b03e01af5 || exit 1
+          ssh_args+=(-o StrictHostKeyChecking=yes -o ForwardAgent=no)
           git archive --format=tar.gz -o "$work/release.tar.gz" "$GITHUB_SHA"
           remote_archive="$(ssh "${ssh_args[@]}" "$host" 'mktemp /tmp/studybridge-beta.XXXXXXXX.tar.gz')"
           [[ "$remote_archive" =~ ^/tmp/studybridge-beta\.[[:alnum:]]{8}\.tar\.gz$ ]]
@@ -106,4 +111,4 @@ jobs:
             printf 'WECHAT_OA_APP_ID=%s\nWECHAT_OA_APP_SECRET=%s\n' "$WECHAT_OA_APP_ID" "$WECHAT_OA_APP_SECRET" |
               ssh "${ssh_args[@]}" "$host" "cat > '$wechat_file'"
           fi
-          ssh "${ssh_args[@]}" "$host" bash -s -- "$GITHUB_SHA" "$archive" "$wechat_file" < scripts/deploy-private-beta.sh
+          ssh "${ssh_args[@]}" "$host" env BETA_DEPLOY_MODE="$DEPLOY_MODE" bash -s -- "$GITHUB_SHA" "$archive" "$wechat_file" < scripts/deploy-private-beta.sh

@@ -97,6 +97,19 @@ check().catch(error => { console.error(error.message); process.exitCode = 1; });
 NODE
 )
 
+# The old program remains active until a fresh, recoverable beta checkpoint
+# exists. Keep credentials unchanged during a repair-only activation.
+active_commit="$(sudo -n cat "$current/.release-commit")"
+if [[ -n "$wechat_file" && "${BETA_DEPLOY_MODE:-}" == repair ]]; then
+  sudo -n cmp -s -- "$wechat_file" /etc/studybridge-beta/wechat.env || {
+    echo "Beta configuration differs. Holding activation." >&2
+    exit 1
+  }
+  rm -f -- "$wechat_file"
+  wechat_file=""
+fi
+(cd "$release" && bash scripts/checkpoint-private-beta.sh "$active_commit")
+
 # Only the beta service account may read the credentials. Atomic replacement
 # leaves the main site and its configuration untouched.
 if [[ -n "$wechat_file" ]]; then

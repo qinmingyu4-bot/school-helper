@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta candidate — 2026-12-14 — Recoverable beta backups
+
+- Include creative originals, references and unfinished classroom imports in local snapshots. Verify a dedicated beta checkpoint in a new directory before activation. A failed check keeps the previous release active. No production switch or restore into the live store.
+
 ## Private beta — 2026-12-12 — Study comparison conclusions
 
 - Check each option against the constraints before drafting the opening recommendation. Carry the verified option, figures and conditions into the takeaway and state any calculable cutoff for missing amounts.

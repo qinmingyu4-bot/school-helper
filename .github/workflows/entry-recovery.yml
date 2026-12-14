@@ -1,9 +1,11 @@
 name: Study entry recovery and draft retention
 on:
   push:
-    branches: ['codex/step04-entry-baseline']
+    branches: ['codex/step04-repairs-main', 'codex/step04-repairs-beta']
     paths:
       - '.github/workflows/entry-recovery.yml'
+      - 'public/**'
+      - 'tests/browser/study-drafts.cjs'
       - 'tests/browser/entry-baseline.cjs'
       - 'tests/browser/step03-browser.cjs'
       - 'tests/browser/entry-recovery.cjs'
@@ -32,5 +34,7 @@ jobs:
       - name: Check isolated AI queue, retry and billing invariants
         if: matrix.engine == 'chromium'
         run: node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"
+      - name: Verify text drafts, account changes, attachments and mock submissions
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-drafts.cjs ${{ matrix.engine }}
       - name: Verify delayed requests, back navigation and draft retention
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/entry-recovery.cjs ${{ matrix.engine }}

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study recovery
+
+- Retain unsent Study text across a same-tab reload, scoped to the signed-in account, course and chat. Clear it on confirmed submission, explicit sign-out or deletion. Files must be selected again.
+
 ## 1.40.2 — 2026-12-12 — Restore previous Study reply policy
 
 - PATCH from AWS 1.40.1 (`ef83d02`). Restore the previously shipped Study reply policy after a live Quick comparison selected the wrong option in its opening recommendation. Keep testing the revised policy in private beta.

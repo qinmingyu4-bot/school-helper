@@ -5,6 +5,10 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+知道了|Got it
+草稿暂时无法保存，请保留当前页面。|Draft could not be saved. Keep this page open.
+附件未保留，请重新选择。|Please select attachments again. Files were not saved.
+上次发送结果未确认，请先核对聊天记录。|Check your conversation before resending. The previous submission is unconfirmed.
 选择文件或拖入此窗口，即可上传到当前课程。|Choose files or drop them into this window to upload them to the current course.
 浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。|Your browser did not retain the session. Allow cookies for this site on HTTPS and sign in again.
 登录状态已失效。|Your sign-in session has expired.

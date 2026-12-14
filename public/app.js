@@ -50,7 +50,7 @@
       const input = $("chatInput");
       const prompt = ui.message`请帮我理解这个学习主题：${topic.title}。先讲概念和方法，再用例子解释。`;
       const excerpt = (sources || []).map((source) => `${source.name}: ${source.quote}`).join("\n");
-      if (input) { input.value = [input.value, prompt, excerpt].filter(Boolean).join("\n\n"); studyComposer.resize(); input.focus(); }
+      if (input) { input.value = [input.value, prompt, excerpt].filter(Boolean).join("\n\n"); rememberComposer(true); studyComposer.resize(); input.focus(); }
     },
     onScheduleChange: () => loadScheduleItems(false)
   });
@@ -161,7 +161,7 @@
   const studyReplies = new Map();
   let deferredStudyReply = null, deferredStudyTasks = false;
   const studySummaries = new Set();
-  const studyDrafts = new Map();
+  const studyDrafts = window.StudyBridgeStudyDrafts.create(() => state.user?.id);
   const practiceDrafts = new Map();
   const studyThinkingChoices = { auto: "自动", low: "快速", medium: "标准", high: "深入" };
   const studyThinkingByAccount = new Map();
@@ -1293,11 +1293,32 @@
       if (!button || !input) return;
       const number = Number(button.dataset.fileNumber);
       const label = input.value ? ui.message`文件 ${number}` : ui.message`请参考文件 ${number}，`;
-      input.setRangeText(label, input.selectionStart, input.selectionEnd, "end");
+      input.setRangeText(label, input.selectionStart, input.selectionEnd, "end"); rememberComposer(true);
       input.focus();
       studyComposer.resize();
     };
     panel.refreshFiles();
+  }
+
+  function rememberComposer(edited = false) {
+    const input = $("chatInput");
+    if (!input || !state.user || input.dataset.draftKey !== studyReplyKey()) return;
+    const key = studyReplyKey();
+    studyDrafts.set(key, { ...studyDrafts.get(key), text:input.value, files:[...state.uploadFiles] }, edited);
+    const status = root.querySelector("[data-study-draft-storage]");
+    if (status) status.hidden = !studyDrafts.get(key)?.unsaved;
+  }
+
+  document.addEventListener("input", event => { if (event.target.id === "chatInput") rememberComposer(true); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) rememberComposer(); });
+  window.addEventListener("pagehide", () => rememberComposer());
+
+  function draftNotice() {
+    const draft = studyDrafts.get(studyReplyKey());
+    return ui.html`
+      <small role="status" data-study-draft-storage ${draft?.unsaved ? "" : "hidden"}>草稿暂时无法保存，请保留当前页面。</small>
+      ${draft?.reselect ? ui.html`<small role="status" data-study-draft-files>附件未保留，请重新选择。 <button type="button" data-action="dismiss-draft-files">知道了</button></small>` : ""}
+      ${draft?.unconfirmed ? ui.html`<small role="status">上次发送结果未确认，请先核对聊天记录。</small>` : ""}`;
   }
 
   function composerHtml() {
@@ -1311,6 +1332,7 @@
           <div class="quick-prompts" aria-label="${isGeneralChat() ? ui.text("主聊天快捷问题") : ui.text("学习快捷指令")}">${quickPromptsHtml()}</div>
         </div>
         <details class="chat-file-library" data-owner="${esc(state.user?.id)}" data-language="${ui.getLanguage()}"><summary><svg class="chat-files-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7v12h18V7h-9l-2-2H3z"/></svg><span class="chat-files-label">对话文件库</span><small></small></summary><div class="file-library-body"><input type="search" aria-label="搜索对话文件" placeholder="搜索编号、文件名或内容"><div class="file-results" aria-live="polite"></div></div></details>
+        ${draftNotice()}
         <div class="compose-row">
           <textarea id="chatInput" rows="1" placeholder="输入问题…" aria-label="问题"></textarea>
           <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -1574,6 +1596,11 @@
       user: { role: "user", content: text || ui.text("请分析我上传的文件。"), clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
     };
+    const submission = !practice && studyDrafts.begin(reply.key, text, files);
+    function markAccepted() {
+      reply.started = true;
+      studyDrafts.finish(reply.key, submission, true);
+    }
     studyReplies.set(reply.key, reply);
     state.messages.push(reply.user, reply.assistant);
     if (!practice) {
@@ -1618,7 +1645,7 @@
         const data = await response.json();
         refreshFiles();
         if (data.job && studyTasks) {
-          Object.assign(reply.user, data.message); reply.userNeedsRender = true; reply.started = true;
+          Object.assign(reply.user, data.message); reply.userNeedsRender = true; markAccepted();
           Object.assign(reply.assistant, { id: data.job.assistantId, studyJobId: data.job.id, studyTask: data.job, content: data.job.content, pending: false });
           studyTasks.accept({ userId: reply.userId, courseId: reply.courseId, conversationId: reply.conversationId }, data.job);
           if (studyReplyKey() === reply.key) render();
@@ -1628,7 +1655,7 @@
           Object.assign(reply.user, data.messages[0]);
           reply.userNeedsRender = true;
           Object.assign(reply.assistant, data.messages[1]);
-          reply.started = true;
+          markAccepted();
           completed = true;
         }
       } else {
@@ -1638,7 +1665,7 @@
             refreshFiles();
             Object.assign(reply.user, packet.message);
             reply.userNeedsRender = true;
-            reply.started = true;
+            markAccepted();
           }
           if (event === "status" && replyPhases[packet.phase]) reply.assistant.phase = packet.phase;
           if (event === "delta" && typeof packet.text === "string") {
@@ -1646,7 +1673,7 @@
             reply.assistant.phase = "writing";
           }
           if (event === "done" || event === "error") {
-            if (packet.messages?.[0]) { Object.assign(reply.user, packet.messages[0]); reply.userNeedsRender = true; reply.started = true; }
+            if (packet.messages?.[0]) { Object.assign(reply.user, packet.messages[0]); reply.userNeedsRender = true; markAccepted(); }
             if (packet.messages?.[1]) Object.assign(reply.assistant, packet.messages[1]);
             if (event === "error") throw Object.assign(new Error(packet.error || ui.text("回复已中断，请重试。")), { status: packet.diagnosticStatus });
             completed = true;
@@ -1656,14 +1683,16 @@
         });
       }
       if (!completed) throw new Error(ui.text("连接已中断，请重新提问。"));
+      if (!reply.started) markAccepted();
     } catch (error) {
+      const restoreDraft = studyDrafts.finish(reply.key, submission, reply.started);
       if (reply.started) {
         reply.assistant.interrupted = true;
       } else if (studyReplyKey() === reply.key) {
         state.messages = state.messages.filter((message) => message !== reply.user && message !== reply.assistant);
         state.uploadFiles.unshift(...files);
         render();
-        if (!practice && $("chatInput") && !$("chatInput").value) $("chatInput").value = text;
+        if (restoreDraft && $("chatInput") && !$("chatInput").value) $("chatInput").value = text;
         studyComposer.resize();
       }
       if (!reply.controller.signal.aborted && studyReplyKey() === reply.key) {
@@ -3194,7 +3223,7 @@
     state.activeConversationId = conversationId;
     state.conversationCourseId = courseId;
     restoreStudyHistory();
-    state.uploadFiles = studyDrafts.get(studyReplyKey())?.files || [];
+    state.uploadFiles = [...(studyDrafts.get(studyReplyKey())?.files || [])];
     state.renamingConversation = null;
   }
 
@@ -4005,6 +4034,7 @@
       }
       if (action === "logout") {
         await apiWithTimeout("/api/auth/logout", { method: "POST" });
+        studyDrafts.clear();
         learningLoop.reset();
         classmateNotifications.stop();
         dmAttachments.reset();
@@ -4158,7 +4188,7 @@
         if (!deleted) return;
         if (state.activeCourseId === button.dataset.id) state.activeCourseId = "";
         delete state.courseConversations[button.dataset.id]; delete state.expandedCourses[button.dataset.id];
-        for (const key of studyDrafts.keys()) if (JSON.parse(key)[1] === button.dataset.id) studyDrafts.delete(key);
+        studyDrafts.clear(courseId);
         await loadPage("study");
         return;
       }
@@ -4186,6 +4216,12 @@
         $("chatFile")?.click();
         return;
       }
+      if (action === "dismiss-draft-files") {
+        const key = studyReplyKey();
+        studyDrafts.set(key, { ...studyDrafts.get(key), reselect:false });
+        render();
+        return;
+      }
       if (action === "remove-chat-file") {
         state.uploadFiles.splice(Number(button.dataset.index), 1);
         render();
@@ -4194,7 +4230,7 @@
       if (action === "quick-prompt") {
         const input = $("chatInput");
         if (input) {
-          input.value = button.dataset.prompt || "";
+          input.value = button.dataset.prompt || ""; rememberComposer(true);
           studyComposer.resize();
           input.focus();
           input.setSelectionRange(input.value.length, input.value.length);
@@ -4217,6 +4253,7 @@
         const prompt = studyTasks?.supplement(button.dataset.job, state.messages), input = $("chatInput");
         if (prompt && input) {
           if (!input.value.includes(prompt)) input.value = [input.value.trim(), prompt].filter(Boolean).join("\n\n");
+          rememberComposer(true);
           studyComposer.resize(); input.scrollIntoView({ block: "center" }); input.focus();
           input.setSelectionRange(input.value.length, input.value.length);
         }
@@ -4933,9 +4970,7 @@
     const previousDmDraft = $("dmInput")?.value || "";
     if (state.user && previousDmId) state.directMessageDrafts[previousDmId] = previousDmDraft;
     const previousChat = root.querySelector(".study-workspace .chat-area");
-    const previousCourseId = previousChat?.parentElement.dataset.courseId;
-    const previousConversationId = previousChat?.parentElement.dataset.conversationId || "default";
-    const previousChatKey = previousChat ? studyReplyKey(state.user?.id, previousCourseId, previousConversationId) : "";
+    const previousChatKey = previousChat ? $("chatInput")?.dataset.draftKey || "" : "";
     const keepStudyChat = previousChat && state.page === "study" && previousChatKey === studyReplyKey();
     const previousLibrary = keepStudyChat && root.querySelector(".chat-file-library");
     const wasOnboardingOpen = keepStudyChat && previousChat.querySelector(".study-start")?.open;
@@ -4947,7 +4982,8 @@
     const previousChatFocus = previousChatInput && document.activeElement === previousChatInput;
     const previousChatSelection = previousChatInput ? [previousChatInput.selectionStart, previousChatInput.selectionEnd, previousChatInput.selectionDirection] : null;
     const previousChatDraft = previousChatInput?.value || "";
-    if (previousChatKey) studyDrafts.set(previousChatKey, { ...studyDrafts.get(previousChatKey), text: previousChatDraft });
+    if (previousChatKey === studyReplyKey()) rememberComposer();
+    else if (previousChatKey) studyDrafts.set(previousChatKey, { ...studyDrafts.get(previousChatKey), text: previousChatDraft });
     try {
       root.innerHTML = routeHtml();
     } catch (error) {
@@ -5034,6 +5070,7 @@
           previousChatInput.setSelectionRange(...previousChatSelection);
         }
       } else $("chatInput").value = studyDrafts.get(studyReplyKey())?.text || "";
+      $("chatInput").dataset.draftKey = studyReplyKey();
       const sameChat = previousChatKey === studyReplyKey();
       const keepSourcePosition = sameChat && (openStudySources.size > 0 || source?.isOpen());
       if (sameChat) source?.restoreDisclosures(chat, openStudySources);

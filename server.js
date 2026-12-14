@@ -66,8 +66,9 @@ const { createStudyJobs } = require("./lib/study-jobs");
 const { createLearningLoop } = require("./lib/learning-loop");
 const { buildExerciseCoverage, coverageInstruction } = require("./lib/study-coverage");
 const { studyAnswerDetail } = require("./lib/study-answer-detail");
+const studyThinking = require("./public/study-thinking");
 const { selectAiModel } = require("./lib/ai-routing");
-const { SOL_MODEL, upgradeSolModel } = require("./lib/ai-models");
+const { SOL_MODEL, TERRA_MODEL, upgradeSolModel } = require("./lib/ai-models");
 const scheduleImport = require("./public/schedule-import");
 const scheduleBatch = require("./lib/schedule-batch");
 const courseConversations = require("./public/course-conversations");
@@ -82,6 +83,7 @@ const { createOfficeService } = require("./lib/office-service");
 const { createStudyChatSummary } = require("./lib/study-chat-summary");
 const { revisionBlocks, revisionEdits } = require("./lib/office-revision");
 const { contentRevisionSource, contentRevisionChanges, revisionGuidance } = require("./lib/office-content-revision");
+const { exactSlideEdit, checkedSlideEdit } = require("./lib/office-slide-routing");
 const { exportOffice } = require("./lib/office-export");
 const { importOffice } = require("./lib/office-import");
 
@@ -289,6 +291,7 @@ function studyProvider(model) {
 }
 const studyJobs = createStudyJobs({ db, index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
+  resolveThinkingEffort: studyJobThinkingEffort,
   observe: (job, work) => aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work)),
   reportOutcome: (status) => {
     usage.outcome(status);
@@ -574,6 +577,18 @@ function withEffectiveRole(user, access) {
   if (!user) return null;
   if (hostedBeta && access) return { ...user, role: access.role, membershipTier: access.membershipTier };
   return hostedBeta ? user : { ...user, role: effectiveRole(user, adminEmails()) };
+}
+
+function canUseAdvancedStudyThinking(user) {
+  return studyThinking.canUseAdvanced(user.role, membershipTier(user));
+}
+
+async function studyJobThinkingEffort(userId, effort) {
+  if (!studyThinking.levels[effort]?.plusOnly) return effort;
+  const user = hostedBeta ? await betaAiUser(userId) : withEffectiveRole(await db.getUser(userId, { consistent: true }));
+  if (!user) throw Object.assign(new Error("Please log in first."), { statusCode: 401 });
+  if (!hostedBeta) user.paidMembershipExpiresAt = await alipay.entitlement(userId);
+  return canUseAdvancedStudyThinking(user) ? effort : studyThinking.highestFreeLevel;
 }
 
 async function signupRole(email, invite) {
@@ -1644,8 +1659,10 @@ async function readAiEvents(response, kind, stream) {
 }
 
 async function callAiWithResponses(messages, model, toolType = "web_search", stream = null, thinkingEffort) {
+  const level = studyThinking.levels[thinkingEffort];
   const response = await aiUsage.fetch("https://api.openai.com/v1/responses", {
     method: "POST",
+    ...(level ? { requireReportedUsage: true } : {}),
     headers: {
       authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
       "content-type": "application/json"
@@ -1664,7 +1681,7 @@ async function callAiWithResponses(messages, model, toolType = "web_search", str
           }
       ],
       store: false,
-      ...(thinkingEffort ? { reasoning: { effort: thinkingEffort } } : {}),
+      ...(level ? { reasoning: { effort: thinkingEffort }, max_output_tokens: level.maxOutputTokens } : {}),
       ...(stream ? { stream: true } : {})
     })
   });
@@ -1686,8 +1703,11 @@ async function callAiWithResponses(messages, model, toolType = "web_search", str
 }
 
 async function callAiWithChatCompletions(messages, model, stream = null, { signal, store, maxCompletionTokens, platformFunded = false, thinkingEffort } = {}) {
+  const level = studyThinking.levels[thinkingEffort];
+  const outputLimit = level ? Math.min(maxCompletionTokens ?? Infinity, level.maxOutputTokens) : maxCompletionTokens;
   const response = await (platformFunded ? (url, options) => aiCosts.fetch(url, options, { payer: "platform", source: "product-help", action: "help" }) : aiUsage.fetch)("https://api.openai.com/v1/chat/completions", {
     method: "POST",
+    ...(level ? { requireReportedUsage: true } : {}),
     headers: {
       authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
       "content-type": "application/json"
@@ -1696,8 +1716,8 @@ async function callAiWithChatCompletions(messages, model, stream = null, { signa
     body: JSON.stringify({
       model,
       ...(store === false ? { store: false } : {}),
-      ...(thinkingEffort ? { reasoning_effort: thinkingEffort } : {}),
-      ...(maxCompletionTokens ? { max_completion_tokens: maxCompletionTokens } : {}),
+      ...(level ? { reasoning_effort: thinkingEffort } : {}),
+      ...(outputLimit ? { max_completion_tokens: outputLimit } : {}),
       ...(stream ? { stream: true } : {}),
       messages: messages.map((item) => ({
         role: item.role,
@@ -2448,6 +2468,24 @@ async function routeApi(req, res) {
           if (res.destroyed || simpleAiModel === complexAiModel || (content === undefined && error.finishReason !== "length")) throw error;
         }
         return sendJson(res, 200, { changes: contentRevisionChanges("slides", await callAi(messages, complexAiModel), source) });
+      }
+      // Evaluate only after the existing Luna path, including its retry.
+      const exactEdit = body.kind === "slides" && exactSlideEdit(source, String(body.prompt));
+      if (exactEdit) {
+        if (!exactEdit.changes.length) return sendJson(res, 200, { changes: [] });
+        const exactMessages = [
+          { ...messages[0], content: messages[0].content + " Copy the quoted replacement verbatim into its specified object." },
+          { role: "user", content: `Request: ${prompt}\nCurrent editing context:\n${JSON.stringify(exactEdit.source)}` }
+        ];
+        let changes;
+        try {
+          const content = await callAiWithChatCompletions(exactMessages, TERRA_MODEL, null, { store: false, thinkingEffort: "medium" });
+          changes = checkedSlideEdit(content, exactEdit);
+        } catch (error) {
+          if (res.destroyed || error.usageError || TERRA_MODEL === complexAiModel) throw error;
+          changes = checkedSlideEdit(await callAi(exactMessages, complexAiModel), exactEdit);
+        }
+        return sendJson(res, 200, { changes });
       }
       const result = await callAi(messages, body.kind === "slides" ? complexAiModel : simpleAiModel);
       if (source) return sendJson(res, 200, { changes: contentRevisionChanges(body.kind, result, source) });
@@ -3752,7 +3790,8 @@ if (directMessageMatch && method === "POST") {
     finally { res.off("close", disconnect); }
   }
 
-  if (url.pathname === "/api/schedule/transcribe" && method === "POST") {
+  if (["/api/schedule/transcribe", "/api/study/transcribe"].includes(url.pathname) && method === "POST") {
+    const studyVoice = url.pathname === "/api/study/transcribe";
     const user = await requireUser(req, res);
     if (!user) return;
     let file;
@@ -3761,9 +3800,9 @@ if (directMessageMatch && method === "POST") {
     catch (error) { return sendError(res, 400, error.message); }
     if (!process.env.OPENAI_API_KEY) return sendError(res, 503, "AI 语音服务尚未配置，仍可使用文字或手机键盘语音输入。");
     try {
-      const text = await scheduleTranscription.transcribeAudio(file, { request: (...args) => aiUsage.fetch(...args), apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-transcribe" });
+      const text = await scheduleTranscription.transcribeAudio(file, { studyVoice, courseName: body.courseName, request: (...args) => aiUsage.fetch(...args), apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-transcribe" });
       return sendJson(res, 200, { text });
-    } catch (error) { if (error.usageError) throw error; return sendError(res, 502, error.name === "TimeoutError" ? "语音转写超时，请重试或输入文字。" : "没有成功转成文字，请检查录音是否清晰后重试；尚未添加安排。"); }
+    } catch (error) { if (error.usageError) throw error; return sendError(res, 502, error.name === "TimeoutError" ? "语音转写超时，请重试或输入文字。" : studyVoice ? "没有成功转成文字，请检查录音是否清晰后重试。" : "没有成功转成文字，请检查录音是否清晰后重试；尚未添加安排。"); }
   }
 
   if (url.pathname === "/api/schedule/calendar" && method === "POST") {
@@ -4236,7 +4275,7 @@ if (directMessageMatch && method === "POST") {
       };
       const originalId = ["DOCFILE", childId, previous.hasSourcePdf ? "PDF" : "FIGURES"].join("#");
       const document = await storageQuota.withUpload(user, documentBytes({ ...previous, ...patch }), async () => {
-        const updated = await db.updateDocument(user.id, courseId, childId, patch);
+        const updated = await db.updateDocument(user.id, courseId, childId, patch, previous.updatedAt);
         if (updated && discardOriginal) await db.deleteMaterials(user.id, courseId, originalId);
         return updated;
       }, { courseId, documentId: childId, ...(discardOriginal ? { id: originalId } : {}) });
@@ -4363,8 +4402,11 @@ if (directMessageMatch && method === "POST") {
       const email = course.chatType === "general" && body.mode === "email";
       if (email) usage.feature("mailbox");
       const requestedEffort = body.thinkingEffort ?? "auto";
-      if (!email && !["auto", "low", "medium", "high"].includes(requestedEffort)) return sendError(res, 400, "无效的思考强度。");
       const thinkingEffort = email || requestedEffort === "auto" ? undefined : requestedEffort;
+      if (thinkingEffort !== undefined) {
+        if (typeof thinkingEffort !== "string" || !Object.hasOwn(studyThinking.levels, thinkingEffort)) return sendError(res, 400, "无效的思考强度。");
+        if (studyThinking.levels[thinkingEffort].plusOnly && !canUseAdvancedStudyThinking(user)) return sendError(res, 403, "深度和极限思考仅限 Plus、Pro、Co-admin 和开发者使用。");
+      }
       const conversationId = body.conversationId ?? courseConversations.DEFAULT_ID;
       if (typeof conversationId !== "string" || conversationId.length > 100 || course.chatType === "general" && conversationId !== courseConversations.DEFAULT_ID) return sendError(res, 400, "Invalid conversation.");
       if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");

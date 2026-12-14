@@ -1,8 +1,8 @@
 {
-  "previousCommit": "ef83d02fdeb5d2cb933f13e089c7cf3bca0bc7e0",
-  "previousVersion": "1.40.1",
-  "version": "1.40.2",
+  "previousCommit": "cebaeaf886f5a4533c84e3decd66cf196d34e9bc",
+  "previousVersion": "1.41.0",
+  "version": "1.41.1",
   "level": "patch",
-  "reason": "Restore the previous Study answer policy after live comparison tests found conflicting recommendations in the Quick setting.",
+  "reason": "Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.",
   "features": []
 }

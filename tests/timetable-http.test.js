@@ -219,6 +219,22 @@ test("timetable images/PDFs retain layout, use school calendars and return recur
   const transcript = await request("/api/schedule/transcribe", audio, cookie);
   assert.equal(transcript.status, 200); assert.match(transcript.data.text, /图书馆/);
   assert.equal((await request("/api/schedule/transcribe", { fileData: "not audio" }, cookie)).status, 400);
+  await context.test("Study dictation authenticates and returns a draft without sending or scheduling", async () => {
+    const state = async () => {
+      const messages = await request("/api/courses/general/messages", null, cookie, "GET");
+      const schedule = await request("/api/schedule/items", null, cookie, "GET");
+      assert.equal(messages.status, 200);
+      assert.equal(schedule.status, 200);
+      return [messages.data.messages, schedule.data.items];
+    };
+    const before = await state();
+    assert.equal((await request("/api/study/transcribe", audio)).status, 401);
+    assert.equal((await request("/api/study/transcribe", { fileData: "not audio" }, cookie)).status, 400);
+    const draft = await request("/api/study/transcribe", { ...audio, courseName: "FOR200H1" }, cookie);
+    assert.equal(draft.status, 200);
+    assert.deepEqual(draft.data, { text: transcript.data.text });
+    assert.deepEqual(await state(), before);
+  });
   assert.equal((await request(`/api/courses/${planner.id}/documents`, null, cookie, "GET")).data.documents.length, 1);
   for (const item of plans.data.items) await request(`/api/courses/${planner.id}/documents`, { title: `[SCHEDULE_ITEM] ${item.title}`, type: "Schedule", text: JSON.stringify({ ...item, startsAt: importer.toUtc(item.startsAt, item.timeZone) }) }, cookie);
   const repeatedPlans = await request("/api/schedule/parse-text", natural, cookie);

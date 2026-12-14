@@ -43,6 +43,33 @@ test("slide revisions reject foreign targets, meta changes in element scope, uns
   assert.throws(() => contentRevisionSource("slides", { slides: null }), { statusCode: 400 });
 });
 
+test("exact Slides routing requires one in-scope target and validates the literal preview", () => {
+  const { exactSlideEdit, checkedSlideEdit } = require("../lib/office-slide-routing");
+  const model = Model.fresh("slides"), source = slidesSource(model);
+  const [slide] = source.slides;
+  const current = slide.elements[0].text;
+  const instruction = `把第1页的「${current}」改成「新标题」`;
+  const edit = exactSlideEdit(source, instruction);
+  assert.deepEqual(edit.changes, [{ slideId: "s0", elementId: "e0", set: { text: "新标题" } }]);
+  assert.deepEqual(checkedSlideEdit({ changes: edit.changes }, edit), edit.changes);
+  for (const changes of [
+    [],
+    [{ ...edit.changes[0], set: { text: "近似标题" } }],
+    [{ ...edit.changes[0], set: { text: "新标题", bold: true } }],
+    [{ ...edit.changes[0], slideId: "s9" }],
+  ]) assert.throws(() => checkedSlideEdit({ changes }, edit), { statusCode: 502 });
+
+  const duplicate = { slides: [{ ...slide, elements: [slide.elements[0], { ...slide.elements[0], id: "e2" }] }] };
+  assert.equal(exactSlideEdit(duplicate, instruction), null);
+  assert.equal(exactSlideEdit(source, instruction + "，再统一配色"), null);
+  assert.equal(exactSlideEdit(source, "把第2页备注改成「核对图表」"), null);
+  assert.equal(exactSlideEdit(source, "把第1页备注改成核对图表"), null);
+  const selection = { slides: [{ ...slide, editable: false, elements: slide.elements.slice(0, 1) }] };
+  assert.equal(exactSlideEdit(selection, "把第1页备注改成「核对图表」"), null);
+  const noEdit = exactSlideEdit(selection, `把选中的文字改成「${current}」`);
+  assert.deepEqual(checkedSlideEdit({ changes: [] }, noEdit), []);
+});
+
 test("sheet patches update multiple existing or empty cells, retain formulas/styles and recalculate cross-sheet dependencies", () => {
   const model = Model.fresh("sheets");
   model.sheets[0].cells = { A1: { value: "10", style: { color: "#123456", background: "#aabbcc" } }, A2: { value: "20", style: {} }, B1: { value: "=SUM(A1:A2)", style: {} } };

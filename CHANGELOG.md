@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — StudyBridge remediation integration on 1.41.0
+
+- Reconcile accepted voice drafts, task filters, sources and five effort levels with draft recovery, send guards and background task retries. Keep the four pending regular updates isolated in the compatibility branch.
+
 ## Unreleased — StudyBridge remediation compatibility
 
 - Restore only the destination draft and attachments when a saved conversation no longer exists.
@@ -38,6 +42,16 @@
 - On a plain mobile /app visit, load the menu directly. Share its deadline preview with the first Study or Calendar visit without overwriting desktop preferences.
 
 - Retain unsent Study text across a same-tab reload, scoped to the signed-in account, course and chat. Clear it on confirmed submission, explicit sign-out or deletion. Files must be selected again.
+
+## 1.41.1 — 2026-12-14 — Restore the approved location for reply sources
+
+- PATCH from AWS 1.41.0 (`cebaeaf`). Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.
+
+## 1.41.0 — 2026-12-14 — Study controls, task reminders and document previews
+
+- MINOR from AWS 1.40.2 (`96ee45a`). Add five Study thinking levels, voice drafts, upcoming task filters, reply source preferences and in-app CheatSheet previews. Protect concurrent material deletions and verify precise slide replacements.
+- Check comparisons before opening with a recommendation. Match reply length to the request and account for actual usage. Keep Luna assignments and use Sol when Terra fails the exact edit check.
+- Bring forward the nine accepted beta records with their original dates. Leave the checklist, file reference chips, WeChat sign-in and the separate remediation project in beta.
 
 ## 1.40.2 — 2026-12-12 — Restore previous Study reply policy
 

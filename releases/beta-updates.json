@@ -1,5 +1,158 @@
 [
   {
+    "id": "study-voice-thinking",
+    "commit": "c0a5b9e931d16a21e85b75a4c8e7a61060b447b3",
+    "betaDate": "2026-12-12",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "语音输入与精简思考强度菜单",
+      "Dictation and compact thinking controls"
+    ],
+    "detail": [
+      "点击麦克风录音，再点一次将文字填入草稿，可编辑后发送。普通用户的深度和极限选项置灰，会员套餐页说明可用档位。",
+      "Tap the microphone to record and tap again to insert editable text. Extended and Max are dimmed for standard accounts. See membership plans for eligibility."
+    ]
+  },
+  {
+    "id": "study-upcoming-countdowns-filter",
+    "commit": "be5761341d8993c2632efeea6e6d5bafbcee22b3",
+    "betaDate": "2026-12-12",
+    "area": [
+      "学习区",
+      "Study"
+    ],
+    "title": [
+      "最近要做倒计时与分类筛选",
+      "Upcoming task countdowns and filters"
+    ],
+    "detail": [
+      "展开后逐条显示距截止或开始的时间。在右下角选择全部类型、DDL、Lecture、Tutorial 或活动，顶部提醒同步更新。",
+      "See the time until each deadline or start. Filter the reminder and list by DDL, Lecture, Tutorial or Event, or show all types."
+    ]
+  },
+  {
+    "id": "study-reply-source-visibility",
+    "commit": "eba50bb3dfa27cff2197e354a9bbb59f83d2e442",
+    "betaDate": "2026-12-12",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "AI 回复来源默认隐藏",
+      "AI reply sources hidden by default"
+    ],
+    "detail": [
+      "在设置的个性化页面开启「显示 AI 回复来源」，即可在新旧回复中查看原有的引用和来源链接。开关随账号保存。",
+      "Turn on Show sources in AI replies under Settings → Personalization to restore citations and source links in current and past replies. The choice is saved to the account."
+    ]
+  },
+  {
+    "id": "study-thinking-depth",
+    "commit": "a023d89ad77c640507fe91a2ca5739a9f8ce53ce",
+    "betaDate": "2026-12-12",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "思考强度和回复篇幅",
+      "Thinking effort and reply length"
+    ],
+    "detail": [
+      "所有档位都答全必要问题、检查关键数字和约束，并说明会影响结论的不确定性。方案比较先核对各项结果，再写首句推荐。更高档位按需增加交叉核对。篇幅跟随题目与用户要求。",
+      "Every level covers required parts, checks key calculations and constraints, and states consequential uncertainty. Comparisons use the checked results to write the opening recommendation. Higher effort adds cross-checks when useful. The task and user request determine length."
+    ]
+  },
+  {
+    "id": "slides-terra-exact-revisions",
+    "commit": "248b42a9a6a8046f22f2bb5c6ef599a6e2d016e4",
+    "betaDate": "2026-12-11",
+    "area": [
+      "SB Slides",
+      "SB Slides"
+    ],
+    "title": [
+      "幻灯片精确替换使用 Terra",
+      "Terra for exact slide replacements"
+    ],
+    "detail": [
+      "原本使用 Sol 的精确文字或备注替换可使用 Terra，预览会逐字校验，校验失败回退 Sol。保留 Luna 的现有分工。",
+      "Eligible exact text and speaker-note replacements use Terra with literal preview validation and a Sol fallback. Existing Luna routing is preserved."
+    ]
+  },
+  {
+    "id": "course-material-concurrent-delete",
+    "commit": "8f269a7f9f7fc9eb608441e962080c0271eb0ac5",
+    "betaDate": "2026-12-10",
+    "area": [
+      "课程资料",
+      "Course materials"
+    ],
+    "title": [
+      "防止已删除资料被旧保存恢复",
+      "Keep deleted course materials deleted"
+    ],
+    "detail": [
+      "并发编辑会核对资料版本，删除后迟到的保存无法重新写入资料。",
+      "Reject stale writes and preserve deletions during concurrent saves, including chunked files."
+    ]
+  },
+  {
+    "id": "cheatsheet-result-preview-generation",
+    "commit": "07842e048fe9f413b66509e106d3a61c4aaa1193",
+    "betaDate": "2026-12-10",
+    "area": [
+      "工具",
+      "Tools"
+    ],
+    "title": [
+      "Cheat Sheet 成品预览与生成进度",
+      "Cheat Sheet result preview and generation progress"
+    ],
+    "detail": [
+      "点击成品缩略图可在站内居中查看整页，并打开 PDF 打印。生成时可看到制作 PDF、检查和保存文件的进度。页面只查询当前任务，课程资料只读取一次。 预览窗口贴合纸张，PDF 按所选边距和栏宽排版，检查正文两侧过宽的留白。 新建单面预计 30–90 秒，双面、多页或修改版预计 1–3 分钟；超过预计时间后会提示任务仍在处理。",
+      "Open completed page thumbnails in a centered viewer with access to the printable PDF. See when the PDF is being produced and when files are being checked and saved. The page polls only the active job, and course materials are read once. The viewer fits the paper. PDF columns use the selected margins, and print checks flag excessive blank space on both sides of dense text. Generation shows estimated total time (30–90 seconds for a new single page, 1–3 minutes for multi-page sheets or revisions) and confirms when a job runs longer."
+    ]
+  },
+  {
+    "id": "study-five-thinking-levels",
+    "commit": "579f1b01196d839018e6d897460d4b09ece4cc24",
+    "betaDate": "2026-12-10",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "五档 AI 思考强度",
+      "Five AI thinking levels"
+    ],
+    "detail": [
+      "主聊天和课程对话提供快速、标准、深入、深度、极限五档。最高两档面向 Plus、Pro、Co-admin 和开发者。单次 token 上限按档位设定，额度按实际用量扣除。",
+      "Main chat and course chats offer Quick, Standard, Deep, Extended and Max. The top two are available to Plus, Pro, Co-admins and developers. Each level caps tokens per model call and settles reported usage."
+    ]
+  },
+  {
+    "id": "study-upcoming-tasks",
+    "commit": "faf1aab2ff042e3c2532c500aa75da725ebd80ed",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习区",
+      "Study workspace"
+    ],
+    "title": [
+      "最近任务分段展开",
+      "Expandable upcoming tasks"
+    ],
+    "detail": [
+      "展开「最近要做」后，任务列表贴合提醒卡并沿用账号配色。先显示后续最多三项，可继续展开全部任务或前往日程。聊天阅读位置和输入框保持原位。",
+      "Open the next-task card to preview up to three tasks in a compact list attached to the card. Expand all tasks or open Schedule while the chat position and composer stay in place."
+    ]
+  },
+  {
     "id": "study-job-restart-provider-settlement",
     "commit": "78463ad010633dca231abd83a0146993816b3ffd",
     "betaDate": "2026-12-11",

@@ -3,13 +3,14 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.40.2";
+  const VERSION = "1.41.1";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
   const courseChats = window.StudyBridgeCourseConversations;
   const isGeneralChat = () => state.activeCourseId === chatSpaces.general.id;
   const studyModes = window.StudyBridgeStudyModes;
+  const studyThinking = window.StudyBridgeThinking;
   const scheduleImport = window.StudyBridgeScheduleImport;
   const scheduleCalendarView = window.StudyBridgeScheduleCalendar;
   const scheduleManagement = window.StudyBridgeScheduleManagement;
@@ -52,11 +53,12 @@
       const excerpt = (sources || []).map((source) => `${source.name}: ${source.quote}`).join("\n");
       if (input) { input.value = [input.value, prompt, excerpt].filter(Boolean).join("\n\n"); rememberComposer(true); studyComposer.resize(); input.focus(); }
     },
-    onScheduleChange: () => loadScheduleItems(false)
+    onScheduleChange: () => loadScheduleItems(false).then(updateStudySchedule)
   });
   const studyComposer = window.StudyBridgeComposer.create({ root });
   const mobileNavigation = window.StudyBridgeMobileNavigation.create({
-    navigate: (page) => loadPage(page), selectPage: selectSidebarPage, onWorkspaceShown: resumeStudyWorkspace
+    navigate: (page) => loadPage(page), selectPage: selectSidebarPage, onWorkspaceShown: resumeStudyWorkspace,
+    onWorkspaceHidden: () => dictation.cancel()
   });
   const brandMarkHtml = () => `<span class="sb-brand-symbol" aria-hidden="true"><img class="sb-logo-monochrome" src="/brand/book-bridge-monochrome.svg" width="128" height="72" alt=""><img class="sb-logo-color" src="/brand/book-bridge-color.svg" width="128" height="72" alt=""></span>`;
   const appearanceController = window.StudyBridgeAppearance.createController({
@@ -163,7 +165,6 @@
   const studySummaries = new Set();
   const studyDrafts = window.StudyBridgeStudyDrafts.create(() => state.user?.id);
   const practiceDrafts = new Map();
-  const studyThinkingChoices = { auto: "自动", low: "快速", medium: "标准", high: "深入" };
   const studyThinkingByAccount = new Map();
   const uploadPreviewUrls = new Map();
   const cheatsheetCourses = new Map();
@@ -762,7 +763,7 @@
   function updateStudySchedule() {
     const menuLabel = root.querySelector('.side-nav [data-page="schedule"] small');
     if (menuLabel) menuLabel.textContent = scheduleSubtitle(pageLabels.schedule[2]);
-    const banner = root.querySelector(".study-workspace .deadline-banner");
+    const banner = root.querySelector(".study-workspace > :is(.study-upcoming, .deadline-banner)");
     if (banner) banner.outerHTML = upcomingBanner();
   }
 
@@ -1223,19 +1224,60 @@
     `;
   }
 
-  function upcomingBanner() {
-    const due = nextDue();
-    if (!due) return ui.html`<section class="deadline-banner deadline-empty"><div><span>暂无 upcoming deadline</span><b>添加作业、考试或课程提醒后，这里会显示最近时间。</b></div></section>`;
+  const upcomingTypes = { ALL: "全部类型", DDL: "DDL", LEC: "Lecture", TUT: "Tutorial", EVENT: "活动 / 会议" };
+  const upcomingKey = () => "studybridge.upcomingType." + state.user.id;
+  function upcomingBanner(selected) {
+    if (!selected) {
+      try { selected = localStorage.getItem(upcomingKey()); } catch { /* Storage unavailable. */ }
+    }
+    if (!Object.hasOwn(upcomingTypes, selected)) selected = "ALL";
+    const [due, ...later] = upcomingScheduleItems().filter(item =>
+      selected === "ALL" || scheduleImport.kind(item.kind) === selected);
+    if (!due && selected === "ALL") return ui.html`<section class="deadline-banner deadline-empty"><div><span>暂无 upcoming deadline</span><b>添加作业、考试或课程提醒后，这里会显示最近时间。</b></div></section>`;
+
+    const details = (item) => esc([item.course, formatDate(item.startsAt), item.location].filter(Boolean).join(" · "));
+    const countdown = item => `<span data-countdown="${esc(item.startsAt)}">${esc(dueText(item.startsAt))}</span> <small>${scheduleImport.kind(item.kind) === "DDL" ? ui.text("后截止") : ui.text("后开始")}</small>`;
+    const rows = items => items.map(item => `
+      <li><div><b>${esc(item.title)}</b><span>${details(item)}</span></div><strong>${countdown(item)}</strong></li>
+    `).join("");
+    const options = Object.entries(upcomingTypes).map(([value, label]) =>
+      `<option value="${value}" ${selected === value ? "selected" : ""}>${ui.text(label)}</option>`).join("");
+    const chevron = '<svg class="study-upcoming-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>';
+    const previous = $("studyUpcoming");
+    const sameUser = previous?.dataset.owner === state.user.id;
+    const open = sameUser && previous.open;
+    const moreOpen = open && previous.querySelector(".study-upcoming-more")?.open;
+    const typeLabel = selected === "ALL" ? "" : " · " + ui.text(upcomingTypes[selected]);
+    const headline = ui.html`
+      <div><span>${ui.text("最近要做")}${typeLabel}</span><b>${due ? esc(due.title) : ui.text("当前筛选下没有安排")}</b>${due ? `<p>${details(due)}</p>` : ""}</div>
+      ${due ? `<strong>${countdown(due)}</strong>` : ""}
+    `;
+
+    const preview = later.slice(0, 3);
+    const remaining = later.slice(3);
     return ui.html`
-      <section class="deadline-banner" data-page="schedule">
-        <div><span>最近要做</span><b>${esc(due.title)}</b><p>${esc([due.course, formatDate(due.startsAt), due.location].filter(Boolean).join(" · "))}</p></div>
-        <strong><span data-countdown="${esc(due.startsAt)}">${esc(dueText(due.startsAt))}</span><small>${scheduleImport.kind(due.kind) === "DDL" ? ui.text("后截止") : ui.text("后开始")}</small></strong>
-      </section>
+      <details id="studyUpcoming" class="study-upcoming" data-owner="${esc(state.user.id)}" ${open ? "open" : ""}>
+        <summary class="deadline-banner study-upcoming-summary">${headline}${chevron}</summary>
+        <div class="study-upcoming-panel">
+          ${preview.length ? `<ul>${rows(preview)}</ul>` : ""}
+          ${remaining.length ? ui.html`
+            <details class="study-upcoming-more" ${moreOpen ? "open" : ""}>
+              <summary><span>展开全部任务</span><span>收起其余任务</span>${chevron}</summary>
+              <ul>${rows(remaining)}</ul>
+            </details>
+          ` : ""}
+          <div class="study-upcoming-footer">
+            <a href="/app?page=schedule" data-page="schedule">前往日程</a>
+            <select id="studyUpcomingType" aria-label="${ui.text("日程范围")}">${options}</select>
+          </div>
+        </div>
+      </details>
     `;
   }
 
   const studyModeStorageKey = () => `studybridge.studyMode.${state.user.id}.${state.activeCourseId}${state.activeConversationId === "default" ? "" : `.${state.activeConversationId}`}`;
   const studyThinkingStorageKey = () => `studybridge.studyThinking.${state.user.id}`;
+  const canUseAdvancedThinking = () => studyThinking.canUseAdvanced(state.user.role, state.user.membershipTier);
 
   function studyThinkingEffort() {
     const key = studyThinkingStorageKey();
@@ -1243,7 +1285,8 @@
     if (!value) {
       try { value = localStorage.getItem(key); } catch { /* Storage may be disabled. */ }
     }
-    return Object.hasOwn(studyThinkingChoices, value) ? value : "auto";
+    if (!Object.hasOwn(studyThinking.levels, value)) return studyThinking.defaultLevel;
+    return studyThinking.levels[value].plusOnly && !canUseAdvancedThinking() ? studyThinking.highestFreeLevel : value;
   }
 
   function loadStudyMode() {
@@ -1311,6 +1354,37 @@
     panel.refreshFiles();
   }
 
+  const dictation = window.StudyBridgeScheduleVoice.createDictation({
+    current: () => state.user && studyWorkspaceVisible() ? studyReplyKey() : null,
+    input: () => $("chatInput"),
+    async transcribe(blob, signal) {
+      blob = await window.StudyBridgeScheduleVoice.prepareSpeech(blob);
+      signal.throwIfAborted();
+      if (!blob) throw new Error(ui.text("未录到语音，请重试。"));
+      const extension = blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : "webm";
+      const file = new File([blob], `voice.${extension}`, { type: blob.type });
+      const [body] = await readFiles([file], 8 * 1024 * 1024);
+      signal.throwIfAborted();
+      if (!isGeneralChat()) body.courseName = state.courses.find(course => course.id === state.activeCourseId)?.name;
+      return (await api("/api/study/transcribe", { method: "POST", body, signal })).text;
+    },
+    update({ phase, message, retry }) {
+      const mic = root.querySelector(".study-mic");
+      if (!mic) return;
+      const active = phase !== "idle";
+      mic.dataset.phase = phase;
+      mic.title = ui.text(phase === "recording" ? "结束录音" : phase === "transcribing" ? "取消转写" : active ? "取消录音" : "语音输入");
+      mic.setAttribute("aria-label", mic.title);
+      const status = root.querySelector(".study-voice-status");
+      status.hidden = !message;
+      status.querySelector("span").textContent = ui.text(message);
+      status.querySelector('[data-action="retry-voice"]').hidden = !retry;
+      const send = root.querySelector('.compose-row [data-action="send-chat"]');
+      if (send) send.disabled = studySendBlocked() || active;
+    }
+  });
+  window.addEventListener("pagehide", dictation.cancel);
+
   function rememberComposer(edited = false) {
     const input = $("chatInput");
     if (!input || !state.user || input.dataset.draftKey !== studyReplyKey()) return;
@@ -1334,6 +1408,7 @@
 
   function composerHtml() {
     const thinkingEffort = studyThinkingEffort();
+    const advancedThinking = canUseAdvancedThinking();
     return ui.html`
       <footer class="composer composer-light" data-chat-dropzone="true">
         <div class="study-toolbar${isGeneralChat() ? " general-toolbar" : ""}">
@@ -1351,10 +1426,17 @@
           <textarea id="chatInput" rows="1" placeholder="输入问题…" aria-label="问题"></textarea>
           <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
           <input id="chatFile" class="hidden" type="file" multiple accept="${SUPPORTED_UPLOAD_ACCEPT},*/*">
-          <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort">
-            ${Object.entries(studyThinkingChoices).map(([effort, label]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""}>${esc(ui.text(label))}</option>`).join("")}
+          <div class="study-input-tools"><label class="study-thinking-control" title="思考强度"><select id="studyThinkingEffort" aria-label="思考强度">
+            ${Object.entries(studyThinking.levels).map(([effort, { label, plusOnly }]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""} ${plusOnly && !advancedThinking ? "disabled" : ""}>${esc(ui.text(label))}</option>`).join("")}
           </select></label>
+          <button type="button" class="study-mic" data-action="study-voice" aria-label="语音输入" title="语音输入">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>
+          </button></div>
           <button class="send" data-action="${activeStudyTask() ? "stop-study-task" : activeStudyReply() ? "stop-chat" : "send-chat"}" ${studySendBlocked() ? "disabled" : ""} ${activeStudyReply() || activeStudyTask() ? ui.text('title="正在生成，点击停止" aria-label="停止生成"') : ui.text('aria-label="发送"')}>${sendButtonContent(Boolean(activeStudyReply() || activeStudyTask()))}</button>
+        </div>
+        <div class="study-voice-status" hidden><span role="status"></span>
+          <button type="button" data-action="retry-voice">重试转写</button>
+          <button type="button" data-action="cancel-voice">取消</button>
         </div>
         ${selectedUploadFilesHtml()}
       </footer>
@@ -1528,7 +1610,7 @@
     send.dataset.action = action;
     send.title = pending ? ui.message`${ui.text(replyPhases[activeStudyReply()?.assistant.phase] || "正在生成")}，点击停止` : ui.text("发送");
     send.setAttribute("aria-label", pending ? ui.text("停止生成") : ui.text("发送"));
-    send.disabled = studySendBlocked();
+    send.disabled = studySendBlocked() || (!pending && dictation.active);
     if (!pending) updateStudySummaryButton();
   }
 
@@ -1559,7 +1641,7 @@
     if (send) {
       const task = activeStudyTask(), reply = activeStudyReply(), action = task ? "stop-study-task" : reply ? "stop-chat" : "send-chat";
       if (send.dataset.action !== action) send.innerHTML = sendButtonContent(Boolean(task || reply));
-      send.disabled = studySendBlocked();
+      send.disabled = studySendBlocked() || (!task && !reply && dictation.active);
       send.dataset.action = action; send.setAttribute("aria-label", ui.text(task || reply ? "停止生成" : "发送")); send.title = ui.text(task || reply ? "停止生成" : "发送");
     }
   }
@@ -1587,12 +1669,14 @@
   }
 
   async function sendStudyChat(practice = null) {
+    if (!practice && dictation.active) return;
     if (studySendBlocked() || activeStudyReply() || activeStudyTask()) {
       if (practice) throw new Error(ui.text("请等待当前回复完成，再提交试卷。"));
       return;
     }
     if (!state.activeCourseId) throw new Error(ui.text("请先选择或新增课程，然后再提问。"));
     const input = $("chatInput");
+    if (!practice) dictation.cancel();
     const text = practice ? ui.text(practice.action === "submit" ? "提交了模拟试卷。" : "请逐题详细解析这份模拟试卷。") : input?.value || "";
     const files = practice ? [] : [...state.uploadFiles];
     if (!text.trim() && !files.length) throw new Error(ui.text("请输入问题或上传文件。"));
@@ -3080,10 +3164,14 @@
   }
 
   function nextDue() {
+    return upcomingScheduleItems()[0] || null;
+  }
+
+  function upcomingScheduleItems() {
     const now = Date.now();
     return (state.scheduleItems || [])
       .filter((item) => !item.untimed && !scheduleImport.completion(item, now).completedAt && item.startsAt && new Date(item.startsAt).getTime() >= now)
-      .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt))[0] || null;
+      .sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt));
   }
 
   function parseScheduleDoc(doc, course) {
@@ -4321,6 +4409,9 @@
         }
         return;
       }
+      if (action === "study-voice") return dictation.toggle();
+      if (action === "cancel-voice") return dictation.cancel();
+      if (action === "retry-voice") return dictation.retry();
       if (action === "send-chat") {
         await sendStudyChat();
         return;
@@ -5006,6 +5097,7 @@
   root.addEventListener("change", () => queueMicrotask(saveScheduleDraft));
 
   function render() {
+    if (!state.user || state.page !== "study" || state.mode !== "student") dictation.cancel();
     const studyToolPreview = $("studyToolPreview");
     if (studyToolPreview?.open && !isStudyToolPreviewCurrent(studyToolPreview)) studyToolPreview.close();
     window.StudyBridgeStudySource?.sync(state.user && state.page === "study" ? studyReplyKey() : null);
@@ -5137,6 +5229,7 @@
     if (samePage && adminWorkspace && previousAdminWorkspace) {
       adminWorkspace.scrollTop = previousAdminScroll;
     }
+    dictation.sync();
     const chat = root.querySelector(".study-workspace .chat-area");
     if (chat) {
       const library = root.querySelector(".chat-file-library");
@@ -5361,6 +5454,9 @@
   }
 
   document.addEventListener("click", async (event) => {
+    const upcoming = $("studyUpcoming");
+    if (upcoming?.open && !upcoming.contains(event.target)) upcoming.open = false;
+
     const citation = event.target.closest("a[data-study-source]");
     if (citation) {
       event.preventDefault();
@@ -5419,6 +5515,13 @@
   }, true);
 
   document.addEventListener("change", (event) => {
+    if (event.target.id === "studyUpcomingType") {
+      const selected = event.target.value;
+      try { localStorage.setItem(upcomingKey(), selected); } catch { /* Still filter this view. */ }
+      $("studyUpcoming").outerHTML = upcomingBanner(selected);
+      $("studyUpcomingType")?.focus({ preventScroll: true });
+      return;
+    }
     if (event.target === $("docFile")) {
       const files = Array.from(event.target.files);
       event.target.value = "";
@@ -5499,7 +5602,10 @@
     }
     if (event.target?.id === "studyThinkingEffort" && state.user) {
       const effort = event.target.value;
-      if (!Object.hasOwn(studyThinkingChoices, effort)) return;
+      if (!Object.hasOwn(studyThinking.levels, effort) || (studyThinking.levels[effort].plusOnly && !canUseAdvancedThinking())) {
+        event.target.value = studyThinkingEffort();
+        return;
+      }
       const key = studyThinkingStorageKey();
       studyThinkingByAccount.set(key, effort);
       try { localStorage.setItem(key, effort); } catch { /* Keep the selection for this session. */ }
@@ -5559,6 +5665,15 @@
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      const upcoming = event.target.closest?.("#studyUpcoming[open]");
+      if (upcoming) {
+        event.preventDefault();
+        upcoming.open = false;
+        upcoming.querySelector("summary").focus({ preventScroll: true });
+        return;
+      }
+    }
     if (!state.user && state.authMode === "reset" && event.key === "Enter" && !event.isComposing
       && event.target?.matches?.(".auth-card input")) {
       event.preventDefault();
@@ -5570,7 +5685,7 @@
       if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
       event.preventDefault();
       if (event.repeat || !state.user || state.page !== "study" || studySendBlocked() || activeStudyReply() || activeStudyTask()) return;
-      if (!event.target.value.trim() && !state.uploadFiles.length) return;
+      if (dictation.active || (!event.target.value.trim() && !state.uploadFiles.length)) return;
       root.querySelector('[data-action="send-chat"]')?.click();
       return;
     }
@@ -5594,7 +5709,16 @@
 
   function applyMembership(tier) {
     if (!state.user || !["standard", "plus", "pro"].includes(tier)) return;
-    if (state.user.membershipTier !== tier) { state.user = { ...state.user, membershipTier: tier }; membershipGeneration++; }
+    if (state.user.membershipTier !== tier) {
+      state.user = { ...state.user, membershipTier: tier };
+      membershipGeneration++;
+      const select = $("studyThinkingEffort");
+      if (select) {
+        const advancedThinking = canUseAdvancedThinking();
+        for (const option of select.options) option.disabled = Boolean(studyThinking.levels[option.value]?.plusOnly && !advancedThinking);
+        select.value = studyThinkingEffort();
+      }
+    }
     root.querySelectorAll("[data-current-membership]").forEach((badge) => { badge.dataset.membership = tier; badge.textContent = ui.membershipLabel(tier); });
     appearanceController.refreshMembership(tier);
   }
@@ -5714,6 +5838,10 @@
         $("scheduleCalendarView").innerHTML = parts.calendar;
         if ($("scheduleAgendaView")) $("scheduleAgendaView").innerHTML = parts.agenda;
       }
+    }
+    const firstTimer = root.querySelector(".study-upcoming-summary [data-countdown]");
+    if (firstTimer && new Date(firstTimer.dataset.countdown).getTime() <= Date.now()) {
+      $("studyUpcoming").outerHTML = upcomingBanner();
     }
     root.querySelectorAll("[data-countdown]").forEach((element) => {
       element.textContent = dueText(element.dataset.countdown);

@@ -168,16 +168,18 @@ async function checkSlidesOpening(page, base) {
 async function checkStudyComposerLayout(page) {
   const row = page.locator(".study-workspace .composer-light .compose-row");
   const effort = row.locator("#studyThinkingEffort");
-  const [input, attach, choice, send] = await Promise.all(
-    ["#chatInput", ".attach", ".study-thinking-control", ".send"].map(selector => row.locator(selector).boundingBox())
+  const [input, attach, choice, mic, send] = await Promise.all(
+    ["#chatInput", ".attach", ".study-thinking-control", ".study-mic", ".send"].map(selector => row.locator(selector).boundingBox())
   );
-  assert.ok(input && attach && choice && send, "The input and all three controls must be visible");
+  assert.ok(input && attach && choice && mic && send, "The input and four controls must be visible");
+  assert.ok(choice.x + choice.width <= mic.x && mic.x + mic.width <= send.x, "Microphone fits between effort and send");
+  assert.doesNotMatch(await effort.textContent(), /Plus/);
   const compact = await page.evaluate(() => matchMedia("(min-width:901px) and (pointer:fine)").matches);
   const phone = await page.evaluate(() => matchMedia("(max-width:700px)").matches);
-  if (compact || phone) {
+  if (compact || (phone && page.viewportSize().width > 360)) {
     assert.ok(attach.x + attach.width <= input.x && input.x + input.width <= choice.x
       && choice.x + choice.width <= send.x, "Compact controls share one row without overlap");
-    for (const control of [attach, choice, send])
+    for (const control of [attach, choice, mic, send])
       assert.ok(Math.abs(input.y + input.height - control.y - control.height) < 2, "Compact controls align with the input");
 
     const chat = page.locator(".study-workspace .chat-area");
@@ -294,8 +296,25 @@ async function checkHeavyCourse(page, context, base) {
     const chooser = page.waitForEvent("filechooser");
     await page.locator('[data-action="pick-course-file"]').click();
     await (await chooser).setFiles({ name: "sidebar-check.txt", mimeType: "text/plain", buffer: Buffer.from("Materials belong to this course.") });
-    await materials.locator(".study-material-open").filter({ hasText: "sidebar-check.txt" }).waitFor();
+    const uploaded = materials.locator(".study-material-entry").filter({ hasText: "sidebar-check.txt" });
+    await uploaded.waitFor();
     await materials.locator("#docFile:enabled").waitFor();
+    const remove = uploaded.locator('[data-action="delete-study-material"]');
+    const confirmation = page.locator(".study-course-dialog");
+    await remove.click();
+    assert.match(await confirmation.locator("header p").textContent(), /sidebar-check\.txt/);
+    await confirmation.locator("[data-study-dialog-cancel]").click();
+    await confirmation.waitFor({ state: "hidden" });
+    assert.equal(await uploaded.count(), 1);
+    await remove.click();
+    await confirmation.locator('button[type="submit"]').click();
+    await uploaded.waitFor({ state: "detached" });
+    assert.equal(await materials.getAttribute("open"), "");
+    assert.equal(await materials.locator(".section-title span").textContent(), "24");
+    assert.equal(await page.locator("[data-material-count]").textContent(), "24");
+    assert.equal(await input.inputValue(), "Draft while materials load");
+    const remaining = await context.request.get(base + route + "?summary=1");
+    assert.equal((await remaining.json()).documents.length, 24);
     const transfer = await page.evaluateHandle(() => {
       const data = new DataTransfer();
       for (const name of ["lecture-drop.txt", "tutorial-drop.txt"]) data.items.add(new File(["Course reading"], name, { type: "text/plain" }));
@@ -308,12 +327,12 @@ async function checkHeavyCourse(page, context, base) {
     await materials.locator("#docText").dispatchEvent("dragover", { dataTransfer: transfer });
     assert.equal(await materials.evaluate(node => getComputedStyle(node).outlineStyle), "solid");
     await materials.locator("#docText").dispatchEvent("drop", { dataTransfer: transfer });
-    await materials.locator(".study-material-open").filter({ hasText: "tutorial-drop.txt" }).waitFor();
+    await materials.locator(".study-material-entry").filter({ hasText: "tutorial-drop.txt" }).waitFor();
     const stored = await context.request.get(base + route + "?summary=1");
     const records = (await stored.json()).documents;
-    for (const name of ["sidebar-check.txt", "lecture-drop.txt", "tutorial-drop.txt"]) assert.equal(records.filter(doc => doc.title === name).length, 1);
+    for (const name of ["lecture-drop.txt", "tutorial-drop.txt"]) assert.equal(records.filter(doc => doc.title === name).length, 1);
     assert.equal(await input.inputValue(), "Draft while materials load");
-    assert.equal(await materials.locator(".section-title span").textContent(), "27");
+    assert.equal(await materials.locator(".section-title span").textContent(), "26");
     assert.equal(await attachments.count(), beforeAttachments);
     await transfer.dispose();
     await page.reload();
@@ -379,6 +398,19 @@ async function checkMobileNavigation(browser, base) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     await signUp(context, base, "Navigation");
+    await context.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => ({
+        getTracks: () => [{ stop() { window.micReleased = true; } }]
+      });
+      window.MediaRecorder = class {
+        start() { this.state = "recording"; }
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable({ data: new Blob(["fixture"]) });
+          queueMicrotask(() => this.onstop());
+        }
+      };
+    });
     const page = await context.newPage();
     await page.goto(base + "/app");
     const study = page.locator('.sidebar [data-page="study"]');
@@ -397,6 +429,16 @@ async function checkMobileNavigation(browser, base) {
     await draft.waitFor();
     await page.locator(".course-chat-status").waitFor({ state: "hidden" });
     await checkStudyComposerLayout(page);
+    const mic = workspace.locator(".study-mic");
+    await page.route("**/api/study/transcribe", route => route.fulfill({ json: { text: "MAT137 的极限" } }));
+    await draft.fill("解释");
+    await mic.tap();
+    await workspace.locator('.study-mic[data-phase="recording"]').waitFor();
+    assert.ok(await workspace.locator(".compose-row .send").isDisabled());
+    await mic.tap();
+    await page.waitForFunction(() => document.querySelector("#chatInput").value === "解释MAT137 的极限", null, { timeout: 5000 });
+    assert.ok(await page.evaluate(() => window.micReleased));
+    await draft.fill("");
     const shortcuts = workspace.locator(".general-toolbar .quick-prompts");
     const help = workspace.locator(".product-help-launch");
     await help.waitFor();
@@ -421,7 +463,10 @@ async function checkMobileNavigation(browser, base) {
         for (const entry of entries) if (entry.oldValue !== node.dataset.mobileView) window.studyViewChanges.push(node.dataset.mobileView);
       }).observe(node, { attributes: true, attributeOldValue: true, attributeFilter: ["data-mobile-view"] });
     });
+    await mic.tap();
+    await workspace.locator('.study-mic[data-phase="recording"]').waitFor();
     await directory.tap();
+    assert.equal(await mic.getAttribute("data-phase"), "idle");
     await back.tap();
     await page.waitForURL(menuUrl);
     await study.waitFor();

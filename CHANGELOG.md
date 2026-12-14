@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Local backup and recovery (step 02A)
+
+- Include creative outputs, reference files and pending classroom imports in scheduled and pre-release local backups. Verify files against a per-snapshot inventory before reporting a scheduled backup as ready.
+- Check local backup inputs and disk space before stopping the application. Limit the stopped-service backup command to 120 seconds.
+- Add [verification and isolated recovery commands](docs/local-backup.md) for the new local snapshot format. Recovery writes to a new directory and leaves the live database and configuration untouched.
+
 ## 1.40.2 — 2026-12-12 — Restore previous Study reply policy
 
 - PATCH from AWS 1.40.1 (`ef83d02`). Restore the previously shipped Study reply policy after a live Quick comparison selected the wrong option in its opening recommendation. Keep testing the revised policy in private beta.

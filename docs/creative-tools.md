@@ -188,10 +188,14 @@ private/no-store caching and content-disposition headers; only PDF/PNG/MP4 previ
 requests can be inline. Delete removes that job's files without touching other
 accounts or versions. Cancel/failure removes partial saved output.
 
-Back up both the database and its sibling `creative-files` directory for a full
-local artifact backup. Existing scheduled JSON database backups alone do not
-include these binary files. Keep all private storage, verification outputs,
-credentials and backup files out of Git and deployment source archives.
+Keep each local snapshot together with its material and asset directories.
+The proposed [local backup format](local-backup.md) includes creative outputs
+and reference files in both scheduled and pre-release snapshots. It checks
+ready jobs against the archived files or their legacy material records. Older
+scheduled JSON snapshots may lack creative binaries. Verify their coverage
+separately before relying on them for recovery. Keep all private storage,
+verification outputs, credentials and backups out of Git and deployment
+source archives.
 
 ## API
 

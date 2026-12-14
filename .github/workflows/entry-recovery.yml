@@ -10,6 +10,7 @@ on:
       - 'scripts/check-remediation-compatibility.py'
       - 'tests/browser/step10-study.cjs'
       - 'tests/browser/today-checklist.cjs'
+      - 'scripts/desktop-notes-preview.cjs'
       - 'tests/browser/study-drafts.cjs'
       - 'tests/browser/study-progress.cjs'
       - 'tests/browser/entry-baseline.cjs'

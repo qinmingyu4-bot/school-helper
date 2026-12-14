@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study retry reporting
+
+- Count the first calls of a manual retry, distinguish them from automatic retries, and keep never-run batches out of retry totals. Show the breakdown in the developer console without changing allowances or prices.
+
 ## Unreleased — Study review recovery
 
 - Save private worked solutions before independent review. Recheck matching drafts after a timeout or restart, keep verified answers, and pause affected batches on checkpoint failures. Keep selected PDF pages stable across restarts.

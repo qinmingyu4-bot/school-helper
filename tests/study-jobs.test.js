@@ -483,3 +483,51 @@ test("a stale writer cannot replace or remove another attempt's private draft", 
   await discard(f.db, job, batch, "STUDYRESULT#job#draft#b1");
   assert.equal(await read(f.db, job, current, ["v1"], "key"), "original");
 });
+
+test("manual retry followed by automatic retry keeps untouched dependent batches initial", async t => {
+  const { attempt } = require("../lib/study-recovery");
+  const seen = [];
+  const f = await fixture(t, {
+    plan(messages) {
+      const { questions } = JSON.parse(messages[1].content);
+      return JSON.stringify({ questions: questions.map(({ id }) => ({ id, queries: ["cost"], dependsOn: id === "q6" ? ["q1"] : [] })) });
+    },
+    fail: (id, n) => id === "q1" && n <= 3,
+    inspectAnswer(request) {
+      const ctx = attempt.getStore();
+      for (const q of request.questions) seen.push([q.id, ctx.kind, ctx.retry]);
+    }
+  });
+  const api = f.service(), job = await api.create(f.context, f.detected, "retry-dependent");
+  const read = () => api.get("alice", "math", job.id);
+  const partial = await waitFor(read, j => j.status === "partial");
+  assert.equal(partial.batches.find(b => b.allIds.includes("q6")).attempts, 0);
+  await Promise.all([api.retry(partial), api.retry(partial)]);
+  await waitFor(read, j => j.status === "completed");
+  assert.deepEqual(seen.filter(([id]) => id === "q1"), [
+    ["q1", "initial", false], ["q1", "automatic", true], ["q1", "manual", true], ["q1", "automatic", true]
+  ]);
+  assert.deepEqual(seen.filter(([id]) => id === "q6"), [["q6", "initial", false]]);
+  assert.equal(seen.filter(([,kind]) => kind === "manual").length, 1);
+});
+
+test("retrying planning does not relabel the first solution batches", async t => {
+  const { attempt } = require("../lib/study-recovery");
+  const plans = [], batches = [];
+  const f = await fixture(t, {
+    plan(messages) {
+      const ctx = attempt.getStore();
+      plans.push([ctx.kind, ctx.retry, ctx.batchId]);
+      if (plans.length === 1) throw Object.assign(Error("本周 AI 额度不足"), { usageError: true });
+      const { questions } = JSON.parse(messages[1].content);
+      return JSON.stringify({ questions: questions.map(({ id }) => ({ id, queries: ["cost"], dependsOn: [] })) });
+    },
+    inspectAnswer() { batches.push(attempt.getStore().kind); }
+  });
+  const api = f.service(), job = await api.create(f.context, f.detected, "manual-plan-retry");
+  const read = () => api.get("alice", "math", job.id);
+  await api.retry(await waitFor(read, j => j.status === "failed"));
+  await waitFor(read, j => j.status === "completed");
+  assert.deepEqual(plans, [["initial", false, "plan"], ["manual", true, "plan"]]);
+  assert.deepEqual(batches, Array(4).fill("initial"));
+});

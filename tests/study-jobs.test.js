@@ -28,10 +28,12 @@ async function fixture(t, options = {}) {
   ];
   function service() {
     const value = createStudyJobs({ db, index: createStudyIndex({ db }), loadSources, loadVisual: options.loadVisual || (async () => null), tickMs: 10, leaseMs: 2000, batchTimeoutMs: 3000,
+      resolveThinkingEffort: options.resolveThinkingEffort,
       learningInstruction: () => "Use Chinese explanations and English final answers.",
       saveQuestion: async (context) => {
         const attachmentRef = await db.saveChatAttachments(context.user.id, context.course.id, context.messageId, context.attachments, `CHAT#${context.createdAt}#${context.messageId}`);
         return db.saveStudyMessage({ id: context.messageId, userId: context.user.id, courseId: context.course.id, conversationId: context.conversationId,
+          fileReferences: context.fileReferences, displayText: context.displayText,
           role: "user", content: context.message, attachmentRef, studyJobId: context.studyJobId, createdAt: context.createdAt });
       },
       finalize: (job, content, interrupted) => db.saveStudyMessage({ id: job.assistantId, userId: job.userId, courseId: job.courseId, conversationId: job.conversationId,
@@ -92,6 +94,88 @@ test("failed questions retry without re-solving completed questions; repeated ac
   assert.equal((await f.db.listChatAttachmentGroups("alice", "math", "default")).length, 1);
   assert.equal((await f.db.listMessages("alice", "math", Infinity, "default")).filter((message) => message.role === "user").length, 1);
 });
+test("saved-file chips and effort survive interrupted acceptance, with distinct retries and current access on restart", async t => {
+  const checks = [], efforts = [];
+  const f = await fixture(t, {
+    resolveThinkingEffort(userId, effort) {
+      checks.push([userId, effort]);
+      return require("../public/study-thinking").highestFreeLevel; // Plus expired before recovery.
+    },
+    inspectAnswer: (_request, _files, effort) => efforts.push(effort)
+  });
+  const { db, context } = f;
+  // Two uploads with the same name and content must still have distinct identities.
+  const attachmentRef = await db.saveChatAttachments("alice", "math", "saved", [context.attachments[0], context.attachments[0]]);
+  await db.saveStudyMessage({ id: "saved", userId: "alice", courseId: "math", conversationId: "default",
+    role: "user", content: "Save papers", attachmentRef, createdAt: new Date().toISOString() });
+  const files = require("../lib/chat-file-library");
+  const selected = async number => {
+    const [file] = await files.resolve(db, "alice", context.course, "default", context.message, [number]);
+    return { chip: { name: file.originalName, number }, detected: detectSet({ message: context.message, sources: [file] }) };
+  };
+  const one = await selected(1), two = await selected(2);
+  assert.notDeepEqual(one.detected.sourceIds, two.detected.sourceIds);
+  const request = { ...context, attachments: [], fileReferences: [two.chip], displayText: context.message, thinkingEffort: "max" };
+  const first = f.service();
+  await first.stop(); // Leave only the submission path running until the replacement worker starts.
+  const save = db.saveStudyMessage.bind(db);
+  db.saveStudyMessage = async () => { throw Error("interrupted acceptance"); };
+  await assert.rejects(first.create(request, two.detected, "file-request"), /interrupted acceptance/);
+  db.saveStudyMessage = save;
+  const original = await first.create(request, two.detected, "file-replay");
+  assert.equal(original.status, "accepting");
+  await assert.rejects(first.create({ ...request, fileReferences: [one.chip] }, two.detected, "file-request"), { statusCode: 409 });
+  await assert.rejects(first.create({ ...request, thinkingEffort: "high" }, two.detected, "file-replay"), { statusCode: 409 });
+  await assert.rejects(first.create(request, one.detected, "file-new-paper"), { statusCode: 409 });
+  const next = f.service();
+  const done = await waitFor(() => next.get("alice", "math", original.id), job => job.status === "completed");
+  assert.equal((await next.create(request, two.detected, "file-replay")).id, done.id);
+  const input = await db.readMaterial("alice", "math", "STUDYINPUT#" + done.id);
+  assert.deepEqual(input.detected.sourceIds, two.detected.sourceIds);
+  const messages = (await db.listMessages("alice", "math", Infinity, "default")).filter(row => row.studyJobId === done.id);
+  assert.equal(messages.length, 2);
+  const question = messages.find(row => row.role === "user");
+  assert.deepEqual(question.fileReferences, [two.chip]);
+  assert.equal(question.displayText, context.message);
+  assert.equal((await db.listChatAttachmentGroups("alice", "math", "default")).length, 1);
+  assert.deepEqual(checks, done.batches.map(() => ["alice", "max"]));
+  assert.deepEqual(efforts, done.batches.map(() => "high"));
+  assert.equal(f.calls.size, 20);
+  assert.ok([...f.calls.values()].every(n => n === 1));
+});
+
+test("a changed entitlement cannot silently publish or re-solve an interrupted advanced draft", async t => {
+  let plus = true, reviewing = false;
+  const efforts = [];
+  const f = await fixture(t, {
+    resolveThinkingEffort: (_userId, effort) => plus ? effort : "high",
+    inspectAnswer: (request, _files, effort) => { if (request.questions.some(q => q.id === "q1")) efforts.push(effort); },
+    verify: async (messages, _files, signal) => {
+      const { proposedAnswers } = JSON.parse(messages[1].content);
+      if (plus && proposedAnswers.some(q => q.id === "q1")) {
+        reviewing = true;
+        await delay(30000, undefined, { signal });
+      }
+      return JSON.stringify({ checks: proposedAnswers.map(({ id }) => ({ id, valid: true })) });
+    }
+  });
+  const first = f.service();
+  const created = await first.create({ ...f.context, thinkingEffort: "xhigh" }, f.detected, "effort-restart");
+  await waitFor(() => first.get("alice", "math", created.id), job => reviewing && job.batches[1]?.status === "done");
+  await first.stop();
+  plus = false;
+  const next = f.service(), get = () => next.get("alice", "math", created.id);
+  const paused = await waitFor(get, job => job.status === "partial");
+  const view = await next.publicJob(paused);
+  assert.equal(view.completed, 15);
+  assert.doesNotMatch(view.content, /final answer for q1\(/);
+  assert.deepEqual(efforts, ["xhigh"]);
+  await next.retry(paused);
+  await waitFor(get, job => job.status === "completed");
+  assert.deepEqual(efforts, ["xhigh", "high"]);
+  assert.equal(f.calls.get("q6"), 1);
+});
+
 test("restart resumes unfinished groups while preserving completed results, and cancel stops work without losing progress", async (t) => {
   const observedEfforts = [];
   const f = await fixture(t, { delay: (questions) => questions[0].id === "q1" ? 20 : 500,
@@ -315,8 +399,10 @@ test("planning allowance errors stop without falling back to unmetered answers",
 
 test("review allowance exhaustion withholds unverified answers and retry retains completed batches", async (t) => {
   let exhausted = true;
+  const reviews = [];
   const f = await fixture(t, { verify: async (messages) => {
     const input = JSON.parse(messages[1].content);
+    if (input.proposedAnswers.some(q => q.id === "q1")) reviews.push(input);
     if (exhausted && input.proposedAnswers.some((answer) => answer.id === "q1")) throw Object.assign(new Error("本周 AI 额度不足"), { usageError: true, statusCode: 429 });
     return JSON.stringify({ checks: input.proposedAnswers.map(({ id }) => ({ id, valid: true })) });
   } });
@@ -327,7 +413,9 @@ test("review allowance exhaustion withholds unverified answers and retry retains
   assert.equal(f.calls.get("q1"), 1); assert.match(partial.error, /额度不足/);
   exhausted = false; await service.retry(partial);
   await waitFor(() => service.get("alice", "math", job.id), (job) => job.status === "completed");
-  assert.equal(f.calls.get("q1"), 2); assert.equal(f.calls.get("q6"), 1);
+  assert.equal(reviews.length, 2);
+  assert.deepEqual(reviews[1], reviews[0]);
+  assert.equal(f.calls.get("q1"), 1); assert.equal(f.calls.get("q6"), 1);
 });
 
 test("a Word problem set keeps the text and both labelled figures through planning, solving and review", async (t) => {
@@ -380,4 +468,150 @@ for (const rejectDraft of [false, true]) test("restart during review rechecks th
   assert.equal(reviews, rejectDraft ? 3 : 2);
   assert.equal(f.calls.get("q1"), rejectDraft ? 2 : 1);
   assert.equal(f.calls.get("q2"), 1);
+});
+
+test("a failed checkpoint pauses only that batch and never publishes or automatically re-solves it", async t => {
+  const reviewed = [];
+  const f = await fixture(t, { verify: async messages => {
+    const { proposedAnswers } = JSON.parse(messages[1].content);
+    reviewed.push(...proposedAnswers.map(q => q.id));
+    return JSON.stringify({ checks: proposedAnswers.map(q => ({ id: q.id, valid: true })) });
+  } });
+  const write = f.db.writeMaterial.bind(f.db);
+  let failOnce = true;
+  f.db.writeMaterial = async (user, course, ref, value) => {
+    if (failOnce && ref.includes("#draft#b1:")) {
+      failOnce = false;
+      throw Error("simulated private storage outage");
+    }
+    return write(user, course, ref, value);
+  };
+  const api = f.service(), created = await api.create(f.context, f.detected, "draft-outage");
+  const get = () => api.get("alice", "math", created.id);
+  const partial = await waitFor(get, job => job.status === "partial");
+  const view = await api.publicJob(partial);
+  assert.equal(view.completed, 15);
+  assert.match(view.error, /已暂停/);
+  assert.doesNotMatch(JSON.stringify(view), /final answer for q1\(|private storage|#draft#/);
+  assert.equal(f.calls.get("q1"), 1);
+  assert.equal(reviewed.includes("q1"), false);
+  await api.retry(partial);
+  await waitFor(get, job => job.status === "completed");
+  assert.equal(f.calls.get("q1"), 2);
+  assert.equal(f.calls.get("q6"), 1);
+  assert.equal(reviewed.length, 20);
+  assert.equal(new Set(reviewed).size, 20);
+});
+
+for (const change of ["raw", "prompt", "read"]) test("draft recovery fails closed on " + change, async t => {
+  let reviews = 0;
+  const f = await fixture(t, { verify: async (messages, files, signal) => {
+    const { proposedAnswers } = JSON.parse(messages[1].content);
+    if (proposedAnswers.some(q => q.id === "q1") && ++reviews === 1) await delay(30000, undefined, { signal });
+    return JSON.stringify({ checks: proposedAnswers.map(q => ({ id: q.id, valid: true })) });
+  } });
+  const first = f.service(), created = await first.create(f.context, f.detected, "draft-change-" + change);
+  const get = () => f.db.getStudyJob("alice", "math", created.id);
+  await waitFor(() => reviews, n => n === 1);
+  await first.stop();
+  const ref = (await get()).batches[0].draft;
+  const read = f.db.readMaterial.bind(f.db);
+  assert.ok(ref);
+  if (change === "read") {
+    let failOnce = true;
+    f.db.readMaterial = async (...args) => {
+      if (failOnce && args[2] === ref) {
+        failOnce = false;
+        throw Error("temporary read failure");
+      }
+      return read(...args);
+    };
+  } else {
+    const id = change === "raw" ? ref : "STUDYINPUT#" + created.id;
+    const value = await read("alice", "math", id);
+    if (change === "raw") value.raw = value.raw.replace("Method", "Tampered");
+    else value.message += " Explain in more detail.";
+    await f.db.writeMaterial("alice", "math", id, value);
+  }
+  const second = f.service();
+  const paused = await waitFor(get, job => job.status === "partial");
+  assert.match(paused.error, /已暂停/);
+  assert.equal(reviews, 1);
+  assert.equal(f.calls.get("q1"), 1);
+  assert.doesNotMatch(JSON.stringify(await second.publicJob(paused)), /Tampered|final answer for q1\(|#draft#/);
+  await second.retry(paused);
+  const finished = await waitFor(get, job => job.status === "completed");
+  assert.equal(f.calls.get("q1"), change === "read" ? 1 : 2);
+  assert.equal(reviews, 2);
+  assert.doesNotMatch(JSON.stringify(await second.publicJob(finished)), /Tampered|#draft#/);
+  assert.ok(finished.batches.every(batch => !batch.draft));
+});
+
+test("a stale writer cannot replace or remove another attempt's private draft", async t => {
+  const { read, save, discard } = require("../lib/study-review-draft");
+  const f = await fixture(t);
+  const batch = { id: "b1", questionIds: ["q1"], token: "current", status: "running" };
+  const job = await f.db.saveStudyJob({ userId: "alice", courseId: "math", conversationId: "default", id: "job",
+    createdAt: new Date().toISOString(), status: "running", batches: [batch] });
+  const signal = new AbortController().signal;
+  const draft = await save(f.db, job, batch, ["v1"], "key", "original", signal);
+  const current = { ...batch, draft };
+  await assert.rejects(save(f.db, job, { ...batch, token: "late" }, ["v1"], "key", "late", signal), /expired/);
+  assert.equal((await f.db.getStudyJob("alice", "math", job.id)).batches[0].draft, draft);
+  assert.equal(await read(f.db, job, current, ["v1"], "key"), "original");
+  for (const changed of [{ id: "other" }, { courseId: "stats" }, { userId: "bob" }, { conversationId: "other" }]) {
+    assert.equal(await read(f.db, { ...job, ...changed }, current, ["v1"], "key"), null);
+  }
+  assert.equal(await read(f.db, job, current, ["v2"], "key"), null);
+  assert.equal(await read(f.db, job, { ...current, questionIds: ["q2"] }, ["v1"], "key"), null);
+  await discard(f.db, job, batch, "STUDYRESULT#job#draft#b1");
+  assert.equal(await read(f.db, job, current, ["v1"], "key"), "original");
+});
+
+test("manual retry followed by automatic retry keeps untouched dependent batches initial", async t => {
+  const { attempt } = require("../lib/study-recovery");
+  const seen = [];
+  const f = await fixture(t, {
+    plan(messages) {
+      const { questions } = JSON.parse(messages[1].content);
+      return JSON.stringify({ questions: questions.map(({ id }) => ({ id, queries: ["cost"], dependsOn: id === "q6" ? ["q1"] : [] })) });
+    },
+    fail: (id, n) => id === "q1" && n <= 3,
+    inspectAnswer(request) {
+      const ctx = attempt.getStore();
+      for (const q of request.questions) seen.push([q.id, ctx.kind, ctx.retry]);
+    }
+  });
+  const api = f.service(), job = await api.create(f.context, f.detected, "retry-dependent");
+  const read = () => api.get("alice", "math", job.id);
+  const partial = await waitFor(read, j => j.status === "partial");
+  assert.equal(partial.batches.find(b => b.allIds.includes("q6")).attempts, 0);
+  await Promise.all([api.retry(partial), api.retry(partial)]);
+  await waitFor(read, j => j.status === "completed");
+  assert.deepEqual(seen.filter(([id]) => id === "q1"), [
+    ["q1", "initial", false], ["q1", "automatic", true], ["q1", "manual", true], ["q1", "automatic", true]
+  ]);
+  assert.deepEqual(seen.filter(([id]) => id === "q6"), [["q6", "initial", false]]);
+  assert.equal(seen.filter(([,kind]) => kind === "manual").length, 1);
+});
+
+test("retrying planning does not relabel the first solution batches", async t => {
+  const { attempt } = require("../lib/study-recovery");
+  const plans = [], batches = [];
+  const f = await fixture(t, {
+    plan(messages) {
+      const ctx = attempt.getStore();
+      plans.push([ctx.kind, ctx.retry, ctx.batchId]);
+      if (plans.length === 1) throw Object.assign(Error("本周 AI 额度不足"), { usageError: true });
+      const { questions } = JSON.parse(messages[1].content);
+      return JSON.stringify({ questions: questions.map(({ id }) => ({ id, queries: ["cost"], dependsOn: [] })) });
+    },
+    inspectAnswer() { batches.push(attempt.getStore().kind); }
+  });
+  const api = f.service(), job = await api.create(f.context, f.detected, "manual-plan-retry");
+  const read = () => api.get("alice", "math", job.id);
+  await api.retry(await waitFor(read, j => j.status === "failed"));
+  await waitFor(read, j => j.status === "completed");
+  assert.deepEqual(plans, [["initial", false, "plan"], ["manual", true, "plan"]]);
+  assert.deepEqual(batches, Array(4).fill("initial"));
 });

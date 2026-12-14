@@ -38,6 +38,7 @@ test("hidden mobile Study coalesces incoming reply paints and restores the final
     root: { querySelector(selector) { queries++; return selector === ".study-workspace .chat-area" ? chat
       : selector === ".compose-row .send" ? send : selector.endsWith(" > div") ? null : message; } }
   });
+  vm.runInContext(source.slice(source.indexOf("  function studySendBlocked()"),source.indexOf("  async function confirmStudyStatus(")),context);
   vm.runInContext(source.slice(source.indexOf("  function studyWorkspaceVisible()"), source.indexOf("  function mergeStudyReply(")), context);
   const reply = { key: "alice/chat", user: { clientReplyId: "q" }, assistant: { content: "First", pending: true, clientReplyId: "a" } };
   context.scheduleStudyReply(reply);
@@ -64,12 +65,13 @@ function harness(defer = []) {
     communityChannel: "all", communityChoices: {}, activeClassmateId: "", classmateChatOpen: false };
   let formDraft = "";
   const context = vm.createContext({ ui: require("../public/i18n"), scheduleImport: require("../public/schedule-import"),
+    AbortController, window: { setTimeout, clearTimeout },
     state, URLSearchParams, root: { querySelector: () => null }, studyTasks: null, esc: (value) => String(value ?? ""),
     studyDrafts: drafts, studyReplyKey: (user = state.user.id, course = state.activeCourseId, conversation = state.activeConversationId) => JSON.stringify([user, course, conversation]),
     $: () => ({ value: formDraft }), mobileNavigation: { closeStudyPanel() {} },
     setPage(page) {
       if (page === "tools" && state.tool === "email") { page = "email"; state.tool = "docs"; }
-      state.page = state.mode === "admin" ? "admin" : ["study", "schedule", "tools", "email", "profile", "community", "classmates", "grades"].includes(page) ? page : "study";
+      state.page = state.mode === "admin" ? "admin" : ["study", "schedule", "tools", "email", "profile", "community", "classmates", "grades", "menu"].includes(page) ? page : "study";
     },
     render() { renders.push(state.page); formDraft = ""; },
     updateStudyMaterials() {}, updateStudySchedule() {},
@@ -89,6 +91,7 @@ function harness(defer = []) {
     }
   });
   const roles = source.slice(source.indexOf("  const isAdmin ="), source.indexOf("  const profile ="));
+  vm.runInContext(source.slice(source.indexOf("  async function apiWithTimeout("),source.indexOf("  async function confirmWorkspaceSession(")),context);
   vm.runInContext(`let pageLoadGeneration = 0, classmatesGeneration = 0;\n${roles}${loaders}`, context);
   vm.runInContext(source.slice(source.indexOf("  function courseFolderHtml("), source.indexOf("  // Patch only the folder:")), context);
   return { state, context, requests, notices, renders, storage, drafts, type: (text) => { formDraft = text; }, draft: () => formDraft };
@@ -177,6 +180,9 @@ test("a chat summary opens its saved Docs file once and leaves later navigation 
     h.state.page = "study";
     h.state.messages = [{ id: "saved-turn", content: "A saved study message." }];
     vm.runInContext(logic, h.context);
+    h.state.studyStatus="retry";
+    assert.equal(h.context.canSummarizeStudyChat(),false);
+    h.state.studyStatus="";
     const pending = h.context.summarizeStudyChat();
     await h.context.summarizeStudyChat();
     assert.equal(h.requests.length, 1);
@@ -670,6 +676,21 @@ test("failed speculative reads for a deleted saved chat cannot replace the resol
   assert.equal(h.state.studyHistoryError, "");
 });
 
+test("fallback from a deleted conversation restores only the destination draft attachments", async () => {
+  const h = harness();
+  Object.assign(h.state, { uploadFiles: [], docs: [], messages: [] });
+  const key = id => h.context.studyReplyKey("alice", "kept", id);
+  const oldFile = { name: "private.txt" }, correctFile = { name: "course.txt" };
+  h.drafts.set(key("removed"), { files: [oldFile], references: [{ number: 2 }] });
+  h.drafts.set(key("default"), { files: [correctFile], references: [{ number: 4 }] });
+  await h.context.selectConversation("kept", "removed");
+  assert.equal(h.state.activeConversationId, "default");
+  assert.equal(h.state.uploadFiles.length, 1);
+  assert.equal(h.state.uploadFiles[0], correctFile);
+  assert.equal(h.drafts.get(key("default")).references[0].number, 4);
+  assert.equal(h.drafts.get(key("removed")).files[0], oldFile);
+});
+
 test("a delayed directory read cannot hide a conversation after creation", async () => {
   const h = harness(["/api/courses/kept/conversations"]);
   const first = h.context.refreshCourseConversations("kept");
@@ -753,6 +774,31 @@ test("Study upcoming preview filters before taking three and keeps empty filters
   assert.match(render("EVENT"), /当前筛选下没有安排[\s\S]*studyUpcomingType[\s\S]*全部类型/);
 });
 
+test("closing the checklist during a save updates upcoming tasks and rejects pre-save reads", async () => {
+  const path = "/api/schedule/items";
+  const h = harness(["/api/schedule/manage", path]);
+  const item = { courseId: "kept", docId: "essay", title: "Essay", kind: "DDL", startsAt: "2026-12-16T20:00" };
+  Object.assign(h.state, { page: "study", scheduleItems: [item], dailyWriteRevision: 0 });
+  h.context.dailyChecklist = require("../public/daily-checklist");
+  h.context.root.querySelectorAll = () => [];
+  vm.runInContext(source.slice(source.indexOf("  const newDailyOptions ="), source.indexOf("  function isStudyToolPreviewCurrent(")), h.context);
+  vm.runInContext("studyDaily = {key: dailyPanelKey(), options: newDailyOptions()}", h.context);
+  const banners = [];
+  h.context.updateStudySchedule = () => banners.push(h.context.dailyChecklist.hasPendingDeadline(h.state.scheduleItems));
+  const writing = h.context.handleDailyAction({ dataset: { action: "daily-toggle", course: "kept", doc: "essay" } });
+  vm.runInContext("studyDaily = null", h.context);
+  const stale = h.context.loadScheduleItems(false);
+  h.requests[0].resolve({});
+  await new Promise(resolve => setImmediate(resolve));
+  h.requests[2].resolve({items: [{...item, completedAt: "2026-12-14T12:00:00Z"}]});
+  await writing;
+  h.requests[1].resolve({items: [item]});
+  await stale;
+  assert.equal(h.context.dailyChecklist.hasPendingDeadline(h.state.scheduleItems), false);
+  assert.deepEqual(banners, [false]);
+  assert.deepEqual(h.renders, [], "Do not replace the active editor");
+});
+
 test("a direct workspace visit refreshes all deadline dots without replacing drafts or applying stale reads", async () => {
   const h = harness(["/api/schedule/items"]);
   const entries = Array.from({ length: 2 }, () => ({
@@ -789,4 +835,155 @@ test("a direct workspace visit refreshes all deadline dots without replacing dra
   }
   h.context.refreshDailyPreview();
   assert.equal(h.requests.length, 2);
+});
+
+test("only the next Study or Calendar visit may consume a fresh same-account menu preview", async () => {
+  const path="/api/schedule/items";
+  for (const dest of ["study","schedule"]) {
+    const h=harness([path]);
+    await h.context.loadPage("menu",{entryMenu:true});
+    assert.deepEqual(h.requests.map(r=>r.path),[path]);
+    assert.equal(h.state.busy,false);
+    const moving=h.context.loadPage(dest);
+    h.requests[0].resolve({courses:[{id:"from-calendar"}],items:[{title:"Preview"}]});
+    await moving;
+    assert.equal(h.requests.filter(r=>r.path===path).length,1);
+    assert.equal(h.state.scheduleItems[0].title,"Preview");
+    assert.equal(h.state.courses[0]?.id,dest==="study"?undefined:"from-calendar");
+    const next=h.context.loadPage("schedule");
+    assert.equal(h.requests.filter(r=>r.path===path).length,2);
+    h.requests.at(-1).resolve({items:[]});
+    await next;
+  }
+});
+test("a failed, expired, edited or other-account preview never replaces the latest calendar", async () => {
+  const path="/api/schedule/items";
+  for(const cause of ["fail","stale","write","user","intermediate"]) {
+    const h=harness([path]);
+    await h.context.loadPage("menu",{entryMenu:true});
+    if (cause==="fail") { h.requests[0].reject(new Error("Offline")); await new Promise(resolve=>setImmediate(resolve)); }
+    if (cause==="stale") h.state.menuSchedule.at-=11000;
+    if (cause==="write") h.state.dailyWriteRevision=5;
+    if (cause==="user") h.state.user={id:"other"};
+    if (cause==="intermediate") await h.context.loadPage("grades");
+    const next=h.context.loadPage("schedule");
+    assert.equal(h.requests.filter(r=>r.path===path).length,2,cause);
+    h.requests.at(-1).resolve({items:[{title:"Current"}]});
+    await next;
+    h.requests[0].resolve({items:[{title:"Obsolete"}]});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(h.state.scheduleItems[0].title,"Current");
+  }
+});
+
+function statusHarness() {
+  const h=harness();
+  Object.assign(h.state,{uploadFiles:[],messages:[],docs:[]});
+  const getContext=()=>({userId:h.state.user.id,courseId:h.state.activeCourseId,conversationId:h.state.activeConversationId});
+  h.context.studyTasks=require("../public/study-tasks").create({getContext,request:(path)=>h.context.studyRead(path)});
+  return h;
+}
+
+test("unknown task status blocks submission, retries one read only and respects an existing job", async () => {
+  const h=statusHarness(), reads=[];
+  const original=h.context.api;
+  let resolve;
+  h.context.api=(path,options)=>{
+    if (!path.includes("study-jobs?")) return original(path,options);
+    assert.equal(options.method,undefined);
+    assert.equal(options.cache,"no-store");
+    reads.push(path);
+    return reads.length===1 ? Promise.reject(Error("network")) : new Promise(done=>{resolve=done;});
+  };
+  try {
+    await h.context.loadPage("study");
+    assert.equal(h.state.studyStatus,"retry");
+    assert.equal(h.state.busy,false);
+    assert.equal(h.context.studySendBlocked(),true);
+    const count=h.requests.length;
+    const retry=h.context.retryStudyStatus();
+    await h.context.retryStudyStatus();
+    assert.equal(h.state.studyStatus,"checking");
+    assert.equal(reads.length,2);
+    assert.equal(h.context.studySendBlocked(),true);
+    resolve({jobs:[{id:"running",status:"running",messageId:"m",assistantId:"a",content:"..."}]});
+    await retry;
+    assert.equal(h.state.studyStatus,"");
+    assert.equal(h.context.studyTasks.active().id,"running");
+    assert.equal(h.requests.length,count);
+    assert.equal(reads[0],reads[1]);
+  } finally { h.context.studyTasks.clear(); }
+});
+
+test("late status retry cannot affect a different account, page or a newer visit",async ()=>{
+  for(const next of ["account","page","reopen"]) {
+    const h=statusHarness(), original=h.context.api;
+    let resolve, calls=0;
+    h.context.api=(path,options)=>{
+      if (!path.includes("study-jobs?")) return original(path,options);
+      calls++;
+      if(calls===1) return Promise.resolve({jobs:null});
+      if(calls===2) return new Promise(done=>{resolve=done;});
+      return Promise.resolve({jobs:[]});
+    };
+    try {
+      await h.context.loadPage("study");
+      const retry=h.context.retryStudyStatus();
+      if(next==="account")h.state.user={id:"bob"};
+      if(next==="page")await h.context.loadPage("profile");
+      else await h.context.loadPage("study");
+      const frames=h.renders.length;
+      resolve({jobs:[{id:"old",status:"running"}]});
+      await retry;
+      assert.equal(h.renders.length,frames);
+      assert.ok(!h.context.studyTasks.active());
+      if(next!=="page") assert.equal(h.context.studySendBlocked(),false);
+    } finally {h.context.studyTasks.clear();}
+  }
+});
+
+test("bounded startup GETs keep history and status retries distinct and never duplicate writes",async ()=>{
+  for(const blocked of ["/api/courses","/messages?","/study-jobs?","/conversations"]) {
+    const h=statusHarness(), original=h.context.api, timers=new Map();
+    h.context.window.setTimeout=(fn,ms)=>{timers.set(fn,ms);return fn;};
+    h.context.window.clearTimeout=fn=>timers.delete(fn);
+    let expired=false, writes=0;
+    h.context.api=(path,options)=>{
+      if(options?.method) writes++;
+      if(!expired && (blocked==="/api/courses" ? path===blocked : path.includes(blocked))) {
+        return new Promise((_,reject)=>options.signal.addEventListener("abort",()=>{expired=true;reject(Error("timeout"));},{once:true}));
+      }
+      if(path.includes("study-jobs?"))return Promise.resolve({jobs:[]});
+      return original(path,options);
+    };
+    try {
+      const loading=blocked==="/conversations" ? h.context.selectCourse("kept") : h.context.loadPage("study");
+      await new Promise(resolve=>setImmediate(resolve));
+      if(blocked==="/study-jobs?") {
+        [...timers].find(([,ms])=>ms===1200)[0]();
+        assert.equal(h.state.studyStatus,"checking");
+        assert.equal(h.state.studyHistoryLoading,false);
+      }
+      const slow=[...timers].filter(([,ms])=>ms===8000);
+      assert.equal(slow.length,1,blocked);
+      slow[0][0]();
+      await loading;
+      assert.ok(expired);
+      assert.equal(h.context.studySendBlocked(),true);
+      assert.equal(h.state.busy,false);
+      if(blocked==="/study-jobs?")await h.context.retryStudyStatus();
+      else {assert.ok(h.state.studyHistoryError);await h.context.loadPage("study");}
+      assert.equal(h.context.studySendBlocked(),false);
+      assert.equal(writes,0);
+      assert.equal(timers.size,0);
+    } finally { h.context.studyTasks.clear(); }
+  }
+});
+
+test("missing task controller cannot silently unlock sending",async()=>{
+  const h=harness();
+  await h.context.loadPage("study");
+  assert.equal(h.state.studyStatus,"unavailable");
+  assert.equal(h.context.studySendBlocked(),true);
+  assert.equal(h.state.busy,false);
 });

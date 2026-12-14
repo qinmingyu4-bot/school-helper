@@ -5,6 +5,15 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+正在确认后台任务，可以先写问题。|Checking background tasks. You can keep typing.
+暂时无法确认后台任务，已暂停发送。|Task status is unavailable. Sending is paused.
+重新检查任务状态|Check task status again
+课程列表暂时无法加载。|Could not load courses right now.
+任务组件未加载，请保留草稿并刷新页面。|Task checks could not load. Keep a copy of your draft and refresh the page.
+知道了|Got it
+草稿暂时无法保存，请保留当前页面。|Draft could not be saved. Keep this page open.
+附件未保留，请重新选择。|Please select attachments again. Files were not saved.
+上次发送结果未确认，请先核对聊天记录。|Check your conversation before resending. The previous submission is unconfirmed.
 预计共需 30–90 秒。|Estimated total time: 30–90 seconds.
 预计共需 1–3 分钟，多页可能更久。|Estimated total time: 1–3 minutes. Longer sheets may take more time.
 已超过预计时间，任务仍在处理。|This is taking longer than estimated. Your sheet is still being processed.
@@ -965,6 +974,7 @@ PDF 页码|Physical PDF pages
 进度暂时无法更新，后台任务仍在继续。|Progress is temporarily unavailable. Work continues in the background.
 已完成 {0}/{1} 题|Completed {0}/{1} questions
 题目识别未完成，请重试。|Question identification did not finish. Please retry.
+未复核的答案暂时无法安全保存或读取，已暂停这批题。手动重试可能需要重新作答。|This batch paused because its unreviewed answers could not be safely saved or read. A manual retry may need to solve them again.
 部分题目未完成，可单独重试。|Some questions did not finish. You can retry them separately.
 课程资料已更新，请重新提交未完成题目。|Course sources changed. Please submit the unfinished questions again.
 题目保存未完成，请重新上传该套题。|The questions were not saved. Please upload the problem set again.
@@ -1567,6 +1577,7 @@ Co-admin（同时为 Plus）|Co-admin (includes Plus)
 聊天|Chat
 邀请码|Invitation code
 用户身份|Account level
+管理用户身份|Manage account roles
 前往主站管理用户身份|Manage account levels on the main site
 保存身份|Save level
 身份已更新|Account level updated

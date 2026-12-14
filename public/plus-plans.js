@@ -83,7 +83,7 @@
       }
       dialog.innerHTML = '<header class="plans-bar">' + button("back", "‹ 返回") + '<b>StudyBridge</b>' + button("appearance", "个性化") +
         '</header><main class="plans-body"><h1 id="plus-plans-title" tabindex="-1">' + text(headings[step]) + '</h1>' +
-        body + (preview ? '<p class="plans-note">' + text("测试服体验 · 所有付款均为模拟") + '</p>' : '') + '</main>';
+        body + (step === "plans" ? '<div class="plans-note">' + button("orders", "付款与订单") + '</div>' : '') + (preview ? '<p class="plans-note">' + text("测试服体验 · 所有付款均为模拟") + '</p>' : '') + '</main>';
       const alert = dialog.querySelector("[data-plan-error]");
       if (alert) alert.textContent = error;
       dialog.scrollTop = 0;

@@ -504,6 +504,7 @@ async function checkMobileNavigation(browser, base) {
     const courseId = (await created.json()).course.id;
     await page.reload();
     await openChat();
+    assert.equal(await draft.inputValue(), "Draft survives mobile back");
     await directory.tap();
     await page.locator(`.course-folder-name[data-id="${courseId}"]`).tap();
     await page.locator(`#workspace[data-course-id="${courseId}"] #chatInput`).fill("Course draft");
@@ -511,6 +512,8 @@ async function checkMobileNavigation(browser, base) {
     await back.tap();
     await page.waitForURL(menuUrl);
     await openChat();
+    assert.equal(await draft.inputValue(), "Draft survives mobile back", "Main and course drafts stay separate after reload");
+    await draft.fill("");
     assert.equal(await draft.inputValue(), "");
     await draft.fill("Draft survives mobile back");
     await directory.tap();

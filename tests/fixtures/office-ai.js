@@ -27,6 +27,12 @@ global.fetch = async (url, options) => {
     };
     const prompt = user.split("\nCurrent editing context:\n")[0].slice("Request: ".length);
     assert.notEqual(prompt, '把第2页的「Archive heading」改成「Archive heading」', "An unchanged exact edit must not call a model");
+    if (prompt === 'Change the text on slide 2 from "Archive heading" to "Quota guard"') {
+      const path = require("node:path");
+      const log = path.join(path.dirname(process.env.LOCAL_DB_FILE), "quota-requests.log");
+      require("node:fs").appendFileSync(log, body.model + "\n");
+      throw Object.assign(new Error("Simulated usage limit"), { statusCode: 429, usageError: true });
+    }
     if (Object.hasOwn(exact, prompt)) {
       const change = exact[prompt];
       const correction = Boolean(change.set.notes) && seenInvalidSlide.delete(user);

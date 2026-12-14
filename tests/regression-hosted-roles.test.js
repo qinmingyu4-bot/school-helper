@@ -122,6 +122,15 @@ async function replay(t) {
   const get = (url, identity=cookie) => request(beta,url,{cookie:identity});
   assert.equal((await get("/api/me")).data.user.role,"co-admin");
   assert.equal((await get("/api/admin/overview")).status,403);
+  const hostedOwner = ownerTicket+"; "+ownerSession;
+  const hostedOverview = (await get("/api/admin/overview", hostedOwner)).data;
+  assert.equal(hostedOverview.accountManagementUrl, mainOrigin+"/app?page=admin&section=users");
+  const localChange = await request(beta, "/api/admin/users/helper/membership", {
+    method:"PATCH", cookie:hostedOwner, headers:{"x-csrf-token":hostedOverview.membershipCsrfToken},
+    body:{actorId:hostedOverview.creator.id,accessLevel:"standard",expectedLevel:"co-admin"}
+  });
+  assert.equal(localChange.status,403);
+  assert.match(localChange.data.error,/主站/);
   assert.equal((await get("/api/me",ticket+"; "+ownerSession)).status,401);
   assert.equal((await get("/api/me",ownerTicket+"; "+session)).status,401);
   assert.equal((await get("/api/me",session)).status,403);

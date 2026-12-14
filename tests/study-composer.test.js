@@ -97,3 +97,33 @@ test("compact shortcuts retain every mode/general question with Cheatsheet creat
     assert.ok(!html.includes('data-action="cheatsheet-pdf"'));
   }
 });
+
+test("a reference alone can be sent with Enter, but not during voice input, IME or task recovery", () => {
+  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  const events = {}, target = { id: "chatInput", value: "" }, dictation = { active: false };
+  const state = { page: "study", user: { id: "student" }, uploadFiles: [] };
+  let clicks = 0, references = [];
+  const context = vm.createContext({
+    state, dictation, studyTasks: null, draftReferences: () => references,
+    activeStudyReply: () => null, activeStudyTask: () => null,
+    document: { addEventListener: (type, fn) => { events[type] = fn; } },
+    root: { querySelector: () => ({ click: () => clicks++ }) }
+  });
+  vm.runInContext(source.slice(source.indexOf("  function studySendBlocked()"), source.indexOf("  async function confirmStudyStatus(")), context);
+  vm.runInContext(source.slice(source.indexOf("  const composingChatInputs ="), source.indexOf('  document.addEventListener("toggle",', source.indexOf("  const composingChatInputs ="))), context);
+  const enter = () => events.keydown({ key: "Enter", target, preventDefault() {} });
+  enter();
+  references = [{ number: 3, name: "lecture.pdf" }];
+  dictation.active = true;
+  enter();
+  dictation.active = false;
+  events.compositionstart({ target });
+  enter();
+  events.compositionend({ target });
+  state.studyStatus = "checking";
+  enter();
+  assert.equal(clicks, 0);
+  state.studyStatus = "";
+  enter();
+  assert.equal(clicks, 1);
+});

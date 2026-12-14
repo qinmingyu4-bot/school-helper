@@ -27,14 +27,14 @@ function harness(action, fail = false) {
     loadPage: async page => { calls.push(page); location.href = 'https://example.test/app?page=' + page; },
     openPushLink: async url => calls.push(url.searchParams.get('classmateChat') || url.searchParams.get('scheduleItem')),
     classmatePendingMessages: new Map([["chat", { content: "pending" }]]),
-    learningLoop: cleanup, classmateNotifications: cleanup, dmAttachments: cleanup, mailboxView: cleanup,
+    studyDrafts: {clear:()=>calls.push("clearStudyDrafts")}, learningLoop: cleanup, classmateNotifications: cleanup, dmAttachments: cleanup, mailboxView: cleanup,
     appearanceController: cleanup, studyHistoryCache: new Map([["kept", "history"]]), emailDraft: { kept: 'draft' }, scheduleQuickRequest: null, scheduleExtractionRequest: null,
     cancelScheduleVoice() {}, uploadPreviewUrls: new Map(), clearTimeout, learningStyleTimer: null,
     learningStyleEditor: null, studyReplies: new Map(), deferredStudyReply: {}, deferredStudyTasks: true, studyTasks: null, localStorage: cleanup,
     setToast: message => { state.toast = message; }, render: () => calls.push('render'),
     root: { querySelector: () => null, insertAdjacentHTML: () => calls.push('notice') }
   });
-  const entry = source.slice(source.indexOf('  function entryMode('), source.indexOf('  async function boot('));
+  const entry = source.slice(source.indexOf('  function focusAdminUsersEntry('), source.indexOf('  async function boot('));
   context.canManageInvites = () => context.isAdmin() || state.user?.role === 'co-admin';
   context.feedbackView = { hasLink: () => false };
   context.STUDENT_PAGES = ['study', 'schedule', 'classmates'];
@@ -50,7 +50,7 @@ for (const problem of ['network error', 'timeout']) {
     assert.equal(await result, false);
     assert.deepEqual(h.calls, ['request']);
     assert.equal(h.context.studyHistoryCache.get('kept'), 'history');
-    assert.equal(h.context.emailDraft.kept, 'draft');
+    assert.equal(h.context.emailDraft.kept, 'draft'); assert.ok(!h.calls.includes('clearStudyDrafts'));
     assert.equal(h.context.classmatePendingMessages.size, 1);
     assert.equal(h.state.user.id, 'alice');
     assert.equal(h.button.disabled, false);
@@ -59,7 +59,7 @@ for (const problem of ['network error', 'timeout']) {
 test('successful sign-out confirms invalidation before clearing private client state', async () => {
   const h = harness('logout'); assert.equal(await h.run(), true);
   assert.equal(h.context.classmatePendingMessages.size, 0);
-  assert.equal(h.calls[0], 'request'); assert.equal(h.calls.at(-1), '/login');
+  assert.equal(h.calls[0], 'request'); assert.equal(h.calls.at(-1), '/login'); assert.ok(h.calls.includes('clearStudyDrafts'));
   assert.equal(h.context.emailDraft.kept, undefined); assert.equal(h.context.studyHistoryCache.size, 0);
   assert.equal(h.context.deferredStudyReply, null); assert.equal(h.context.deferredStudyTasks, false);
 });
@@ -97,6 +97,30 @@ test('password sign-in keeps an authorized workbench target without promoting st
   studentPage.context.location.href = 'https://example.test/login?page=study';
   await studentPage.run();
   assert.equal(studentPage.state.mode, 'student');
+});
+
+test('main user management entry resumes through password and Google sign-in', async () => {
+  const h = harness('login');
+  h.context.isAdmin = () => true;
+  h.context.location.href = 'https://example.test/login?page=admin&section=users';
+  h.context.$ = id => ({ value: '', focus: () => h.calls.push(id) });
+  h.context.loadPage = async page => { h.state.page = page; h.calls.push(page); };
+  await h.run();
+  assert.equal(h.state.mode, 'admin');
+  assert.deepEqual(h.calls, ['request', 'request', 'admin', 'adminUsersTitle']);
+
+  const oauth = startGoogleOAuth({ mode: 'login', target: { page: 'admin', section: 'users', redirect: 'ignored' } });
+  assert.deepEqual(verifyGoogleOAuth(oauth.state, oauth.cookie).target, { page: 'admin', section: 'users' });
+});
+
+test('only the user-management deep link carries the users section through Google login', async () => {
+  const h = harness('google-login');
+  h.context.location.href = 'https://example.test/login?page=admin&section=users&redirect=ignored';
+  h.context.location.assign = path => h.calls.push(path);
+  await h.run();
+  assert.deepEqual(h.calls, ['/api/auth/google/start?mode=login&page=admin&section=users']);
+  const bad = startGoogleOAuth({ mode: 'login', target: { page: 'admin', section: 'other' } });
+  assert.deepEqual(verifyGoogleOAuth(bad.state, bad.cookie).target, {});
 });
 
 test('workspace sign-in requires the same account on a subsequent request', async () => {

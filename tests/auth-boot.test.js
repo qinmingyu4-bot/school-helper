@@ -143,3 +143,23 @@ test("explicit developer links respect the account role", async () => {
     assert.equal(h.state.mode, role === "student" ? "student" : "admin");
   }
 });
+
+test("mobile startup mounts the menu directly unless a page or same-owner history was requested", async () => {
+  for (const [mobile,query,saved,expected] of [
+    [true,"",null,"menu"],[true,"?v=1",{userId:"bob",view:"page",page:"email"},"menu"],
+    [true,"",{userId:"alice",view:"menu",page:"study"},"menu"],
+    [true,"",{userId:"alice",view:"page",page:"grades"},"grades"],
+    [true,"?page=study",{userId:"alice",view:"page",page:"email"},"study"],
+    [false,"",null,"schedule"],[true,"?page=classmates",null,"classmates"],
+    [true,"?page=tools",null,"tools"]
+  ]) {
+    const h=harness({user:{id:"alice"}});
+    h.context.location.href="https://example.test/app"+query;
+    h.context.window.matchMedia=()=>({matches:mobile});
+    h.context.history.state={sbMobile:saved};
+    h.context.localStorage.getItem=key=>key==="studybridge.page"?"schedule":null;
+    await h.context.boot();
+    assert.deepEqual(h.pages,[expected]);
+    assert.deepEqual(h.requests,["/api/me?view=workspace"]);
+  }
+});

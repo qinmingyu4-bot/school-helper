@@ -237,6 +237,13 @@ test(
       assert.equal(result.status, 200);
       assert.deepEqual(await result.json(), { changes });
     }
+    // A quota rejection must not retry the same edit through a second model.
+    const overQuota = await request("/api/office/assist", {
+      method: "POST", cookie, body: { ownerId: user.id, kind: "slides", operation: "revise",
+        prompt: 'Change the text on slide 2 from "Archive heading" to "Quota guard"', source: previewSource },
+    });
+    assert.equal(overQuota.status, 429);
+    assert.equal(await fs.readFile(path.join(directory, "quota-requests.log"), "utf8"), "gpt-6.1-terra\n");
     const ambiguous = await request("/api/office/assist", {
       method: "POST", cookie, body: { ownerId: user.id, kind: "slides", operation: "revise", prompt: "Rewrite the entire presentation", source: previewSource },
     });

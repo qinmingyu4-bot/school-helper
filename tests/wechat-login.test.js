@@ -106,6 +106,9 @@ test("login from a shared document, optional email enrolment, and existing-accou
   assert.equal(linked.id, auth.user.id);
   assert.ok(await verifyPassword("new-password", linked.passwordHash));
   await end(await start({}), "student");
+  const users = await start({ target: { page: "admin", section: "users", redirect: "ignored" } });
+  assert.equal((await end(users, "student")).location, "/app?page=admin&section=users");
+  assert.equal((await db.getUser(auth.user.id)).role, "student");
   assert.equal((await db.listUsers()).length, 1);
   const existing = { user: await db.createUser({ id: "old", email: "old@example.test", name: "Existing", profile: { school: "UT" } }), tokenHash: "old-session" };
   const bind = { mode: "bind", userId: existing.user.id };

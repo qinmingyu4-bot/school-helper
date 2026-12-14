@@ -1,0 +1,66 @@
+name: Study entry recovery and draft retention
+on:
+  push:
+    branches: ['codex/studybridge-remediation-compat-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta']
+    paths:
+      - '.github/workflows/entry-recovery.yml'
+      - 'public/**'
+      - 'lib/**'
+      - 'releases/beta-updates.json'
+      - 'scripts/check-remediation-compatibility.py'
+      - 'tests/browser/step10-study.cjs'
+      - 'tests/browser/today-checklist.cjs'
+      - 'tests/browser/study-drafts.cjs'
+      - 'tests/browser/study-progress.cjs'
+      - 'tests/browser/entry-baseline.cjs'
+      - 'tests/browser/step03-browser.cjs'
+      - 'tests/browser/entry-recovery.cjs'
+      - 'tests/performance/study-job-baseline.cjs'
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    if: github.ref_name == 'codex/studybridge-remediation-compat-20261214'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 scripts/check-remediation-compatibility.py
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Verify Study retry and cancel progress with out-of-order replies
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-progress.cjs ${{ matrix.engine }}
+      - name: Check isolated AI queue, retry and billing invariants
+        if: matrix.engine == 'chromium'
+        run: node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"
+      - name: Verify text drafts, account changes, attachments and mock submissions
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-drafts.cjs ${{ matrix.engine }}
+      - name: Verify delayed requests, back navigation and draft retention
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/entry-recovery.cjs ${{ matrix.engine }}
+      - name: Exercise combined chat, file references and voice on the compatibility branch
+        if: github.ref_name == 'codex/studybridge-remediation-compat-20261214'
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/step10-study.cjs ${{ matrix.engine }}
+      - name: Verify checklist completion across views
+        if: github.ref_name == 'codex/studybridge-remediation-compat-20261214' && matrix.engine == 'chromium'
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node --test tests/browser/today-checklist.cjs
+      - name: Measure all three cold and returning entry paths
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/entry-baseline.cjs ${{ matrix.engine }}

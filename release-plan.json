@@ -1,18 +1,8 @@
 {
-  "previousCommit": "96ee45aeee861f63a7f5394480d5520ab17c7901",
-  "previousVersion": "1.40.2",
-  "version": "1.41.0",
-  "level": "minor",
-  "reason": "Add five Study thinking levels, voice drafts, upcoming task filters, reply source preferences and in-app CheatSheet previews. Protect concurrent material deletions and verify precise slide replacements.",
-  "features": [
-    "study-voice-thinking",
-    "study-upcoming-countdowns-filter",
-    "study-reply-source-visibility",
-    "study-thinking-depth",
-    "slides-terra-exact-revisions",
-    "course-material-concurrent-delete",
-    "cheatsheet-result-preview-generation",
-    "study-five-thinking-levels",
-    "study-upcoming-tasks"
-  ]
+  "previousCommit": "cebaeaf886f5a4533c84e3decd66cf196d34e9bc",
+  "previousVersion": "1.41.0",
+  "version": "1.41.1",
+  "level": "patch",
+  "reason": "Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.",
+  "features": []
 }

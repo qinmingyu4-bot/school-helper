@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.41.1 — 2026-12-14 — Restore the approved location for reply sources
+
+- PATCH from AWS 1.41.0 (`cebaeaf`). Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.
+
 ## 1.41.0 — 2026-12-14 — Study controls, task reminders and document previews
 
 - MINOR from AWS 1.40.2 (`96ee45a`). Add five Study thinking levels, voice drafts, upcoming task filters, reply source preferences and in-app CheatSheet previews. Protect concurrent material deletions and verify precise slide replacements.

@@ -71,6 +71,8 @@ async function check(browser, engine, baseURL, password) {
   const failures = [];
   const { items, messages } = fixtures();
   const transcripts = [];
+  const prompt = "Synthetic source visibility check";
+  let allowFixtureReply = false;
   try {
     const login = await context.request.post("/api/auth/login?view=workspace", { data: { identifier: email, password } });
     assert.equal(login.status(), 200);
@@ -84,6 +86,17 @@ async function check(browser, engine, baseURL, password) {
       if (endpoint === "/api/study/transcribe") {
         transcripts.push(req.postDataJSON());
         return route.fulfill({ json: { text: "模拟语音" } });
+      }
+      if (allowFixtureReply && endpoint === "/api/courses/general/chat" && req.method() === "POST"
+          && req.postDataJSON().message === prompt) {
+        allowFixtureReply = false;
+        const pair = [
+          { role: "user", content: prompt },
+          { role: "assistant", content: "Fresh answer (Source: New reading, p. 3)." }
+        ].map((row, i) => ({ ...row, id: "new" + i, userId: "student", courseId: "general",
+          conversationId: "default", kind: "message", createdAt: new Date().toISOString() }));
+        messages.push(...pair);
+        return route.fulfill({ json: { messages: pair } });
       }
       if (endpoint.endsWith("/chat") || (endpoint.includes("/study-jobs") && req.method() !== "GET")) {
         failures.push("Unexpected message or task submission");
@@ -115,6 +128,63 @@ async function check(browser, engine, baseURL, password) {
     const source = reply.locator(".study-source-annotation");
     assert.equal(await source.count(), 1);
     assert.equal(await source.isVisible(), false);
+
+    const appearancePath = "/api/me/appearance";
+    const appearanceResponse = method => page.waitForResponse(response =>
+      new URL(response.url()).pathname === appearancePath && response.request().method() === method);
+    async function toggleSources(show) {
+      if (mobile) {
+        await page.locator('.mobile-page-bar [data-mobile-action="study-panel"]:visible').first().click();
+        await page.locator('.mobile-study-bar [data-mobile-action="menu"]:visible').first().click();
+      }
+      await page.locator('.sidebar:not([inert]) [data-action="settings"]:visible').first().click();
+      const dialog = page.locator("dialog.settings-dialog[open]");
+      await dialog.locator('[data-settings-section="appearance"]').click();
+      const panel = dialog.locator("#settings-panel-appearance");
+      await panel.waitFor();
+      const selector = 'input[name="sb-reply-sources"][role="switch"]';
+      assert.equal(await dialog.locator(selector).count(), 1);
+      assert.equal(await dialog.locator("#settings-panel-about").locator(selector).count(), 0);
+      const toggle = panel.locator(selector);
+      await toggle.waitFor();
+      assert.equal(await toggle.isChecked(), !show);
+      const [saved] = await Promise.all([appearanceResponse("PUT"), toggle.click()]);
+      assert.equal(saved.status(), 200);
+      assert.equal((await saved.json()).appearance.showReplySources === true, show);
+      assert.equal(await toggle.isChecked(), show);
+      await dialog.locator(".settings-close").click();
+      if (mobile) await page.locator('.side-nav [data-page="study"]:visible').first().click();
+      await input.waitFor();
+    }
+    async function checkBothReplies(show) {
+      await reply.filter({ hasText: "Fresh answer" }).waitFor();
+      await reply.getByRole("link", { name: "Worksheet" }).waitFor();
+      assert.equal(await source.count(), 2);
+      for (const token of ["Course pack", "New reading"]) {
+        const annotation = source.filter({ hasText: token });
+        assert.equal(await annotation.count(), 1);
+        assert.equal(await annotation.isVisible(), show);
+      }
+    }
+    async function checkSaved(show) {
+      // Check the actual local account's GET response, not just cached styling.
+      const [loaded] = await Promise.all([appearanceResponse("GET"), page.reload({ waitUntil: "domcontentloaded" })]);
+      assert.equal(loaded.status(), 200);
+      assert.equal((await loaded.json()).appearance.showReplySources === true, show);
+      await input.waitFor();
+      await checkBothReplies(show);
+    }
+    await toggleSources(true);
+    await source.waitFor();
+    await input.fill(prompt);
+    allowFixtureReply = true;
+    await page.locator('.compose-row [data-action="send-chat"]').click();
+    await checkBothReplies(true);
+    assert.equal(allowFixtureReply, false);
+    await checkSaved(true);
+    await toggleSources(false);
+    await checkBothReplies(false);
+    await checkSaved(false);
 
     const upcoming = page.locator("#studyUpcoming");
     const summary = upcoming.locator(":scope > summary");
@@ -164,7 +234,7 @@ async function check(browser, engine, baseURL, password) {
     await page.locator('[data-action="remove-chat-file"][aria-label*="pending.txt"]').waitFor();
     assert.equal(await input.inputValue(), draft + "模拟语音");
     assert.deepEqual(failures, []);
-    console.log(engine + ": upcoming, filters, original library, reply sources, thinking access, dictation and attachments passed");
+    console.log(engine + ": upcoming, filters, original library, personalization switch and reload on old/new replies, thinking access, dictation and attachments passed");
   } finally { await context.close(); }
 }
 

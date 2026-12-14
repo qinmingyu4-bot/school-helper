@@ -9,7 +9,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
-async function serve() {
+async function serve(messages = {}) {
   const root = process.cwd();
   await assert.rejects(fs.lstat(path.join(root, ".env")), {code:"ENOENT"});
   // Keep the real HTTP stack. Block outbound connections and only bind loopback.
@@ -29,7 +29,7 @@ async function serve() {
       profile:{sbId:id.padEnd(8,"0")}, membershipTier:"standard"};
     emailIndex[email] = id;
   }
-  await fs.writeFile(process.env.LOCAL_DB_FILE, JSON.stringify({users,emailIndex,sessions:{},courses:{},documents:{},messages:{}}),
+  await fs.writeFile(process.env.LOCAL_DB_FILE, JSON.stringify({users,emailIndex,sessions:{},courses:{},documents:{},messages}),
     {flag:"wx",mode:0o600});
   require(path.join(root, "server.js"));
 }
@@ -129,19 +129,28 @@ async function quota(page) {
   console.log("Delegate SB ID login, two invitations and one direct Plus grant, both buttons locked on reload");
 }
 
-async function run() {
-  const { chromium } = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
+async function withServer(script, replay) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),"sb-03-browser-"));
   const password = randomUUID();
-  const child = spawn(process.execPath,[__filename,"--local-server"],{
+  const child = spawn(process.execPath,[script,"--local-server"],{
     env:{NODE_ENV:"test",PORT:"0",HOME:dir,TMPDIR:dir,LOCAL_DB_FILE:path.join(dir,"db.json"),
       STUDYBRIDGE_DB:"local",LOCAL_DB_BACKUP_DISABLED:"true",SESSION_SECRET:randomUUID(),SAMPLE_PASSWORD:password},
     stdio:["ignore","pipe","inherit"]
   });
-  let browser;
   try {
-    const base = await start(child);
-    browser = await chromium.launch();
+    await replay(await start(child), password);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child,"exit"); child.kill(); await exited;
+    }
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+}
+
+async function run(base, password) {
+  const { chromium } = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
+  const browser = await chromium.launch();
+  try {
     const student = await login(browser,base,password,"student","study");
     await study(student);
     const delegate = await login(browser,base,password,"delegate","admin");
@@ -150,11 +159,11 @@ async function run() {
     assert.equal(user.id,"student");
     assert.equal(user.membershipTier,"plus");
   } finally {
-    await browser?.close();
-    if (child.exitCode === null && child.signalCode === null) {
-      const exited = once(child,"exit"); child.kill(); await exited;
-    }
-    await fs.rm(dir,{recursive:true,force:true});
+    await browser.close();
   }
 }
-(process.argv[2]==="--local-server"?serve():run()).catch(error=>{console.error(error);process.exitCode=1;});
+module.exports = { serve, withServer };
+if (require.main === module) {
+  (process.argv[2] === "--local-server" ? serve() : withServer(__filename, run))
+    .catch(error=>{ console.error(error); process.exitCode=1; });
+}

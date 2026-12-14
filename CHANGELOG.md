@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study recovery
+
+- Retain unsent Study text across a same-tab reload, scoped to the signed-in account, course and chat. Clear it on confirmed submission, explicit sign-out or deletion. Files must be selected again.
+
 ## Unreleased — Co-admin Plus grants
 
 - Share the three monthly grants per Co-admin across single-use invitations and direct upgrades. Preserve the creator controls, pending release review and previously issued invitations.

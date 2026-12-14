@@ -5,6 +5,10 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+知道了|Got it
+草稿暂时无法保存，请保留当前页面。|Draft could not be saved. Keep this page open.
+附件未保留，请重新选择。|Please select attachments again. Files were not saved.
+上次发送结果未确认，请先核对聊天记录。|Check your conversation before resending. The previous submission is unconfirmed.
 预计共需 30–90 秒。|Estimated total time: 30–90 seconds.
 预计共需 1–3 分钟，多页可能更久。|Estimated total time: 1–3 minutes. Longer sheets may take more time.
 已超过预计时间，任务仍在处理。|This is taking longer than estimated. Your sheet is still being processed.

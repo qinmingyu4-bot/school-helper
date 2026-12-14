@@ -68,13 +68,20 @@ async function measure(context, path, cache, engine, round) {
     if (url.pathname===historyPath) histories++;
     if (url.pathname.startsWith("/api/") && r.status()>=400) errors.push(r.status());
   });
-  const history = page.waitForResponse(r=>new URL(r.url()).pathname===historyPath);
-  const [, response] = await Promise.all([page.goto(path,{waitUntil:"domcontentloaded"}),history]);
-  assert.equal(response.status(),200);
-  await page.waitForFunction(()=>window.entrySample.ready || window.entrySample.menu);
-  if (await page.evaluate(()=>Boolean(window.entrySample.menu))) {
-    await page.locator('.side-nav [data-page="study"]:visible').first().click();
+  // A user can enter from the menu while history is still in flight.
+  // Observe that request concurrently so it never gates the first interaction.
+  async function enterStudy() {
+    await page.goto(path,{waitUntil:"commit"});
+    await page.waitForFunction(()=>window.entrySample?.ready || window.entrySample?.menu);
+    if (await page.evaluate(()=>Boolean(window.entrySample.menu))) {
+      await page.locator('.side-nav [data-page="study"]:visible').first().click();
+    }
   }
+  const [response] = await Promise.all([
+    page.waitForResponse(r=>new URL(r.url()).pathname===historyPath),
+    enterStudy()
+  ]);
+  assert.equal(response.status(),200);
   await page.waitForFunction(()=>window.entrySample.ready &&
     performance.getEntriesByName("studybridge:initial-page-settled").length);
   assert.deepEqual(await page.locator("#messages .message.user > div").allTextContents(),expected);
@@ -83,7 +90,8 @@ async function measure(context, path, cache, engine, round) {
   const times = await page.evaluate(()=>{
     const pick = s=>Math.round(performance.getEntriesByName("studybridge:"+s)[0].startTime);
     const {menu,click,history,ready} = window.entrySample;
-    return {session:pick("session-settled"),initial:pick("initial-page-settled"),
+    return {boot:pick("boot-start"),session:pick("session-settled"),mounted:pick("workspace-mounted"),
+      initial:pick("initial-page-settled"),click:click ? Math.round(click) : null,
       menu:menu ? Math.round(menu) : null, history:Math.round(history),
       clickToReady:click ? Math.round(ready-click) : null, ready:Math.round(ready)};
   });

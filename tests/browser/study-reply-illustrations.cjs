@@ -13,7 +13,7 @@ test("study replies show an illustrated card, keep text on image failure and fit
     route.request().url().includes("Wands11.jpg")
       ? route.fulfill({ contentType: "image/png", body: png })
       : route.abort("failed"));
-  await page.setContent('<main class="reply-content"></main>');
+  await page.setContent('<div class="study-workspace"><main class="reply-content"></main></div>');
   await page.addStyleTag({ path: path.join(assets, "reply-typography.css") });
   for (const script of ["vendor/markdown-it-15.0.3.min.js", "vendor/katex-0.18.2/katex.min.js",
     "math.js", "study-source-links.js", "reply-illustrations.js", "markdown.js"]) {
@@ -32,4 +32,30 @@ test("study replies show an illustrated card, keep text on image failure and fit
   });
   assert.match(await page.locator("main").innerText(), /解读正文/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  await t.test("Study source visibility applies to existing reply nodes", async () => {
+    const href = `/api/courses/demo/study-source/task_${"a".repeat(40)}?ref=1`;
+    await page.evaluate(href => {
+      const reply = `A conclusion (Source: Course pack, p. 2). [Worksheet](https://example.test/worksheet)\n\n（来源：[原文](${href})）`;
+      window.StudyBridgeMarkdown.renderInto(document.querySelector("main"), reply, true);
+    }, href);
+    const annotation = page.locator(".study-source-annotation");
+    const disclosure = page.locator(".study-source-disclosure");
+    assert.equal(await annotation.count(), 1);
+    assert.equal(await disclosure.count(), 1);
+    assert.equal(await annotation.isVisible(), false);
+    assert.equal(await disclosure.isVisible(), false);
+    assert.equal(await page.getByRole("link", { name: "Worksheet" }).isVisible(), true);
+
+    await page.evaluate(() => document.documentElement.dataset.sbReplySources = "show");
+    assert.equal(await annotation.isVisible(), true);
+    await disclosure.locator("summary").click();
+    const original = disclosure.getByRole("link", { name: "原文" });
+    assert.equal(await original.getAttribute("href"), href);
+    assert.equal(await original.isVisible(), true);
+
+    await page.evaluate(() => delete document.documentElement.dataset.sbReplySources);
+    assert.equal(await annotation.isVisible(), false);
+    assert.equal(await original.isVisible(), false);
+  });
 });

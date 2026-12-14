@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.41.0 — 2026-12-14 — Study controls, task reminders and document previews
+
+- MINOR from AWS 1.40.2 (`96ee45a`). Add five Study thinking levels, voice drafts, upcoming task filters, reply source preferences and in-app CheatSheet previews. Protect concurrent material deletions and verify precise slide replacements.
+- Check comparisons before opening with a recommendation. Match reply length to the request and account for actual usage. Keep Luna assignments and use Sol when Terra fails the exact edit check.
+- Bring forward the nine accepted beta records with their original dates. Leave the checklist, file reference chips, WeChat sign-in and the separate remediation project in beta.
+
 ## 1.40.2 — 2026-12-12 — Restore previous Study reply policy
 
 - PATCH from AWS 1.40.1 (`ef83d02`). Restore the previously shipped Study reply policy after a live Quick comparison selected the wrong option in its opening recommendation. Keep testing the revised policy in private beta.

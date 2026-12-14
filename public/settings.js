@@ -23,7 +23,8 @@
   function preferenceBackup({ appearance, learning, version, date = new Date() }) {
     return { format: "studybridge-preferences", formatVersion: 1, appVersion: String(version), exportedAt: date.toISOString(),
       appearance: { theme: appearance.theme, ...(appearance.mode === "dark" ? { mode: "dark" } : {}),
-        ...(appearance.logo === "color" ? { logo: "color" } : {}) }, learningStyle: { englishTerms: Boolean(learning.englishTerms), englishAnswers: Boolean(learning.englishAnswers),
+        ...(appearance.logo === "color" ? { logo: "color" } : {}),
+        ...(appearance.showReplySources === true ? { showReplySources: true } : {}) }, learningStyle: { englishTerms: Boolean(learning.englishTerms), englishAnswers: Boolean(learning.englishAnswers),
         chineseExplanations: Boolean(learning.chineseExplanations), customInstruction: String(learning.customInstruction || "") } };
   }
 
@@ -83,6 +84,7 @@
           <div class="settings-block"><h4>资料与账号</h4><div class="settings-row"><div><strong>公开资料</strong><small>检查展示给同学的头像、学校、专业和 SB ID。</small></div><button type="button" data-settings-route="profile">查看资料 ↗</button></div><div class="settings-row"><div><strong>学习偏好与外观</strong><small>保存在当前账号中，重新登录后继续使用。</small></div><span class="settings-static-value">按账号保存</span></div></div><div class="settings-block"><h4>偏好副本</h4><p class="settings-caption">下载当前 Logo、色调、回答语言与自定义学习要求。不包含课程资料、聊天记录或登录凭据。</p><button type="button" class="settings-export">导出当前偏好</button><p class="settings-export-status settings-caption" role="status"></p></div>
         </section>
         <section id="settings-panel-about" class="settings-panel" aria-labelledby="settings-about-heading" hidden>${heading("about", ui.text("一些常用说明，帮助你更顺手地使用 StudyBridge。"))}<div class="settings-block"><h4>制作功能范围</h4><p>StudyBridge 不支持任何形式的视频制作。</p></div>
+          <div class="settings-block"><label class="settings-toggle-row"><span><strong>显示 AI 回复来源</strong><small>在学习区的回复中显示引用标注和来源链接。</small></span><input type="checkbox" name="sb-reply-sources" role="switch"></label></div>
           <div class="settings-block"><h4>使用帮助</h4><details class="settings-help"><summary>怎样开始一门课程？</summary><p>进入「学习」，在「对话与课程」中新增课程，然后上传或粘贴课程资料，再选择学习模式并提问。</p></details><details class="settings-help"><summary>怎样让 AI 按我的方式讲解？</summary><p>在「学习与 AI」中选择答案与讲解语言，补充学习要求。你也可以在每次提问时提出更具体的要求。</p></details><details class="settings-help"><summary>换色调会影响课程和文件吗？</summary><p>切换只调整界面颜色，课程、聊天记录和文件内容会保留。已经设置的文档文字色、幻灯片背景和单元格样式也会保留。</p></details><details class="settings-help"><summary>怎样管理截止日期？</summary><p>打开日程，手动添加作业、考试或课程提醒，也可以上传课程安排进行提取，确认后再保存。</p></details></div><div class="settings-block"><h4>关于 StudyBridge</h4><div class="settings-row"><div><strong>StudyBridge Cloud</strong><small>你的课程、学习与创作空间。</small></div><span class="settings-static-value">v${esc(version)}</span></div></div>
         </section>
       </div></div>`;

@@ -1,0 +1,31 @@
+name: Verify Study release in Chromium and WebKit
+on:
+  push:
+    branches: ['codex/release-*', 'codex/studybridge-remediation-1-41-*']
+permissions:
+  contents: read
+jobs:
+  study:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check version against current production
+        if: startsWith(github.ref_name, 'codex/release-')
+        run: python3 scripts/check-release-policy.py --base "$(git rev-parse origin/main)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Test approved features using a disposable local account
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/promotion-141.cjs ${{ matrix.engine }}

@@ -21,15 +21,17 @@
     { id: "color", name: "蓝紫 · 薄荷青", detail: "清新、轻快 · 书页成桥", image: "/brand/book-bridge-color.svg" }
   ].map(Object.freeze));
   const isValid = (value) => Boolean(value && typeof value === "object" && !Array.isArray(value)
-    && Object.keys(value).every((key) => key === "theme" || key === "mode" || key === "logo")
+    && Object.keys(value).every((key) => key === "theme" || key === "mode" || key === "logo" || key === "showReplySources")
     && themes.some((theme) => theme.id === value.theme)
+    && (value.showReplySources === undefined || typeof value.showReplySources === "boolean")
     && (value.mode === undefined || value.mode === "light" || value.mode === "dark")
     && (value.logo === undefined || logos.some((logo) => logo.id === value.logo)));
   // Omit default choices for compatibility with existing records and clients.
   const normalize = (value) => ({ theme: themes.some((theme) => theme.id === value?.theme) ? value.theme : "default",
     ...(value?.mode === "dark" ? { mode: "dark" } : {}),
-    ...(value?.logo === "color" ? { logo: "color" } : {}) });
-  const sameAppearance = (a, b) => a.theme === b.theme && a.mode === b.mode && a.logo === b.logo;
+    ...(value?.logo === "color" ? { logo: "color" } : {}),
+    ...(value?.showReplySources === true ? { showReplySources: true } : {}) });
+  const sameAppearance = (a, b) => a.theme === b.theme && a.mode === b.mode && a.logo === b.logo && a.showReplySources === b.showReplySources;
 
   // Serialize writes while retaining the latest choice; a slow earlier save cannot win.
   function createSaver({ initial, save, onChange = () => {} }) {
@@ -67,13 +69,15 @@
     const cacheKey = (id) => `studybridge.appearance.${id}`;
     function cache(value) { try { storage?.setItem(cacheKey(userId), JSON.stringify(normalize(value))); } catch { /* Storage is optional. */ } }
     function apply(value) {
-      const { theme, mode, logo } = normalize(value);
+      const { theme, mode, logo, showReplySources } = normalize(value);
       if (theme === "default") doc.documentElement.removeAttribute("data-sb-theme");
       else doc.documentElement.setAttribute("data-sb-theme", theme);
       if (mode === "dark") doc.documentElement.setAttribute("data-sb-mode", "dark");
       else doc.documentElement.removeAttribute("data-sb-mode");
       if (logo === "color") doc.documentElement.setAttribute("data-sb-logo", "color");
       else doc.documentElement.removeAttribute("data-sb-logo");
+      if (showReplySources) doc.documentElement.setAttribute("data-sb-reply-sources", "show");
+      else doc.documentElement.removeAttribute("data-sb-reply-sources");
       const favicon = doc.querySelector?.('link[rel="icon"]');
       if (favicon) favicon.setAttribute("href", `/brand/icon-${logo === "color" ? "color" : "monochrome"}.svg`);
     }
@@ -85,6 +89,9 @@
       dialog.querySelectorAll('input[name="sb-logo"]').forEach((input) => { input.checked = input.value === (current.draft.logo || "monochrome"); });
       dialog.querySelector('input[name="sb-dark-mode"]').checked = current.draft.mode === "dark";
       dialog.querySelector('input[name="sb-dark-mode"]').disabled = awaitingAppearance;
+      const sourceSwitch = dialog.querySelector('input[name="sb-reply-sources"]');
+      sourceSwitch.checked = current.draft.showReplySources === true;
+      sourceSwitch.disabled = awaitingAppearance;
       dialog.querySelector(".settings-logos").disabled = awaitingAppearance;
       dialog.querySelector(".settings-themes").disabled = awaitingAppearance || current.draft.mode === "dark";
       const failed = current.status === "error" || loadError;
@@ -141,11 +148,12 @@
           if (loadError && !edited) void read(); else void saver.flush().catch(() => {});
         });
         dialog.addEventListener("change", (event) => {
-          if (!event.target.matches('input[name="sb-theme"], input[name="sb-dark-mode"], input[name="sb-logo"]')) return;
+          if (!event.target.matches('input[name="sb-theme"], input[name="sb-dark-mode"], input[name="sb-logo"], input[name="sb-reply-sources"]')) return;
           edited = true; loadError = false; loading = false; ++generation;
           const next = { ...saver.snapshot().draft };
           if (event.target.name === "sb-dark-mode") next.mode = event.target.checked ? "dark" : "light";
           else if (event.target.name === "sb-logo") next.logo = event.target.value;
+          else if (event.target.name === "sb-reply-sources") next.showReplySources = event.target.checked;
           else next.theme = event.target.value;
           saver.setDraft(next); apply(next);
           void saver.flush().catch(() => {});

@@ -7,7 +7,7 @@ const loaders = source.slice(source.indexOf("  const studyHistoryCache ="), sour
 
 test("Study puts the expandable allowance card between Main chat and My courses", () => {
   const directory = source.slice(source.indexOf("  function studySidebarHtml()"), source.indexOf("  function studyCourseDialog("));
-  const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function upcomingBanner()"));
+  const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function upcomingBanner("));
   const markup = vm.runInNewContext(`${directory}\nstudySidebarHtml()`, {
     ui: require("../public/i18n"), state: { mode: "student", courses: [], activeCourseId: "course" },
     courseChats: { visibleCourses: (courses) => courses }, chatSpaces: require("../public/chat-spaces"),
@@ -29,7 +29,7 @@ test("hidden mobile Study coalesces incoming reply paints and restores the final
   const chat = { scrollHeight: 200, scrollTop: 0, clientHeight: 100 };
   const send = { dataset: { action: "send-chat" }, setAttribute() {} };
   const context = vm.createContext({
-    deferredStudyReply: null, deferredStudyTasks: false, studyTasks: null,
+    deferredStudyReply: null, deferredStudyTasks: false, studyTasks: null, dictation: { active: true },
     state: { page: "study", mode: "student", busy: false },
     mobileNavigation: { snapshot: () => ({ active: true, view, panel: false }) },
     classmateNotifications: { reconcileToast() {} }, studyComposer: { resize: () => composerResizes++ },
@@ -49,6 +49,7 @@ test("hidden mobile Study coalesces incoming reply paints and restores the final
   view = "page";
   context.resumeStudyWorkspace();
   assert.deepEqual(paints, ["First and final"]);
+  assert.equal(send.disabled, true, "Completing an AI reply must not enable send during dictation");
   assert.equal(removed, true);
   assert.equal(composerResizes, 1);
   assert.equal(context.deferredStudyReply, null);
@@ -102,6 +103,7 @@ test("feature switches keep desktop sidebar scroll, scoped to the account and mo
   let sidebar, workspace = { scrollTop: 0 }, mobile = false;
   const context = vm.createContext({
     state, ui: require("../public/i18n"), esc: (value) => String(value ?? ""),
+    dictation: { sync() {} },
     profile: () => ({}), profileSbId: () => "alice", brandMarkHtml: () => "", initials: () => "A",
     navButton: () => "", canAccessAdminConsole: () => false, isAdmin: () => false,
     usageView: { disclosureHtml: () => "" },
@@ -719,4 +721,45 @@ test("the course header offers older chats with the sidebar closed and restores 
   assert.equal(fresh.state.activeCourseId, "kept");
   assert.equal(fresh.state.activeConversationId, "earlier");
   assert.deepEqual(fresh.state.messages, [{ id: "old-message" }]);
+});
+
+test("Study upcoming preview filters before taking three and keeps empty filters reversible", () => {
+  const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+  const items = ["EVENT", "DDL", "LEC", "TUT", "DDL", "DDL", "DDL", "DDL"].map((kind, i) => ({
+    kind, title: kind + i, timeZone: "UTC", startsAt: new Date(Date.now() + (i + 1) * 86400000).toISOString()
+  }));
+  const state = { user: { id: "one" }, scheduleItems: items.slice().reverse() };
+  const previous = { dataset: { owner: "one" }, open: true, querySelector: () => ({ open: true }) };
+  const render = vm.runInNewContext([
+    section("  function dueText(", "  function formatInlineText("),
+    section("  function upcomingScheduleItems(", "  function parseScheduleDoc("),
+    section("  const upcomingTypes =", "  const studyModeStorageKey"),
+    "upcomingBanner"
+  ].join("\n"), {
+    state, ui: require("../public/i18n"), scheduleImport: require("../public/schedule-import"),
+    formatDate: String, esc: String, $: () => previous,
+    localStorage: { getItem: key => key.endsWith(".one") ? "DDL" : null }
+  });
+  const filtered = render();
+  assert.doesNotMatch(filtered, /EVENT0|LEC2|TUT3/);
+  assert.match(filtered, /DDL1[\s\S]*DDL4[\s\S]*DDL5[\s\S]*DDL6[\s\S]*study-upcoming-more[\s\S]*DDL7/);
+  assert.equal(filtered.match(/后截止/g).length, 5);
+  assert.equal(filtered.match(/<details[^>]* open>/g).length, 2);
+  state.user.id = "two";
+  assert.doesNotMatch(render(), /<details[^>]* open>/);
+  assert.equal(render("unsupported"), render("ALL"));
+  const preview = render().split("study-upcoming-more")[0];
+  assert.equal(preview.match(/<li>/g).length, 3);
+  assert.equal(preview.match(/data-countdown=/g).length, 4);
+  assert.equal(preview.match(/后开始/g).length, 3);
+  for (const kind of ["LEC", "TUT", "EVENT"]) {
+    assert.match(render(kind), new RegExp("<b>" + kind));
+    assert.equal(render(kind).match(/data-countdown=/g).length, 1);
+  }
+  state.scheduleItems = [
+    ...items.slice(1),
+    { ...items[0], untimed: true },
+    { ...items[0], startsAt: new Date(Date.now() - 86400000).toISOString() }
+  ];
+  assert.match(render("EVENT"), /当前筛选下没有安排[\s\S]*studyUpcomingType[\s\S]*全部类型/);
 });

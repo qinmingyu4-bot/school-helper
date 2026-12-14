@@ -97,3 +97,59 @@ test("compact shortcuts retain every mode/general question with Cheatsheet creat
     assert.ok(!html.includes('data-action="cheatsheet-pdf"'));
   }
 });
+
+test("Enter never submits during dictation or IME composition, and still supports upload-only questions", () => {
+  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  const events = {}, target = { id: "chatInput", value: "draft" }, dictation = { active: true };
+  const state = { page: "study", user: { id: "student" }, uploadFiles: [] };
+  let clicks = 0;
+  const context = vm.createContext({
+    state, dictation,
+    activeStudyReply: () => null, activeStudyTask: () => null,
+    document: { addEventListener: (type, fn) => { events[type] = fn; } },
+    root: { querySelector: () => ({ click: () => clicks++ }) }
+  });
+  const start = source.indexOf("  const composingChatInputs =");
+  vm.runInContext(source.slice(start, source.indexOf('  document.addEventListener("toggle",', start)), context);
+  const enter = () => events.keydown({ key: "Enter", target, preventDefault() {} });
+  enter();
+  dictation.active = false;
+  events.compositionstart({ target });
+  enter();
+  events.compositionend({ target });
+  assert.equal(clicks, 0);
+  enter();
+  assert.equal(clicks, 1);
+  target.value = "";
+  enter();
+  assert.equal(clicks, 1);
+  state.uploadFiles.push({ name: "notes.pdf" });
+  enter();
+  assert.equal(clicks, 2);
+});
+
+test("thinking level respects account boundaries, legacy defaults and live membership changes", () => {
+  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  const studyThinking = require("../public/study-thinking");
+  const options = Object.keys(studyThinking.levels).map(value => ({ value }));
+  assert.deepEqual(options.map(item => item.value), ["low", "medium", "high", "xhigh", "max"]);
+  const select = { options };
+  const state = { user: { id: "one", role: "student", membershipTier: "plus" } };
+  const context = vm.createContext({
+    studyThinking, state, membershipGeneration: 0, studyThinkingByAccount: new Map(),
+    localStorage: { getItem: key => key === "studybridge.studyThinking.one" ? "max" : "auto" },
+    $: id => id === "studyThinkingEffort" ? select : null,
+    root: { querySelectorAll: () => [] }, appearanceController: { refreshMembership() {} }
+  });
+  vm.runInContext(source.slice(source.indexOf("  const studyThinkingStorageKey ="), source.indexOf("  function loadStudyMode(")), context);
+  vm.runInContext(source.slice(source.indexOf("  function applyMembership("), source.indexOf("  function updateAdminMembershipLabels(")), context);
+  assert.equal(context.studyThinkingEffort(), "max");
+  context.applyMembership("standard");
+  assert.equal(select.value, "high");
+  assert.deepEqual(options.filter(item => item.disabled).map(item => item.value), ["xhigh", "max"]);
+  context.applyMembership("pro");
+  assert.equal(select.value, "max");
+  assert.ok(options.every(item => !item.disabled));
+  state.user.id = "two";
+  assert.equal(context.studyThinkingEffort(), "medium");
+});

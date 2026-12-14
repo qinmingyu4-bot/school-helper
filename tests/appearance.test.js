@@ -72,7 +72,7 @@ test("logo controls await saved appearance, then preserve other choices and upda
   const attrs = new Map(), listeners = new Map(), writes = [], elements = new Map();
   let finishLoad;
   const node = () => ({ addEventListener() {}, classList: { toggle() {} } });
-  for (const selector of ['input[name="sb-dark-mode"]', '.settings-logos', '.settings-themes', '.settings-save-status', '.settings-retry', '.settings-close']) elements.set(selector, node());
+  for (const selector of ['input[name="sb-dark-mode"]', 'input[name="sb-reply-sources"]', '.settings-logos', '.settings-themes', '.settings-save-status', '.settings-retry', '.settings-close']) elements.set(selector, node());
   const radios = logos.map((logo) => ({ value: logo.id }));
   const favicon = { setAttribute: (key, value) => attrs.set(`icon:${key}`, value) };
   const dialog = { querySelector: (key) => elements.get(key),
@@ -86,6 +86,8 @@ test("logo controls await saved appearance, then preserve other choices and upda
   controller.sync({ id: "alice" }); controller.open();
   assert.equal(elements.get('.settings-logos').disabled, true);
   assert.equal(elements.get('.settings-themes').disabled, true);
+  const sourceSwitch = elements.get('input[name="sb-reply-sources"]');
+  assert.equal(sourceSwitch.disabled, true);
   finishLoad({ theme: "celadon", mode: "dark", logo: "color" }); await turn();
   assert.equal(elements.get('.settings-logos').disabled, false);
   assert.equal(elements.get('.settings-themes').disabled, true);
@@ -97,6 +99,16 @@ test("logo controls await saved appearance, then preserve other choices and upda
   assert.equal(attrs.has('data-sb-logo'), false);
   assert.equal(attrs.get('data-sb-mode'), 'dark');
   assert.equal(attrs.get('icon:href'), '/brand/icon-monochrome.svg');
+  assert.equal(sourceSwitch.checked, false);
+  assert.equal(sourceSwitch.disabled, false);
+  listeners.get('change')({ target: { matches: () => true, name: 'sb-reply-sources', checked: true } });
+  assert.equal(attrs.get('data-sb-reply-sources'), 'show');
+  await turn();
+  assert.deepEqual(writes.at(-1), { theme: "celadon", mode: "dark", showReplySources: true });
+  listeners.get('change')({ target: { matches: () => true, name: 'sb-reply-sources', checked: false } });
+  assert.equal(attrs.has('data-sb-reply-sources'), false);
+  await turn();
+  assert.deepEqual(writes.at(-1), { theme: "celadon", mode: "dark" });
 });
 
 test("rapid night/day changes save even when the daytime theme never changes", async () => {
@@ -204,8 +216,8 @@ test("DynamoDB appearance uses a separate user-owned record without touching PRO
     get: async (pk, sk) => { assert.equal(sk, "APPEARANCE"); return records.get(pk) || null; },
     put: async (pk, sk, type, value) => { assert.equal(sk, "APPEARANCE"); assert.equal(type, "userAppearance"); records.set(pk, value); return value; }
   };
-  await db.setUserAppearance("alice", { theme: "dusty-rose", mode: "dark", logo: "color", ignored: true });
-  assert.deepEqual(await db.getUserAppearance("alice"), { theme: "dusty-rose", mode: "dark", logo: "color" });
+  await db.setUserAppearance("alice", { theme: "dusty-rose", mode: "dark", logo: "color", showReplySources: true, ignored: true });
+  assert.deepEqual(await db.getUserAppearance("alice"), { theme: "dusty-rose", mode: "dark", logo: "color", showReplySources: true });
   await db.setUserAppearance("alice", { theme: "dusty-rose", mode: "dark", logo: "monochrome" });
   assert.deepEqual(await db.getUserAppearance("alice"), { theme: "dusty-rose", mode: "dark" });
   assert.equal(await db.getUserAppearance("bob"), null);

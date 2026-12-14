@@ -5,6 +5,12 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+预计共需 30–90 秒。|Estimated total time: 30–90 seconds.
+预计共需 1–3 分钟，多页可能更久。|Estimated total time: 1–3 minutes. Longer sheets may take more time.
+已超过预计时间，任务仍在处理。|This is taking longer than estimated. Your sheet is still being processed.
+正在准备课程资料|Preparing course materials
+正在制作 PDF 和预览图|Creating the PDF and page previews
+正在检查并保存文件|Checking and saving the files
 选择文件或拖入此窗口，即可上传到当前课程。|Choose files or drop them into this window to upload them to the current course.
 浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。|Your browser did not retain the session. Allow cookies for this site on HTTPS and sign in again.
 登录状态已失效。|Your sign-in session has expired.
@@ -147,6 +153,8 @@ PDF 第 {0} 页|PDF page {0}
 自动 AI 分析已关闭|Automatic AI analysis is off
 开启自动 AI 分析|Enable automatic AI analysis
 关闭自动 AI 分析|Turn off automatic AI analysis
+显示 AI 回复来源|Show sources in AI replies
+在学习区的回复中显示引用标注和来源链接。|Show citations and source links in Study replies.
 自动分析已开启|Auto analysis on
 自动分析已关闭|Auto analysis off
 请先勾选下方的邮箱连接授权说明。|Please acknowledge the mailbox connection permission below.
@@ -915,6 +923,7 @@ PDF 页码|Physical PDF pages
 任务已停止|Task stopped
 请补充标明题号的清晰题图或资料|Please provide a clear image or source for the specified question
 停止任务|Stop task
+资料已在另一处更新，请刷新后重试。|This material was updated elsewhere. Refresh and try again.
 重试未完成题目|Retry unfinished questions
 补充题图或条件|Add a clear image or missing details
 补充资料后继续提问，已完成的解答会保留。|Continue with added information. Completed answers stay saved.
@@ -1142,6 +1151,9 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 回复已中断，可重新提问。|The reply was interrupted. You can ask again.
 {0}，点击停止|{0}; click to stop
 正在生成|Generating
+展开全部任务|Show all tasks
+收起其余任务|Hide remaining tasks
+前往日程|Open schedule
 发送|Send
 请先选择或新增课程，然后再提问。|Select or add a course before asking a question.
 请输入问题或上传文件。|Enter a question or attach a file.
@@ -1151,9 +1163,26 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 回复已中断，请重试。|The reply was interrupted. Please try again.
 连接已中断，请重新提问。|Connection interrupted. Please ask again.
 编辑资料|Edit profile
+仅 Plus 和 Pro 会员可使用「深度」和「极限」思考强度。|Extended and Max thinking are available only to Plus and Pro members.
+取消转写|Cancel transcription
+正在录音，点击结束后转成文字。最多录制 2 分钟。|Recording for up to 2 minutes. Tap stop to transcribe.
+请允许使用麦克风…|Allow microphone access…
+正在结束录音…|Finishing recording…
+麦克风权限未开启。请在浏览器设置中允许录音。|Allow microphone access in your browser settings.
+无法使用麦克风，请检查设备，或直接输入文字。|Check your microphone or type instead.
+未录到语音，请重试。|No audio captured. Please try again.
+录音超过 8 MB，请分段录制。|Recording exceeds 8 MB. Record shorter clips.
+录音出错，请重试或输入文字。|Recording failed. Try again or type instead.
+录音未成功结束，请重试。|Could not finish recording. Try again.
+语音处理失败，请重试。|Audio processing failed. Try again.
+请使用支持录音的浏览器或键盘听写。|Use a browser with recording support or keyboard dictation.
+没有成功转成文字，请检查录音是否清晰后重试。|Could not transcribe the recording. Check audio clarity and retry.
 让同学更容易认识你。|Help classmates get to know you.
 基本信息|Basic information
 学校|School
+深度|Extended
+极限|Max
+深度和极限思考仅限 Plus、Pro、Co-admin 和开发者使用。|Extended and Max thinking are available to Plus, Pro, Co-admins, and developers.
 专业|Major
 1–8 位数字或字母，区分大小写|1–8 letters or digits; case-sensitive
 头像与封面|Photo and cover

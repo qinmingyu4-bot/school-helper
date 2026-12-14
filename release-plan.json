@@ -1,8 +1,18 @@
 {
-  "previousCommit": "ef83d02fdeb5d2cb933f13e089c7cf3bca0bc7e0",
-  "previousVersion": "1.40.1",
-  "version": "1.40.2",
-  "level": "patch",
-  "reason": "Restore the previous Study answer policy after live comparison tests found conflicting recommendations in the Quick setting.",
-  "features": []
+  "previousCommit": "96ee45aeee861f63a7f5394480d5520ab17c7901",
+  "previousVersion": "1.40.2",
+  "version": "1.41.0",
+  "level": "minor",
+  "reason": "Add five Study thinking levels, voice drafts, upcoming task filters, reply source preferences and in-app CheatSheet previews. Protect concurrent material deletions and verify precise slide replacements.",
+  "features": [
+    "study-voice-thinking",
+    "study-upcoming-countdowns-filter",
+    "study-reply-source-visibility",
+    "study-thinking-depth",
+    "slides-terra-exact-revisions",
+    "course-material-concurrent-delete",
+    "cheatsheet-result-preview-generation",
+    "study-five-thinking-levels",
+    "study-upcoming-tasks"
+  ]
 }

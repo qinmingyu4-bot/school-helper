@@ -28,6 +28,7 @@ async function fixture(t, options = {}) {
   ];
   function service() {
     const value = createStudyJobs({ db, index: createStudyIndex({ db }), loadSources, loadVisual: options.loadVisual || (async () => null), tickMs: 10, leaseMs: 2000, batchTimeoutMs: 3000,
+      resolveThinkingEffort: options.resolveThinkingEffort,
       learningInstruction: () => "Use Chinese explanations and English final answers.",
       saveQuestion: async (context) => {
         const attachmentRef = await db.saveChatAttachments(context.user.id, context.course.id, context.messageId, context.attachments, `CHAT#${context.createdAt}#${context.messageId}`);
@@ -52,7 +53,7 @@ async function fixture(t, options = {}) {
         assert.equal(userId, "alice", "Solving must use the task owner's allowance");
         current++; maximum = Math.max(maximum, current);
         const request = JSON.parse(messages[1].content);
-        options.inspectAnswer?.(request, visuals, thinkingEffort);
+        options.inspectAnswer?.(request, visuals, thinkingEffort, messages[0].content);
         try {
           await delay(options.delay?.(request.questions) ?? 80, undefined, { signal });
           return JSON.stringify({ answers: request.questions.map((question) => {
@@ -107,6 +108,27 @@ test("restart resumes unfinished groups while preserving completed results, and 
   const other = await restarted.create({ ...f.context, conversationId: conversation.id }, f.detected, "request-00004");
   const canceled = await restarted.cancel(other); assert.equal(canceled.status, "canceled");
   await delay(100); assert.equal((await restarted.get("alice", "math", other.id)).status, "canceled");
+});
+test("each queued batch rechecks the owner's thinking level and uses it for both prompt and model", async (t) => {
+  const checks = [], answers = [];
+  const f = await fixture(t, {
+    resolveThinkingEffort: async (userId, requested) => {
+      checks.push([userId, requested]);
+      return "high"; // The task was submitted at Max before paid access expired.
+    },
+    inspectAnswer: (_request, _visuals, effort, instruction) => answers.push({ effort, instruction })
+  });
+  const service = f.service();
+  const job = await service.create({ ...f.context, thinkingEffort: "max" }, f.detected, "request-expired-access");
+  const done = await waitFor(() => service.get("alice", "math", job.id), value => value.status === "completed");
+  assert.equal((await service.publicJob(done)).completed, 20);
+  assert.ok(answers.length > 1);
+  assert.equal(checks.length, answers.length);
+  for (const check of checks) assert.deepEqual(check, ["alice", "max"]);
+  for (const { effort, instruction } of answers) {
+    assert.equal(effort, "high");
+    assert.match(instruction, /test the assumptions that matter.*cross-check the main result/);
+  }
 });
 test("unreadable subparts remain explicit instead of being counted as completed", async (t) => {
   const f = await fixture(t, { unreadable: "q3" }), service = f.service();

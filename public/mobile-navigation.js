@@ -2,7 +2,7 @@
   "use strict";
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
-  function create({ window: win = global, navigate, selectPage, onWorkspaceShown = () => {} }) {
+  function create({ window: win = global, navigate, selectPage, onWorkspaceShown = () => {}, onWorkspaceHidden = () => {} }) {
     const media = win.matchMedia("(max-width: 900px)");
     const initialHasPage = new URL(win.location.href).searchParams.has("page");
     const initialHistory = win.history.state?.sbMobile;
@@ -38,6 +38,7 @@
         else sidebar.removeAttribute("aria-label");
       }
       if (workspace) workspace.inert = enabled && (view === "menu" || panel);
+      if (workspace?.inert) onWorkspaceHidden();
       shell.querySelector('[data-mobile-action="study-panel"]')?.setAttribute("aria-expanded", String(panel));
       if (enabled && focus) {
         const target = panel ? sidebar?.querySelector('[data-mobile-action="close-panel"]')

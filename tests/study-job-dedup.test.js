@@ -11,7 +11,9 @@ const { createStudyJobs } = require("../lib/study-jobs");
 
 for (const scenario of ["same ID", "different IDs", "delayed write"]) test(`overlapping saved-paper requests (${scenario}) solve and review each question once`, async t => {
   const sameId = scenario === "same ID", delayed = scenario === "delayed write";
-  const entered = Promise.withResolvers(), resume = Promise.withResolvers();
+  let signalEntry, release;
+  const entered = new Promise(resolve => { signalEntry = resolve; });
+  const resume = new Promise(resolve => { release = resolve; });
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "study-dedup-"));
   const db = new StudyBridgeDatabase();
   db.dynamo = null;
@@ -44,7 +46,7 @@ for (const scenario of ["same ID", "different IDs", "delayed write"]) test(`over
     }) })
   });
   const first = service(), second = service(async (_context, work) => {
-    if (delayed) { entered.resolve(); await resume.promise; }
+    if (delayed) { signalEntry(); await resume; }
     return work();
   });
   t.after(async () => {
@@ -82,7 +84,7 @@ for (const scenario of ["same ID", "different IDs", "delayed write"]) test(`over
   // Both callers submit against the same queue before a worker can finish a set.
   for (const slot of [0, 1]) assert.ok(await db.studySlot(slot, "hold", Date.now() + 60000, true));
   const other = second.create(context, detected, sameId ? "submit-01" : "submit-02");
-  if (delayed) await entered.promise;
+  if (delayed) await entered;
   const a = await first.create(context, detected, "submit-01");
   if (!delayed) assert.equal((await other).id, a.id);
   assert.equal((await db.pendingStudyJobs()).length, 1);
@@ -92,7 +94,7 @@ for (const scenario of ["same ID", "different IDs", "delayed write"]) test(`over
   await assert.rejects(first.create(context, changed, "new-paper"), { statusCode: 409 });
   for (const slot of [0, 1]) assert.ok(await db.studySlot(slot, "hold", 0));
   await finish(a, [a.id]);
-  resume.resolve();
+  release();
   assert.equal((await other).id, a.id);
   await second.stop();
   const original = await first.get(userId, courseId, a.id);

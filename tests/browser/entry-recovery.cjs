@@ -122,7 +122,7 @@ async function run(baseURL,password) {
         record("tablet-direct",{engine,width,height,docs,counts,view});
       },{viewport:{width,height}});
     }
-    // An earlier destination may preload behind the mobile menu in a new tab.
+    // The mobile landing must not open the previous workspace behind its menu.
     if (mobile) for (const route of ["/app",study]) for (let round=1;round<=3;round++) {
       await isolated(async(page,docs,counts)=>{
         const previous=await page.context().newPage();
@@ -134,12 +134,98 @@ async function run(baseURL,password) {
         await page.waitForFunction(()=>performance.getEntriesByName("studybridge:initial-page-settled").length);
         const before=await page.evaluate(inspect);
         const pre={...counts};
-        if (before.menu) await page.locator('.side-nav [data-page="study"]:visible').first().click();
+        assert.equal(before.menu,route==="/app");
+        if (before.menu) {
+          assert.equal(await page.evaluate(()=>localStorage.getItem("studybridge.page")),"schedule");
+          assert.equal(await page.locator("#chatInput, #scheduleCalendarView").count(),0);
+          assert.deepEqual([pre.courses||0,pre.history||0,pre.jobs||0],[0,0,0]);
+          await page.locator('.side-nav [data-page="study"]:visible').first().click();
+        }
         const view=await ready(page);
         await page.waitForFunction(()=>performance.getEntriesByType("resource")
           .filter(e=>new URL(e.name).pathname==="/api/schedule/items").length>=1);
+        assert.deepEqual([counts.session,counts.courses,counts.history,counts.jobs,counts.schedule],[1,1,1,1,1]);
+        assert.deepEqual(docs,["/app"]);
         record("after-schedule",{engine,round,direct:route===study,docs,pre,counts,before,view});
       });
+    }
+
+    if (mobile) {
+      // Seed only the previous tab's saved destination. Unread indicators and
+      // the notification stream remain allowed, full lists and chats do not.
+      for (const saved of ["classmates","email","study"]) for (const route of ["/app",study]) {
+        await isolated(async(page,docs,counts)=>{
+          let lists=0;
+          page.on("request",request=>{
+            const path=new URL(request.url()).pathname;
+            if (path==="/api/classmates" || path==="/api/mailbox" ||
+              /^\/api\/classmates\/[^/]+\/messages$/.test(path)) lists++;
+          });
+          const [preview]=await Promise.all([
+            page.waitForResponse(r=>new URL(r.url()).pathname===paths.schedule),
+            page.goto(route,{waitUntil:"domcontentloaded"})
+          ]);
+          assert.equal(preview.request().method(),"GET");
+          assert.equal(preview.status(),200);
+          await preview.finished();
+          await page.waitForFunction(()=>performance.getEntriesByName("studybridge:initial-page-settled").length);
+          const before=await page.evaluate(inspect);
+          const pre={...counts};
+          assert.equal(before.menu,route==="/app");
+          if (before.menu) {
+            assert.equal(await page.evaluate(()=>localStorage.getItem("studybridge.page")),saved);
+            assert.equal(await page.locator("#chatInput, #scheduleCalendarView").count(),0);
+            assert.equal(new URL(page.url()).searchParams.has("page"),false);
+            assert.deepEqual([pre.courses||0,pre.history||0,pre.jobs||0,pre.schedule],[0,0,0,1]);
+            await page.locator('.side-nav [data-page="study"]:visible').first().click();
+          }
+          const view=await ready(page);
+          assert.equal(lists,0);
+          assert.deepEqual(docs,["/app"]);
+          assert.deepEqual([counts.session,counts.courses,counts.history,counts.jobs,counts.schedule],[1,1,1,1,1]);
+          record("saved-mobile-entry",{engine,saved,direct:route===study,docs,pre,counts,lists,before,view});
+        },{storageState:{...storageState,origins:[{origin:baseURL,
+          localStorage:[{name:"studybridge.page",value:saved}]}]}});
+      }
+
+      // Hold the first preview until after a tap. A single synthetic deadline
+      // proves the next view received the held response, even on a slow network.
+      for (const target of ["study","schedule"]) {
+        await isolated(async(page,docs,counts)=>{
+          let release;
+          const gate=new Promise(resolve=>{release=resolve;});
+          const title="Mobile preview fixture";
+          const item={id:"preview",docId:"preview",courseId:"general",title,kind:"DDL",
+            startsAt:new Date(Date.now()+48*3600000).toISOString().slice(0,16)};
+          await page.route(u=>u.pathname===paths.schedule,async route=>{
+            await gate;
+            await route.fulfill({json:{items:[item],courses:[]}});
+          },{times:1});
+          try {
+            const [request]=await Promise.all([
+              page.waitForRequest(r=>new URL(r.url()).pathname===paths.schedule),
+              page.goto("/app",{waitUntil:"domcontentloaded"})
+            ]);
+            assert.equal(request.method(),"GET");
+            await page.locator('.side-nav [data-page="'+target+'"]:visible').first().click();
+            if (target==="study") {
+              await ready(page);
+              await page.locator("#chatInput").fill(draft);
+            } else {
+              await page.locator("#workspace:not([inert]) #scheduleCalendarView").waitFor();
+            }
+            assert.equal(counts.schedule,1);
+            release();
+            const detail=target==="study" ? ".study-workspace .deadline-banner" : "#scheduleNext";
+            await page.locator(detail).filter({hasText:title}).waitFor({state:"attached"});
+            if (target==="study") assert.equal(await page.inputValue("#chatInput"),draft);
+            else assert.deepEqual([counts.courses||0,counts.history||0,counts.jobs||0],[0,0,0]);
+            assert.equal(counts.schedule,1);
+            assert.deepEqual(docs,["/app"]);
+            record("pending-menu-preview",{engine,target,docs,counts});
+          } finally { release(); }
+        });
+      }
     }
 
     // Hold one read at a time. No blocked request is sent to a provider.

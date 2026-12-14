@@ -66,7 +66,7 @@ async function run(baseURL,password) {
   const mobile = engine==="webkit";
   const device = mobile ? {viewport:{width:390,height:844},isMobile:true,hasTouch:true} :
     {viewport:{width:1440,height:940}};
-  async function scenario(label, exercise, mockChat, expectedSends=0) {
+  async function scenario(label, exercise, mockChat, expectedSends=0, expectedFiles=0) {
     const context = await browser.newContext({baseURL,storageState,serviceWorkers:"block",
       locale:"zh-CN",timezoneId:"Asia/Shanghai",...device});
     try {
@@ -80,7 +80,7 @@ async function run(baseURL,password) {
         if (url.origin!==baseURL) return route.abort();
         if (req.method()==="POST" && url.pathname===endpoint && mockChat && ++sends<=expectedSends) {
           const body=req.postDataJSON();
-          if (body.message!==initial || body.attachments?.length!==0) {
+          if (body.message!==initial || body.attachments?.length!==expectedFiles) {
             errors.push("Unexpected draft submission");
             return route.abort();
           }
@@ -139,6 +139,44 @@ async function run(baseURL,password) {
       return route.fulfill({status:200,contentType:"text/event-stream",
         body:event("start",{message:messages[0]})+event("done",{messages})});
     },2);
+
+    const failed=Promise.withResolvers();
+    await scenario("old attachment never added to a newer draft on failure",async page=>{
+      const next="New question without the old attachment";
+      await page.locator("#chatFile").setInputFiles({name:"older.txt",mimeType:"text/plain",buffer:Buffer.from("fixture")});
+      await page.locator('.upload-pill [data-action="remove-chat-file"]').waitFor();
+      try {
+        const posted=page.waitForRequest(r=>r.method()==="POST" && new URL(r.url()).pathname===endpoint);
+        await page.locator(send).click();
+        await posted;
+        await page.locator(input).fill(next);
+      } finally { failed.resolve(); }
+      await page.locator(send).waitFor();
+      assert.equal(await page.inputValue(input),next);
+      assert.equal(await page.locator(".upload-pill").count(),0);
+      await checkDraft(page,next);
+      assert.equal(await page.locator("[data-study-draft-files]:visible").count(),0);
+    },async route=>{
+      await failed.promise;
+      await route.fulfill({status:503,json:{error:"Synthetic service interruption"}});
+    },1,1);
+
+    await scenario("failed submission restores the original file reference and text",async page=>{
+      await page.route(u=>u.pathname.endsWith("/file-library"),route=>route.fulfill({
+        json:{files:[{number:7,name:"prior.txt",excerpt:"Synthetic file"}]}
+      }));
+      await checkDraft(page,initial);
+      await page.locator(".chat-file-library summary").click();
+      await page.locator('[data-file-number="7"]').click();
+      const chip=page.locator('[data-action="remove-file-reference"][data-number="7"]');
+      await chip.waitFor();
+      await sendOnce(page,503);
+      await chip.waitFor();
+      assert.equal(await page.inputValue(input),initial);
+      await checkDraft(page,initial);
+      await page.locator("[data-study-draft-files]").first().waitFor();
+      assert.equal(await chip.count(),0);
+    },route=>route.fulfill({status:503,json:{error:"Synthetic service interruption"}}),1);
 
     const gate=Promise.withResolvers();
     await scenario("a newer draft survives an earlier completion",async page=>{

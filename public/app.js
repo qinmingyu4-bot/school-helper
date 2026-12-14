@@ -1690,9 +1690,13 @@
         reply.assistant.interrupted = true;
       } else if (studyReplyKey() === reply.key) {
         state.messages = state.messages.filter((message) => message !== reply.user && message !== reply.assistant);
-        state.uploadFiles.unshift(...files);
+        // The ticket already contains its references. Never mix a failed submission
+        // into a newer draft, even if the new text is identical or already cleared.
+        if (restoreDraft) {
+          state.uploadFiles = [...files];
+          if ($("chatInput")) $("chatInput").value = text;
+        }
         render();
-        if (restoreDraft && $("chatInput") && !$("chatInput").value) $("chatInput").value = text;
         studyComposer.resize();
       }
       if (!reply.controller.signal.aborted && studyReplyKey() === reply.key) {

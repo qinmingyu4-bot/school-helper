@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study review recovery
+
+- Save private worked solutions before independent review. Recheck matching drafts after a timeout or restart, keep verified answers, and pause affected batches on checkpoint failures. Keep selected PDF pages stable across restarts.
+
 ## Unreleased — Study task progress
 
 - Ignore older task revisions when polling, retrying, canceling or receiving a delayed acknowledgement. Keep refreshing the current task until it finishes and isolate replies after changes of account, course or chat.

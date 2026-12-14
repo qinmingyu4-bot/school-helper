@@ -938,6 +938,7 @@ PDF 页码|Physical PDF pages
 进度暂时无法更新，后台任务仍在继续。|Progress is temporarily unavailable. Work continues in the background.
 已完成 {0}/{1} 题|Completed {0}/{1} questions
 题目识别未完成，请重试。|Question identification did not finish. Please retry.
+未复核的答案暂时无法安全保存或读取，已暂停这批题。手动重试可能需要重新作答。|This batch paused because its unreviewed answers could not be safely saved or read. A manual retry may need to solve them again.
 部分题目未完成，可单独重试。|Some questions did not finish. You can retry them separately.
 课程资料已更新，请重新提交未完成题目。|Course sources changed. Please submit the unfinished questions again.
 题目保存未完成，请重新上传该套题。|The questions were not saved. Please upload the problem set again.

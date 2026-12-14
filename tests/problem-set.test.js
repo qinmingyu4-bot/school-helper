@@ -35,10 +35,16 @@ test("planning cannot replace detected questions and invalid citation ids or mis
   const checked = validateAnswers(raw, questions.slice(0, 2), refs);
   assert.deepEqual(checked.failed, ["q1"]); assert.equal(checked.answers[0].id, "q2");
 });
-test("native PDF subsets contain only selected pages with original-page mappings, leaving upload bytes unchanged", async () => {
+test("native PDF subsets contain only selected pages with original-page mappings, leaving upload bytes unchanged", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) });
   const bytes = await fs.readFile(path.join(__dirname, "fixtures/cheatsheet-letter-double.pdf"));
   const original = { name: "paper.pdf", kind: "pdf", dataUrl: `data:application/pdf;base64,${bytes.toString("base64")}` };
   const selected = await pdfPages(original, [2, 2, 99]);
+  t.mock.timers.tick(3000);
+  assert.ok((await pdfPages(original, [2])).dataUrl === selected.dataUrl, "Identical input must survive restart");
+  const { inputKey } = require("../lib/study-review-draft");
+  // Both fixture pages are blank. Page mappings must still distinguish them.
+  assert.notEqual(inputKey([], null, [await pdfPages(original, [1])]), inputKey([], null, [selected]));
   assert.deepEqual(selected.originalPages, [2]);
   assert.equal((await PDFDocument.load(Buffer.from(selected.dataUrl.split(",")[1], "base64"))).getPageCount(), 1);
   assert.equal((await PDFDocument.load(bytes)).getPageCount(), 2);

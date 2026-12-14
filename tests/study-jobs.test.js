@@ -315,8 +315,10 @@ test("planning allowance errors stop without falling back to unmetered answers",
 
 test("review allowance exhaustion withholds unverified answers and retry retains completed batches", async (t) => {
   let exhausted = true;
+  const reviews = [];
   const f = await fixture(t, { verify: async (messages) => {
     const input = JSON.parse(messages[1].content);
+    if (input.proposedAnswers.some(q => q.id === "q1")) reviews.push(input);
     if (exhausted && input.proposedAnswers.some((answer) => answer.id === "q1")) throw Object.assign(new Error("本周 AI 额度不足"), { usageError: true, statusCode: 429 });
     return JSON.stringify({ checks: input.proposedAnswers.map(({ id }) => ({ id, valid: true })) });
   } });
@@ -327,7 +329,9 @@ test("review allowance exhaustion withholds unverified answers and retry retains
   assert.equal(f.calls.get("q1"), 1); assert.match(partial.error, /额度不足/);
   exhausted = false; await service.retry(partial);
   await waitFor(() => service.get("alice", "math", job.id), (job) => job.status === "completed");
-  assert.equal(f.calls.get("q1"), 2); assert.equal(f.calls.get("q6"), 1);
+  assert.equal(reviews.length, 2);
+  assert.deepEqual(reviews[1], reviews[0]);
+  assert.equal(f.calls.get("q1"), 1); assert.equal(f.calls.get("q6"), 1);
 });
 
 test("a Word problem set keeps the text and both labelled figures through planning, solving and review", async (t) => {
@@ -380,4 +384,102 @@ for (const rejectDraft of [false, true]) test("restart during review rechecks th
   assert.equal(reviews, rejectDraft ? 3 : 2);
   assert.equal(f.calls.get("q1"), rejectDraft ? 2 : 1);
   assert.equal(f.calls.get("q2"), 1);
+});
+
+test("a failed checkpoint pauses only that batch and never publishes or automatically re-solves it", async t => {
+  const reviewed = [];
+  const f = await fixture(t, { verify: async messages => {
+    const { proposedAnswers } = JSON.parse(messages[1].content);
+    reviewed.push(...proposedAnswers.map(q => q.id));
+    return JSON.stringify({ checks: proposedAnswers.map(q => ({ id: q.id, valid: true })) });
+  } });
+  const write = f.db.writeMaterial.bind(f.db);
+  let failOnce = true;
+  f.db.writeMaterial = async (user, course, ref, value) => {
+    if (failOnce && ref.includes("#draft#b1:")) {
+      failOnce = false;
+      throw Error("simulated private storage outage");
+    }
+    return write(user, course, ref, value);
+  };
+  const api = f.service(), created = await api.create(f.context, f.detected, "draft-outage");
+  const get = () => api.get("alice", "math", created.id);
+  const partial = await waitFor(get, job => job.status === "partial");
+  const view = await api.publicJob(partial);
+  assert.equal(view.completed, 15);
+  assert.match(view.error, /已暂停/);
+  assert.doesNotMatch(JSON.stringify(view), /final answer for q1\(|private storage|#draft#/);
+  assert.equal(f.calls.get("q1"), 1);
+  assert.equal(reviewed.includes("q1"), false);
+  await api.retry(partial);
+  await waitFor(get, job => job.status === "completed");
+  assert.equal(f.calls.get("q1"), 2);
+  assert.equal(f.calls.get("q6"), 1);
+  assert.equal(reviewed.length, 20);
+  assert.equal(new Set(reviewed).size, 20);
+});
+
+for (const change of ["raw", "prompt", "read"]) test("draft recovery fails closed on " + change, async t => {
+  let reviews = 0;
+  const f = await fixture(t, { verify: async (messages, files, signal) => {
+    const { proposedAnswers } = JSON.parse(messages[1].content);
+    if (proposedAnswers.some(q => q.id === "q1") && ++reviews === 1) await delay(30000, undefined, { signal });
+    return JSON.stringify({ checks: proposedAnswers.map(q => ({ id: q.id, valid: true })) });
+  } });
+  const first = f.service(), created = await first.create(f.context, f.detected, "draft-change-" + change);
+  const get = () => f.db.getStudyJob("alice", "math", created.id);
+  await waitFor(() => reviews, n => n === 1);
+  await first.stop();
+  const ref = (await get()).batches[0].draft;
+  const read = f.db.readMaterial.bind(f.db);
+  assert.ok(ref);
+  if (change === "read") {
+    let failOnce = true;
+    f.db.readMaterial = async (...args) => {
+      if (failOnce && args[2] === ref) {
+        failOnce = false;
+        throw Error("temporary read failure");
+      }
+      return read(...args);
+    };
+  } else {
+    const id = change === "raw" ? ref : "STUDYINPUT#" + created.id;
+    const value = await read("alice", "math", id);
+    if (change === "raw") value.raw = value.raw.replace("Method", "Tampered");
+    else value.message += " Explain in more detail.";
+    await f.db.writeMaterial("alice", "math", id, value);
+  }
+  const second = f.service();
+  const paused = await waitFor(get, job => job.status === "partial");
+  assert.match(paused.error, /已暂停/);
+  assert.equal(reviews, 1);
+  assert.equal(f.calls.get("q1"), 1);
+  assert.doesNotMatch(JSON.stringify(await second.publicJob(paused)), /Tampered|final answer for q1\(|#draft#/);
+  await second.retry(paused);
+  const finished = await waitFor(get, job => job.status === "completed");
+  assert.equal(f.calls.get("q1"), change === "read" ? 1 : 2);
+  assert.equal(reviews, 2);
+  assert.doesNotMatch(JSON.stringify(await second.publicJob(finished)), /Tampered|#draft#/);
+  assert.ok(finished.batches.every(batch => !batch.draft));
+});
+
+test("a stale writer cannot replace or remove another attempt's private draft", async t => {
+  const { read, save, discard } = require("../lib/study-review-draft");
+  const f = await fixture(t);
+  const batch = { id: "b1", questionIds: ["q1"], token: "current", status: "running" };
+  const job = await f.db.saveStudyJob({ userId: "alice", courseId: "math", conversationId: "default", id: "job",
+    createdAt: new Date().toISOString(), status: "running", batches: [batch] });
+  const signal = new AbortController().signal;
+  const draft = await save(f.db, job, batch, ["v1"], "key", "original", signal);
+  const current = { ...batch, draft };
+  await assert.rejects(save(f.db, job, { ...batch, token: "late" }, ["v1"], "key", "late", signal), /expired/);
+  assert.equal((await f.db.getStudyJob("alice", "math", job.id)).batches[0].draft, draft);
+  assert.equal(await read(f.db, job, current, ["v1"], "key"), "original");
+  for (const changed of [{ id: "other" }, { courseId: "stats" }, { userId: "bob" }, { conversationId: "other" }]) {
+    assert.equal(await read(f.db, { ...job, ...changed }, current, ["v1"], "key"), null);
+  }
+  assert.equal(await read(f.db, job, current, ["v2"], "key"), null);
+  assert.equal(await read(f.db, job, { ...current, questionIds: ["q2"] }, ["v1"], "key"), null);
+  await discard(f.db, job, batch, "STUDYRESULT#job#draft#b1");
+  assert.equal(await read(f.db, job, current, ["v1"], "key"), "original");
 });

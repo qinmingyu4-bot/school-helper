@@ -7,6 +7,27 @@ feature/model. Never add these two totals. Historical unallocated cost and the
 signed official-minus-local difference remain separate; never invent a user or
 feature attribution. The owner accepts approximate attribution, not missing costs.
 
+## Quality before cost for problem sets
+
+Preserve the requested thinking effort, evidence, worked steps, and an independent
+review of every proposed answer. Optimize repeated work only when the inputs and
+private answer are unchanged. Never accept a rejected answer to meet a cost target.
+
+A worker stores a private checkpoint after structural validation and before sending
+a review. The checkpoint belongs to the exact task, batch, question list, source
+revisions, prompt and visuals. It is excluded from the conversation, public progress
+and cost records. A stopped, expired or timed-out review can be repeated with the
+same work. Only reviewed results enter the conversation. Rejected questions still
+need a fresh solution. Unreadable or mismatched new checkpoints and failed saves
+pause the affected batch for explicit retry. Legacy drafts retain their original
+input-key validation. A crash before the checkpoint is committed can still require
+a new solution. Missing provider receipts remain unresolved.
+
+Before switching or rolling back workers, stop admission and drain active work.
+Roll back application code only, keeping the current database and materials.
+Check verified answers, pending reviews, one final reply and the original cost
+rows before resuming. Older code may regenerate an answer on another interruption.
+
 ## Financial meaning and coverage
 
 Credit purchases/card charges are funding, not consumption. Taxes, currency

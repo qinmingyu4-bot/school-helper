@@ -22,6 +22,10 @@ async function deployment(t) {
   await fs.writeFile(path.join(root, "public/app.js"), 'const VERSION = "1.1.106";');
   git("add", "."); git("commit", "-qm", "Previous release");
   const previous = git("rev-parse", "HEAD");
+  await fs.mkdir(path.join(root, "lib"));
+  for (const name of ["local-backup", "backup-creative", "backup-imports"]) {
+    await fs.copyFile(path.join(__dirname, "../lib", name+".js"), path.join(root,"lib",name+".js"));
+  }
   await fs.copyFile(path.join(__dirname, "../scripts/release-backup.js"), path.join(root, "scripts/release-backup.js"));
   await fs.copyFile(path.join(__dirname, "../scripts/deploy-release.sh"), path.join(root, "scripts/deploy-release.sh"));
   await fs.writeFile(path.join(root, "scripts/install-notes-converter.sh"),
@@ -50,6 +54,9 @@ fs.symlinkSync(process.env.DEPLOY_TEST_WEB_PUSH, 'node_modules/web-push');
   await fs.writeFile(path.join(bin, "pm2"), `#!/usr/bin/env node
 const fs = require('node:fs');
 fs.appendFileSync(process.env.DEPLOY_TEST_LOG, process.argv.slice(2).join(' ') + '\\n');
+if (process.argv[2] === 'stop' && process.env.DEPLOY_TEST_LATE_FAILURE) {
+  fs.writeFileSync(process.env.DEPLOY_TEST_ROOT+'/.data/database.json', 'corrupt after preflight');
+}
 if (process.argv[2] === 'jlist') console.log(JSON.stringify([{name:'studybridge',pm2_env:{pm_cwd:process.env.DEPLOY_TEST_ROOT,env:{STUDYBRIDGE_DB:'local',LOCAL_DB_FILE:'.data/database.json',PORT:'3000'}}}]));
 `, { mode: 0o700 });
   await fs.writeFile(path.join(bin, "curl"), `#!/usr/bin/env node
@@ -95,7 +102,7 @@ test("deployment backs up private data before installing the exact release and r
   assert.equal(manifest.mode, "local");
   assert.equal(await fs.readFile(path.join(backup, "environment.env"), "utf8"), "SESSION_SECRET=fixture-only\n");
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(backup, "database.json"), "utf8")), JSON.parse(d.data));
-  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nprepare notes converter\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\n");
+  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nprepare notes converter\njlist\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\n");
   assert.equal((await fs.readdir(d.root)).some(name => name.startsWith(".studybridge-deploy.")), false);
 });
 
@@ -109,14 +116,24 @@ test("dependency preparation failure leaves the current service and dependencies
   assert.equal((await fs.readdir(d.root)).some(name => name.startsWith(".studybridge-deploy.")), false);
 });
 
-test("backup failure prevents code installation and restarts the previous application", async (t) => {
+test("preflight rejects a broken database before stopping the service", async (t) => {
   const d = await deployment(t);
   await fs.writeFile(path.join(d.root, ".data/database.json"), "invalid existing database");
   const result = d.run();
   assert.notEqual(result.status, 0);
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), "invalid existing database");
-  assert.match(await fs.readFile(d.log, "utf8"), /restart studybridge --update-env/);
+  assert.doesNotMatch(await fs.readFile(d.log, "utf8"), /stop |restart /);
+  assert.deepEqual(await fs.readdir(d.backupRoot), []);
+});
+
+test("failure after preflight restarts the previous version without installing new code", async (t) => {
+  const d = await deployment(t);
+  const result = d.run({DEPLOY_TEST_LATE_FAILURE:"1"});
+  assert.notEqual(result.status, 0);
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), "corrupt after preflight");
+  assert.match(await fs.readFile(d.log, "utf8"), /stop studybridge\njlist\nrestart studybridge --update-env\nsave/);
 });
 
 test("failed startup verification rolls back code while preserving user data and the verified backup", async (t) => {

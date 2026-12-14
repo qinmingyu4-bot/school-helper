@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased — StudyBridge remediation compatibility
+
+- Restore only the destination draft and attachments when a saved conversation no longer exists.
+- Accept verified legacy material sources while requiring independent backup and restore files.
+
+## Unreleased — Local backup and recovery (step 02A)
+
+- Include creative outputs, reference files and pending classroom imports in scheduled and pre-release local backups. Verify files against a per-snapshot inventory before reporting a scheduled backup as ready.
+- Check local backup inputs and disk space before stopping the application. Limit the stopped-service backup command to 120 seconds.
+- Add [verification and isolated recovery commands](docs/local-backup.md) for the new local snapshot format. Recovery writes to a new directory and leaves the live database and configuration untouched.
+
+## Unreleased — Study retry reporting
+
+- Count the first calls of a manual retry, distinguish them from automatic retries, and keep never-run batches out of retry totals. Show the breakdown in the developer console without changing allowances or prices.
+
+## Unreleased — Study review recovery
+
+- Save private worked solutions before independent review. Recheck matching drafts after a timeout or restart, keep verified answers, and pause affected batches on checkpoint failures. Keep selected PDF pages stable across restarts.
+
+## Unreleased — Study task progress
+
+- Ignore older task revisions when polling, retrying, canceling or receiving a delayed acknowledgement. Keep refreshing the current task until it finishes and isolate replies after changes of account, course or chat.
+
+## Unreleased — Duplicate Study submissions
+
+- Keep one problem-set task and one reply when overlapping submissions use different request IDs. Remember accepted retries after completion and allow a fresh run with a new ID.
+
+## Unreleased — Study job isolation
+
+- Defer unreadable saved answers per problem set so other students can finish. Resume after recovery without spending a model attempt on the file check or repeating verified questions. Keep shared storage failures visible in service health.
+
+## Unreleased — Study recovery
+
+- Bound Study startup reads and explain delays when checking background work. Keep drafts editable and offer a read-only status retry before allowing another submission.
+
+- On a plain mobile /app visit, load the menu directly. Share its deadline preview with the first Study or Calendar visit without overwriting desktop preferences.
+
+- Retain unsent Study text across a same-tab reload, scoped to the signed-in account, course and chat. Clear it on confirmed submission, explicit sign-out or deletion. Files must be selected again.
+
 ## 1.40.2 — 2026-12-12 — Restore previous Study reply policy
 
 - PATCH from AWS 1.40.1 (`ef83d02`). Restore the previously shipped Study reply policy after a live Quick comparison selected the wrong option in its opening recommendation. Keep testing the revised policy in private beta.

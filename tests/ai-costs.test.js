@@ -199,3 +199,33 @@ for (const dynamo of [false, true]) test("study recovery isolates sibling holds 
   assert.equal(report.studyRecovery.unknownInterrupted, 1);
   assert.equal(report.studyRecovery.retryUsd, 0.001234);
 });
+
+for (const dynamo of [false, true]) test("retry reporting preserves old rows and counts a late receipt once " + (dynamo ? "Dynamo" : "local"), async t => {
+  const db = await fixture(t, dynamo);
+  const service = createAiCosts({ db, env: {}, now: () => Date.parse(date + "T12:00:00Z") });
+  const base = { userId: "alice", payer: "user", source: "study", model: "gpt-6-luna", operationId: "task",
+    studyRetry: true, startedAt: date + "T01:00:00Z", status: "calculated", amountMicros: 6000 };
+  await db.putAiCost({ ...base, id: "legacy", studyToken: "old" });
+  const pending = { ...base, id: "manual", studyToken: "new", studyAttemptKind: "manual", studyBatchId: "b2",
+    status: "pending", amountMicros: null };
+  await db.putAiCost(pending);
+  await db.markAiCostUnresolved(pending);
+  const report = () => service.report(date, date, "alice");
+  const before = await report();
+  assert.equal(before.studyRecovery.unknownRetries, 1);
+  assert.equal(before.studyRecovery.unclassifiedRetries, 1);
+  assert.equal(before.studyRecovery.manualRetries, 1);
+  assert.equal(before.studyRecovery.retryUsd, 0.006);
+  for (let i = 0; i < 2; i++) {
+    await db.putAiCost({ ...pending, status: "calculated", amountMicros: 3000, reason: "interrupted" });
+    const after = await report();
+    assert.equal(after.requests, 2);
+    assert.equal(after.calculatedUsd, 0.009);
+    assert.equal(after.studyRecovery.retries, 2);
+    assert.equal(after.studyRecovery.retryUsd, 0.009);
+    assert.equal(after.studyRecovery.unknownRetries, 0);
+    assert.equal(after.studyRecovery.manualRetries, 1);
+    assert.equal(after.studyRecovery.automaticRetries, 0);
+    assert.equal(after.studyRecovery.unclassifiedRetries, 1);
+  }
+});

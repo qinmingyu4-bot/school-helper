@@ -66,16 +66,25 @@ test "$(git rev-parse HEAD)" = "$previous"
 test -z "$(git status --porcelain --untracked-files=no)"
 
 backup_root="${STUDYBRIDGE_RELEASE_BACKUP_ROOT:-$HOME/studybridge-release-backups}"
+# Fail while still serving traffic if local files or available space are inadequate.
+backup_tool="$staging/candidate/scripts/release-backup.js"
+node "$backup_tool" "$PWD" "$backup_root" "$previous" "$target" --preflight
 mkdir -p "$backup_root"
-chmod 700 "$backup_root"
 backup="$(mktemp -d "$backup_root/release-${target:0:12}-XXXXXXXX")"
-git show "$target:scripts/release-backup.js" > "$backup/backup-runner.cjs"
+# Use the staged backup implementation together with its exact dependencies.
 printf '%s\n' "$previous" > "$backup/previous-commit.txt"
 
 # Pause writes for a consistent backup of the database and authored files.
 restore_needed=1
 pm2 stop studybridge
-node "$backup/backup-runner.cjs" "$PWD" "$backup" "$previous" "$target"
+# A stalled copy must trigger the existing EXIT recovery before installing code.
+node - "$backup_tool" "$PWD" "$backup" "$previous" "$target" <<'BACKUP'
+const { spawnSync } = require("node:child_process");
+const result = spawnSync(process.execPath, process.argv.slice(2), {
+  timeout: 120000, killSignal: "SIGKILL", stdio: ["ignore", "inherit", "inherit"]
+});
+if (result.error || result.status !== 0) process.exit(1);
+BACKUP
 git merge --ff-only "$target"
 if [ -e node_modules ] || [ -L node_modules ]; then
   mv node_modules "$staging/previous-dependencies"

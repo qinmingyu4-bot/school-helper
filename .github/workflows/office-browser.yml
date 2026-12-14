@@ -17,6 +17,9 @@ on:
       - 'public/vendor/office-editor.min.js'
       - 'server.js'
       - 'tests/browser/office-collaboration.cjs'
+      - 'tests/browser/step03-browser.cjs'
+      - 'lib/coadmin-plus.js'
+      - 'public/daily-checklist.js'
       - 'tests/browser/cheatsheet-print-preview.cjs'
       - 'public/creative-tools.js'
       - 'public/creative-tools.css'
@@ -36,6 +39,9 @@ on:
       - 'public/vendor/office-editor.min.js'
       - 'server.js'
       - 'tests/browser/office-collaboration.cjs'
+      - 'tests/browser/step03-browser.cjs'
+      - 'lib/coadmin-plus.js'
+      - 'public/daily-checklist.js'
       - 'tests/browser/cheatsheet-print-preview.cjs'
       - 'public/creative-tools.js'
       - 'public/creative-tools.css'
@@ -61,3 +67,5 @@ jobs:
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/cheatsheet-print-preview.cjs
       - name: Verify Study reply illustrations on a phone viewport
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/study-reply-illustrations.cjs
+      - name: Check sign-in, course navigation, schedule and the shared Plus allowance
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/step03-browser.cjs

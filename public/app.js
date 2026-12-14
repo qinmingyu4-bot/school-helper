@@ -50,7 +50,7 @@
       const input = $("chatInput");
       const prompt = ui.message`请帮我理解这个学习主题：${topic.title}。先讲概念和方法，再用例子解释。`;
       const excerpt = (sources || []).map((source) => `${source.name}: ${source.quote}`).join("\n");
-      if (input) { input.value = [input.value, prompt, excerpt].filter(Boolean).join("\n\n"); studyComposer.resize(); input.focus(); }
+      if (input) { input.value = [input.value, prompt, excerpt].filter(Boolean).join("\n\n"); rememberComposer(true); studyComposer.resize(); input.focus(); }
     },
     onScheduleChange: () => loadScheduleItems(false)
   });
@@ -161,7 +161,7 @@
   const studyReplies = new Map();
   let deferredStudyReply = null, deferredStudyTasks = false;
   const studySummaries = new Set();
-  const studyDrafts = new Map();
+  const studyDrafts = window.StudyBridgeStudyDrafts.create(() => state.user?.id);
   const practiceDrafts = new Map();
   const studyThinkingChoices = { auto: "自动", low: "快速", medium: "标准", high: "深入" };
   const studyThinkingByAccount = new Map();
@@ -174,7 +174,9 @@
   };
   const studyReplyKey = (userId = state.user?.id, courseId = state.activeCourseId, conversationId = state.activeConversationId) => courseChats.key(userId, courseId, conversationId || courseChats.DEFAULT_ID);
   const activeStudyReply = () => studyReplies.get(studyReplyKey());
-  const studyTasks = window.StudyBridgeStudyTasks?.create({ request: api,
+  const studyTasks = window.StudyBridgeStudyTasks?.create({
+    request: (path, options) => options?.method ? apiWithTimeout(path, options) : studyRead(path),
+    onUncertain: () => { state.studyStatus = "retry"; render(); },
     getContext: () => ({ userId: state.user?.id, courseId: state.activeCourseId, conversationId: state.activeConversationId }),
     visible: () => state.page === "study" && state.mode === "student", onChange: updateStudyTasks, text: (value) => ui.text(value),
     progress: (done, total) => ui.message`已完成 ${done}/${total} 题` });
@@ -411,7 +413,7 @@
     }, 2600);
   }
 
-  function setPage(page) {
+  function setPage(page, entryMenu = false) {
     if (page !== "schedule") cancelScheduleVoice();
     if (state.mode !== "admin" && page === "tools" && state.tool === "email") { page = "email"; state.tool = "docs"; localStorage.setItem("studybridge.tool", "docs"); }
     if (state.mode === "admin") page = "admin";
@@ -424,6 +426,8 @@
     }
     if (page !== "classmates") stopClassmatesLive();
     if (page !== "tools") creativeTools.stop();
+    // A narrow-screen landing is not a new desktop preference or a new history entry.
+    if (entryMenu && page === "menu") return;
     localStorage.setItem("studybridge.page", page);
     const sharedFragment = page === "tools" && state.officeEntry?.share ? officeTools.shareFragment(state.officeEntry.share) : "";
     history.replaceState(mobileNavigation.historyState(), "", `/app?page=${encodeURIComponent(page)}&v=${VERSION}${sharedFragment}`);
@@ -676,6 +680,11 @@
     email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'
   });
 
+  function scheduleSubtitle(fallback) {
+    const due = nextDue();
+    return due ? ui.message`${due.title} · 还有 ${dueText(due.startsAt)}` : ui.text(fallback);
+  }
+
   function navButton(page) {
     const [, title, sub] = pageLabels[page];
     const active = state.page === page ? "active" : "";
@@ -683,7 +692,7 @@
       <button class="nav-card ${active}" data-page="${page}" ${active ? 'aria-current="page"' : ""}>
         <span aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false">${navIconPaths[page]}</svg></span>
         <b>${esc(ui.text(title))}${page === "classmates" ? classmateUnreadDot() : ""}</b>
-        <small>${esc(page === "schedule" && nextDue() ? ui.message`${nextDue().title} · 还有 ${dueText(nextDue().startsAt)}` : ui.text(sub))}</small>
+        <small>${esc(page === "schedule" ? scheduleSubtitle(sub) : ui.text(sub))}</small>
       </button>
     `;
   }
@@ -751,6 +760,8 @@
     list.scrollTop = scrollTop;
   }
   function updateStudySchedule() {
+    const menuLabel = root.querySelector('.side-nav [data-page="schedule"] small');
+    if (menuLabel) menuLabel.textContent = scheduleSubtitle(pageLabels.schedule[2]);
     const banner = root.querySelector(".study-workspace .deadline-banner");
     if (banner) banner.outerHTML = upcomingBanner();
   }
@@ -1087,7 +1098,7 @@
   }
 
   function canSummarizeStudyChat() {
-    return state.activeCourseId && !studyHistoryPending() && !activeStudyReply() && !activeStudyTask()
+    return state.activeCourseId && !studySendBlocked() && !studyHistoryPending() && !activeStudyReply() && !activeStudyTask()
       && state.messages.some((message) => message.id && typeof message.content === "string" && message.content.trim());
   }
 
@@ -1293,11 +1304,32 @@
       if (!button || !input) return;
       const number = Number(button.dataset.fileNumber);
       const label = input.value ? ui.message`文件 ${number}` : ui.message`请参考文件 ${number}，`;
-      input.setRangeText(label, input.selectionStart, input.selectionEnd, "end");
+      input.setRangeText(label, input.selectionStart, input.selectionEnd, "end"); rememberComposer(true);
       input.focus();
       studyComposer.resize();
     };
     panel.refreshFiles();
+  }
+
+  function rememberComposer(edited = false) {
+    const input = $("chatInput");
+    if (!input || !state.user || input.dataset.draftKey !== studyReplyKey()) return;
+    const key = studyReplyKey();
+    studyDrafts.set(key, { ...studyDrafts.get(key), text:input.value, files:[...state.uploadFiles] }, edited);
+    const status = root.querySelector("[data-study-draft-storage]");
+    if (status) status.hidden = !studyDrafts.get(key)?.unsaved;
+  }
+
+  document.addEventListener("input", event => { if (event.target.id === "chatInput") rememberComposer(true); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) rememberComposer(); });
+  window.addEventListener("pagehide", () => rememberComposer());
+
+  function draftNotice() {
+    const draft = studyDrafts.get(studyReplyKey());
+    return ui.html`
+      <small role="status" data-study-draft-storage ${draft?.unsaved ? "" : "hidden"}>草稿暂时无法保存，请保留当前页面。</small>
+      ${draft?.reselect ? ui.html`<small role="status" data-study-draft-files>附件未保留，请重新选择。 <button type="button" data-action="dismiss-draft-files">知道了</button></small>` : ""}
+      ${draft?.unconfirmed ? ui.html`<small role="status">上次发送结果未确认，请先核对聊天记录。</small>` : ""}`;
   }
 
   function composerHtml() {
@@ -1311,6 +1343,10 @@
           <div class="quick-prompts" aria-label="${isGeneralChat() ? ui.text("主聊天快捷问题") : ui.text("学习快捷指令")}">${quickPromptsHtml()}</div>
         </div>
         <details class="chat-file-library" data-owner="${esc(state.user?.id)}" data-language="${ui.getLanguage()}"><summary><svg class="chat-files-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7v12h18V7h-9l-2-2H3z"/></svg><span class="chat-files-label">对话文件库</span><small></small></summary><div class="file-library-body"><input type="search" aria-label="搜索对话文件" placeholder="搜索编号、文件名或内容"><div class="file-results" aria-live="polite"></div></div></details>
+        ${state.studyStatus === "unavailable" ? ui.html`<small data-study-status role="status">任务组件未加载，请保留草稿并刷新页面。</small>` : ""}
+        ${state.studyStatus === "checking" ? ui.html`<small data-study-status role="status">正在确认后台任务，可以先写问题。</small>` : ""}
+        ${state.studyStatus === "retry" ? ui.html`<small data-study-status role="status">暂时无法确认后台任务，已暂停发送。 <button type="button" data-action="retry-study-status">重新检查任务状态</button></small>` : ""}
+        ${draftNotice()}
         <div class="compose-row">
           <textarea id="chatInput" rows="1" placeholder="输入问题…" aria-label="问题"></textarea>
           <button type="button" class="attach" data-action="pick-chat-file" aria-label="上传附件" title="上传附件；也可拖放文件，或在输入框按 Ctrl+V 粘贴截图"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -1318,7 +1354,7 @@
           <label class="study-thinking-control"><span>思考强度</span><select id="studyThinkingEffort">
             ${Object.entries(studyThinkingChoices).map(([effort, label]) => `<option value="${effort}" ${thinkingEffort === effort ? "selected" : ""}>${esc(ui.text(label))}</option>`).join("")}
           </select></label>
-          <button class="send" data-action="${activeStudyTask() ? "stop-study-task" : activeStudyReply() ? "stop-chat" : "send-chat"}" ${state.busy ? "disabled" : ""} ${activeStudyReply() || activeStudyTask() ? ui.text('title="正在生成，点击停止" aria-label="停止生成"') : ui.text('aria-label="发送"')}>${sendButtonContent(Boolean(activeStudyReply() || activeStudyTask()))}</button>
+          <button class="send" data-action="${activeStudyTask() ? "stop-study-task" : activeStudyReply() ? "stop-chat" : "send-chat"}" ${studySendBlocked() ? "disabled" : ""} ${activeStudyReply() || activeStudyTask() ? ui.text('title="正在生成，点击停止" aria-label="停止生成"') : ui.text('aria-label="发送"')}>${sendButtonContent(Boolean(activeStudyReply() || activeStudyTask()))}</button>
         </div>
         ${selectedUploadFilesHtml()}
       </footer>
@@ -1492,7 +1528,7 @@
     send.dataset.action = action;
     send.title = pending ? ui.message`${ui.text(replyPhases[activeStudyReply()?.assistant.phase] || "正在生成")}，点击停止` : ui.text("发送");
     send.setAttribute("aria-label", pending ? ui.text("停止生成") : ui.text("发送"));
-    send.disabled = state.busy;
+    send.disabled = studySendBlocked();
     if (!pending) updateStudySummaryButton();
   }
 
@@ -1523,6 +1559,7 @@
     if (send) {
       const task = activeStudyTask(), reply = activeStudyReply(), action = task ? "stop-study-task" : reply ? "stop-chat" : "send-chat";
       if (send.dataset.action !== action) send.innerHTML = sendButtonContent(Boolean(task || reply));
+      send.disabled = studySendBlocked();
       send.dataset.action = action; send.setAttribute("aria-label", ui.text(task || reply ? "停止生成" : "发送")); send.title = ui.text(task || reply ? "停止生成" : "发送");
     }
   }
@@ -1550,7 +1587,7 @@
   }
 
   async function sendStudyChat(practice = null) {
-    if (state.busy || activeStudyReply() || activeStudyTask()) {
+    if (studySendBlocked() || activeStudyReply() || activeStudyTask()) {
       if (practice) throw new Error(ui.text("请等待当前回复完成，再提交试卷。"));
       return;
     }
@@ -1574,6 +1611,11 @@
       user: { role: "user", content: text || ui.text("请分析我上传的文件。"), clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
     };
+    const submission = !practice && studyDrafts.begin(reply.key, text, files);
+    function markAccepted() {
+      reply.started = true;
+      studyDrafts.finish(reply.key, submission, true);
+    }
     studyReplies.set(reply.key, reply);
     state.messages.push(reply.user, reply.assistant);
     if (!practice) {
@@ -1618,7 +1660,7 @@
         const data = await response.json();
         refreshFiles();
         if (data.job && studyTasks) {
-          Object.assign(reply.user, data.message); reply.userNeedsRender = true; reply.started = true;
+          Object.assign(reply.user, data.message); reply.userNeedsRender = true; markAccepted();
           Object.assign(reply.assistant, { id: data.job.assistantId, studyJobId: data.job.id, studyTask: data.job, content: data.job.content, pending: false });
           studyTasks.accept({ userId: reply.userId, courseId: reply.courseId, conversationId: reply.conversationId }, data.job);
           if (studyReplyKey() === reply.key) render();
@@ -1628,7 +1670,7 @@
           Object.assign(reply.user, data.messages[0]);
           reply.userNeedsRender = true;
           Object.assign(reply.assistant, data.messages[1]);
-          reply.started = true;
+          markAccepted();
           completed = true;
         }
       } else {
@@ -1638,7 +1680,7 @@
             refreshFiles();
             Object.assign(reply.user, packet.message);
             reply.userNeedsRender = true;
-            reply.started = true;
+            markAccepted();
           }
           if (event === "status" && replyPhases[packet.phase]) reply.assistant.phase = packet.phase;
           if (event === "delta" && typeof packet.text === "string") {
@@ -1646,7 +1688,7 @@
             reply.assistant.phase = "writing";
           }
           if (event === "done" || event === "error") {
-            if (packet.messages?.[0]) { Object.assign(reply.user, packet.messages[0]); reply.userNeedsRender = true; reply.started = true; }
+            if (packet.messages?.[0]) { Object.assign(reply.user, packet.messages[0]); reply.userNeedsRender = true; markAccepted(); }
             if (packet.messages?.[1]) Object.assign(reply.assistant, packet.messages[1]);
             if (event === "error") throw Object.assign(new Error(packet.error || ui.text("回复已中断，请重试。")), { status: packet.diagnosticStatus });
             completed = true;
@@ -1656,14 +1698,20 @@
         });
       }
       if (!completed) throw new Error(ui.text("连接已中断，请重新提问。"));
+      if (!reply.started) markAccepted();
     } catch (error) {
+      const restoreDraft = studyDrafts.finish(reply.key, submission, reply.started);
       if (reply.started) {
         reply.assistant.interrupted = true;
       } else if (studyReplyKey() === reply.key) {
         state.messages = state.messages.filter((message) => message !== reply.user && message !== reply.assistant);
-        state.uploadFiles.unshift(...files);
+        // The ticket already contains its references. Never mix a failed submission
+        // into a newer draft, even if the new text is identical or already cleared.
+        if (restoreDraft) {
+          state.uploadFiles = [...files];
+          if ($("chatInput")) $("chatInput").value = text;
+        }
         render();
-        if (!practice && $("chatInput") && !$("chatInput").value) $("chatInput").value = text;
         studyComposer.resize();
       }
       if (!reply.controller.signal.aborted && studyReplyKey() === reply.key) {
@@ -3126,7 +3174,7 @@
   async function refreshCourseConversations(courseId, isCurrent = () => true) {
     const userId = state.user.id;
     const read = ++conversationReadSequence;
-    const data = await api(`/api/courses/${courseId}/conversations`);
+    const data = await studyRead(`/api/courses/${courseId}/conversations`);
     if (!Array.isArray(data.conversations)) throw new Error(ui.text("对话列表暂时无法加载。"));
     if (state.user?.id !== userId || !isCurrent()) return data.conversations;
     // A background reply can finish its directory refresh after a newer navigation.
@@ -3190,11 +3238,15 @@
       rememberStudyHistory();
       studyDrafts.set(studyReplyKey(), { ...studyDrafts.get(studyReplyKey()), text: $("chatInput")?.value ?? studyDrafts.get(studyReplyKey())?.text ?? "", files: [...state.uploadFiles] });
     }
+    restoreStudyChat(courseId, conversationId);
+  }
+
+  function restoreStudyChat(courseId, conversationId) {
     state.activeCourseId = courseId;
     state.activeConversationId = conversationId;
     state.conversationCourseId = courseId;
     restoreStudyHistory();
-    state.uploadFiles = studyDrafts.get(studyReplyKey())?.files || [];
+    state.uploadFiles = [...(studyDrafts.get(studyReplyKey())?.files || [])];
     state.renamingConversation = null;
   }
 
@@ -3241,23 +3293,66 @@
     }
   }
 
+  function studyRead(path) {
+    return apiWithTimeout(path, { cache: "no-store" }, 8000);
+  }
+
+  function studySendBlocked() {
+    return Boolean(state.busy || state.studyHistoryLoading || state.studyHistoryError || state.studyStatus || studyTasks?.retrying?.());
+  }
+
+  // A retry only reads the current job list. It never replays a prompt or an AI action.
+  async function confirmStudyStatus(prefetched, atRead) {
+    const generation = pageLoadGeneration, key = studyReplyKey();
+    const current = () => generation === pageLoadGeneration && state.page === "study"
+      && state.mode === "student" && state.user && studyReplyKey() === key;
+    const context = { userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId };
+    const retry = !prefetched;
+    state.studyStatus = retry ? "checking" : "pending";
+    if (retry) render();
+    const notice = retry ? null : window.setTimeout(() => {
+      if (!current() || state.studyStatus !== "pending") return;
+      state.studyStatus = "checking";
+      render();
+    }, 1200);
+    try {
+      const confirmed = await studyTasks.load(context, prefetched, current, atRead);
+      if (!current()) return;
+      if (confirmed) state.messages = studyTasks.mergeMessages(state.messages);
+      state.studyStatus = confirmed ? "" : "retry";
+    } catch {
+      if (current()) state.studyStatus = "retry";
+    } finally {
+      if (notice !== null) window.clearTimeout(notice);
+      if (retry && current()) render();
+    }
+  }
+
+  async function retryStudyStatus() {
+    if (!studyTasks || !state.user || state.mode !== "student" || state.page !== "study" ||
+        state.busy || state.studyHistoryError || state.studyStatus !== "retry" || state.studyHistoryKey !== studyReplyKey()) return;
+    await confirmStudyStatus();
+  }
+
   function prefetchStudyChat(courseId, conversationId) {
     const suffix = `?conversationId=${encodeURIComponent(conversationId)}`;
     // Settle speculative reads immediately: a deleted saved ID may be replaced
     // by the directory response, and its failure must never become unhandled.
-    const read = path => api(path).then(data => ({ data }), error => ({ error }));
+    const read = path => studyRead(path).then(data => ({ data }), error => ({ error }));
     return {
       courseId, conversationId,
+      taskRevision: studyTasks?.revision?.(),
       history: read(`/api/courses/${courseId}/messages${suffix}`),
-      tasks: studyTasks ? api(`/api/courses/${courseId}/study-jobs${suffix}`).catch(error => ({ error })) : Promise.resolve({ jobs: [] })
+      tasks: studyTasks ? studyRead(`/api/courses/${courseId}/study-jobs${suffix}`).catch(error => ({ error })) : null
     };
   }
 
-  async function loadStudy(isCurrent = () => true, reuseCourses = false) {
+  async function loadStudy(isCurrent = () => true, reuseCourses = false, preview = null) {
     if (!reuseCourses || !state.courses.some(course => course.id === state.activeCourseId)) {
-      const coursesData = await api("/api/courses");
+      const coursesData = await studyRead("/api/courses");
       if (!isCurrent()) return;
-      state.courses = coursesData.courses || [];
+      if (!Array.isArray(coursesData?.courses)) throw new Error(ui.text("课程列表暂时无法加载。"));
+      state.courses = coursesData.courses;
     }
     if (!isGeneralChat() && !courseChats.visibleCourses(state.courses).some(course => course.id === state.activeCourseId)) {
       switchStudyChat(chatSpaces.general.id, "default");
@@ -3280,7 +3375,8 @@
         state.courseConversations[courseId] = chats;
       }
       if (!isCurrent() || state.activeCourseId !== courseId) return;
-      if (!chats.some((chat) => chat.id === state.activeConversationId)) state.activeConversationId = chats[0].id;
+      // Never carry the missing chat's attachment selection into its replacement.
+      if (!chats.some((chat) => chat.id === state.activeConversationId)) restoreStudyChat(courseId, chats[0].id);
       if (state.expandedCourses[courseId] === undefined) state.expandedCourses[courseId] = true;
       updateCourseFolder(courseId);
     }
@@ -3296,7 +3392,7 @@
       const replyAtLoad = activeStudyReply();
       // Materials and calendar must never gate chat history or replace the composer.
       if (!isGeneralChat()) void loadStudyMaterials(courseId, isCurrent);
-      void loadScheduleItems(false, false, isCurrent).then(() => {
+      void loadScheduleItems(false, false, isCurrent, preview).then(() => {
         if (isCurrent()) updateStudySchedule();
       }).catch(() => {});
       if (prefetched.courseId !== courseId || prefetched.conversationId !== conversationId) prefetched = prefetchStudyChat(courseId, conversationId);
@@ -3310,16 +3406,20 @@
       state.studyHistoryLoading = false;
       rememberStudyHistory();
       render();
-      if (studyTasks) { await studyTasks.load({ userId: state.user.id, courseId, conversationId }, prefetched.tasks); if (!isCurrent() || courseId !== state.activeCourseId || conversationId !== state.activeConversationId) return; state.messages = studyTasks.mergeMessages(state.messages); }
+      if (studyTasks) await confirmStudyStatus(prefetched.tasks, prefetched.taskRevision);
+      else state.studyStatus = "unavailable";
     } else {
       state.docs = [];
       state.messages = [];
     }
   }
 
-  async function loadScheduleItems(refreshCourses = true, strict = false, isCurrent = () => true) {
+  async function loadScheduleItems(refreshCourses = true, strict = false, isCurrent = () => true, preview = null) {
     const userId = state.user?.id;
-    const data = await api("/api/schedule/items");
+    const usable = preview && preview.userId === userId && preview.revision === state.dailyWriteRevision
+      && Date.now() - preview.at < 10000;
+    if (!usable) state.menuSchedule = null;
+    const data = await (usable ? preview.read : api("/api/schedule/items"));
     if (state.user?.id !== userId || !isCurrent()) return;
     if (refreshCourses) state.courses = data.courses || [];
     state.scheduleItems = (data.items || []).map(scheduleImport.floating);
@@ -3339,7 +3439,7 @@
     return course;
   }
 
-  async function loadPage(page, { scheduleView = "calendar", reuseStudyCourses = false, officeShare, officeDocumentId } = {}) {
+  async function loadPage(page, { scheduleView = "calendar", reuseStudyCourses = false, officeShare, officeDocumentId, entryMenu = false } = {}) {
     if (state.page === "grades" && page !== "grades") {
       const planner = root.querySelector("#grade-module")?.gradePlanner;
       if (planner && !await planner.flush()) return;
@@ -3363,7 +3463,10 @@
     const generation = ++classmatesGeneration;
     if (page === "schedule") state.dailyView = scheduleView;
     const previousPage = state.page;
-    setPage(page);
+    // Only the very next page may use this optional preview. A manual refresh always reads again.
+    const preview = previousPage === "menu" ? state.menuSchedule : null;
+    state.menuSchedule = null;
+    setPage(page, entryMenu);
     page = state.page;
     if (page === "study" && (previousPage !== "study" || !state.activeCourseId)) {
       state.studyMainMenu = false;
@@ -3374,14 +3477,23 @@
     // finally blocks must leave the newer page's data, drafts and busy state alone.
     const isCurrent = () => pageGeneration === pageLoadGeneration && state.user?.id === userId && state.page === page
       && (page !== "classmates" || generation === classmatesGeneration);
-    // The menu has no page data. Grades and direct Docs entry load their own content.
+    if (page === "menu" && entryMenu) {
+      state.busy = false;
+      const menu = state.menuSchedule = { userId, revision: state.dailyWriteRevision, at: Date.now(), read: api("/api/schedule/items") };
+      void loadScheduleItems(false, false, isCurrent, menu).then(() => {
+        if (isCurrent() && state.menuSchedule === menu) updateStudySchedule();
+      }).catch(() => { if (state.menuSchedule === menu) state.menuSchedule = null; });
+      render();
+      return;
+    }
+    // Grades and direct Docs entry load their own content.
     if (page === "menu" || page === "grades" || officeDocumentId) { state.busy = false; render(); return; }
     state.busy = true;
-    if (page === "study") { state.studyHistoryLoading = true; state.studyHistoryError = ""; }
+    if (page === "study") { state.studyHistoryLoading = true; state.studyHistoryError = ""; state.studyStatus = ""; }
     if (page === "community") { state.community = null; state.communityError = ""; state.communityFocusedPost = null; state.communityMoreLoading = false; }
     render();
     try {
-      if (page === "study") await loadStudy(isCurrent, reuseStudyCourses);
+      if (page === "study") await loadStudy(isCurrent, reuseStudyCourses, preview);
       if (page === "community") {
         const query = communityQuery();
         const hasSelection = state.communityChannel === "all" || Boolean(communityValue().trim());
@@ -3424,7 +3536,7 @@
           state.directMessageReadIds = [];
         }
       }
-      if (page === "schedule") await loadScheduleItems(true, false, isCurrent);
+      if (page === "schedule") await loadScheduleItems(true, false, isCurrent, preview);
       if (page === "email") await mailboxView.load({ isCurrent });
       if (page === "tools" && state.tool !== "email") {
         const data = await api("/api/courses");
@@ -4005,6 +4117,7 @@
       }
       if (action === "logout") {
         await apiWithTimeout("/api/auth/logout", { method: "POST" });
+        studyDrafts.clear();
         learningLoop.reset();
         classmateNotifications.stop();
         dmAttachments.reset();
@@ -4068,6 +4181,7 @@
         return;
       }
       if (action === "retry-study") { await loadPage("study"); return; }
+      if (action === "retry-study-status") { await retryStudyStatus(); return; }
       if (action === "select-course") {
         await selectCourse(button.dataset.id);
         return;
@@ -4158,7 +4272,7 @@
         if (!deleted) return;
         if (state.activeCourseId === button.dataset.id) state.activeCourseId = "";
         delete state.courseConversations[button.dataset.id]; delete state.expandedCourses[button.dataset.id];
-        for (const key of studyDrafts.keys()) if (JSON.parse(key)[1] === button.dataset.id) studyDrafts.delete(key);
+        studyDrafts.clear(courseId);
         await loadPage("study");
         return;
       }
@@ -4186,6 +4300,12 @@
         $("chatFile")?.click();
         return;
       }
+      if (action === "dismiss-draft-files") {
+        const key = studyReplyKey();
+        studyDrafts.set(key, { ...studyDrafts.get(key), reselect:false });
+        render();
+        return;
+      }
       if (action === "remove-chat-file") {
         state.uploadFiles.splice(Number(button.dataset.index), 1);
         render();
@@ -4194,7 +4314,7 @@
       if (action === "quick-prompt") {
         const input = $("chatInput");
         if (input) {
-          input.value = button.dataset.prompt || "";
+          input.value = button.dataset.prompt || ""; rememberComposer(true);
           studyComposer.resize();
           input.focus();
           input.setSelectionRange(input.value.length, input.value.length);
@@ -4217,12 +4337,14 @@
         const prompt = studyTasks?.supplement(button.dataset.job, state.messages), input = $("chatInput");
         if (prompt && input) {
           if (!input.value.includes(prompt)) input.value = [input.value.trim(), prompt].filter(Boolean).join("\n\n");
+          rememberComposer(true);
           studyComposer.resize(); input.scrollIntoView({ block: "center" }); input.focus();
           input.setSelectionRange(input.value.length, input.value.length);
         }
         return;
       }
       if (action === "stop-study-task" || action === "study-task-cancel" || action === "study-task-retry") {
+        if (action === "study-task-retry" && studySendBlocked()) return;
         const id = button.dataset.job || activeStudyTask()?.id;
         if (id) await studyTasks.action(id, action === "study-task-retry" ? "retry" : "cancel");
         return;
@@ -4933,9 +5055,7 @@
     const previousDmDraft = $("dmInput")?.value || "";
     if (state.user && previousDmId) state.directMessageDrafts[previousDmId] = previousDmDraft;
     const previousChat = root.querySelector(".study-workspace .chat-area");
-    const previousCourseId = previousChat?.parentElement.dataset.courseId;
-    const previousConversationId = previousChat?.parentElement.dataset.conversationId || "default";
-    const previousChatKey = previousChat ? studyReplyKey(state.user?.id, previousCourseId, previousConversationId) : "";
+    const previousChatKey = previousChat ? $("chatInput")?.dataset.draftKey || "" : "";
     const keepStudyChat = previousChat && state.page === "study" && previousChatKey === studyReplyKey();
     const previousLibrary = keepStudyChat && root.querySelector(".chat-file-library");
     const wasOnboardingOpen = keepStudyChat && previousChat.querySelector(".study-start")?.open;
@@ -4947,7 +5067,8 @@
     const previousChatFocus = previousChatInput && document.activeElement === previousChatInput;
     const previousChatSelection = previousChatInput ? [previousChatInput.selectionStart, previousChatInput.selectionEnd, previousChatInput.selectionDirection] : null;
     const previousChatDraft = previousChatInput?.value || "";
-    if (previousChatKey) studyDrafts.set(previousChatKey, { ...studyDrafts.get(previousChatKey), text: previousChatDraft });
+    if (previousChatKey === studyReplyKey()) rememberComposer();
+    else if (previousChatKey) studyDrafts.set(previousChatKey, { ...studyDrafts.get(previousChatKey), text: previousChatDraft });
     try {
       root.innerHTML = routeHtml();
     } catch (error) {
@@ -5034,6 +5155,7 @@
           previousChatInput.setSelectionRange(...previousChatSelection);
         }
       } else $("chatInput").value = studyDrafts.get(studyReplyKey())?.text || "";
+      $("chatInput").dataset.draftKey = studyReplyKey();
       const sameChat = previousChatKey === studyReplyKey();
       const keepSourcePosition = sameChat && (openStudySources.size > 0 || source?.isOpen());
       if (sameChat) source?.restoreDisclosures(chat, openStudySources);
@@ -5099,9 +5221,9 @@
     if (url.origin === location.origin && url.pathname === "/app") void openPushLink(url).catch((error) => setToast(error.message));
   });
 
-  async function apiWithTimeout(path, options = {}) {
+  async function apiWithTimeout(path, options = {}, timeoutMs = 10000) {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
+    const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await api(path, { ...options, signal: controller.signal });
     } finally {
@@ -5183,7 +5305,16 @@
       const mailboxResult = new URL(location.href).searchParams.get("mailbox");
       if (mailboxResult) mailboxView.setBanner(({ connected: ui.text("邮箱已绑定。可在设置中单独开启自动 AI 分析。"), denied: ui.text("此次邮箱授权未完成，你仍可以粘贴邮件生成回复。"), failed: ui.text("邮箱绑定未成功，请在设置中重试。") })[mailboxResult] || ui.text("请在设置中查看邮箱连接状态。"), { showInbox: mailboxResult === "connected" });
       const savedPage = localStorage.getItem("studybridge.page");
-      const initialPage = loadPage(urlPage || savedPage || "study", { officeShare: officeTools.takeSharedLink() });
+      const officeShare = officeTools.takeSharedLink();
+      const savedView = history.state?.sbMobile;
+      const plainMobile = entryUrl.pathname === "/app" && state.mode === "student"
+        && window.matchMedia?.("(max-width: 900px)")?.matches && !urlPage && !officeShare
+        && !["billing", "mailbox", "wechatSettings", "scheduleItem", "classmateChat"].some(key => entryUrl.searchParams.has(key));
+      const resume = plainMobile && savedView?.userId === state.user.id && savedView.view === "page"
+        && STUDENT_PAGES.includes(savedView.page) && savedView.page !== "menu" ? savedView.page : null;
+      const entryMenu = Boolean(plainMobile && !resume);
+      const destination = entryMenu ? "menu" : urlPage || resume || savedPage || "study";
+      const initialPage = loadPage(destination, { officeShare, entryMenu });
       window.performance.mark("studybridge:workspace-mounted");
       await initialPage;
       focusAdminUsersEntry(entryUrl);
@@ -5438,7 +5569,7 @@
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || composingChatInputs.has(event.target)) return;
       if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
       event.preventDefault();
-      if (event.repeat || !state.user || state.page !== "study" || state.busy || activeStudyReply() || activeStudyTask()) return;
+      if (event.repeat || !state.user || state.page !== "study" || studySendBlocked() || activeStudyReply() || activeStudyTask()) return;
       if (!event.target.value.trim() && !state.uploadFiles.length) return;
       root.querySelector('[data-action="send-chat"]')?.click();
       return;

@@ -57,7 +57,9 @@ test("plan chooser submits the selected pass and only redirects after explicit c
   const click = action => listeners.click({ target: { closest: () => ({ dataset: { planAction: action } }) } });
   host.StudyBridgePlusPlans.open({ getUser: () => ({ id: "alice" }), request });
   await new Promise(setImmediate);
+  assert.match(dialog.innerHTML, /data-plan-action="orders"/);
   click("semester");
+  assert.equal(dialog.innerHTML.match(/data-plan-action="orders"/g)?.length, 1);
   assert.match(dialog.innerHTML, /69.99/);
   assert.match(dialog.innerHTML, /data-plan-action="checkout"[^>]*disabled/);
   click("checkout");
@@ -71,4 +73,32 @@ test("plan chooser submits the selected pass and only redirects after explicit c
   assert.equal(calls[1].options.body.termsVersion, state.termsVersion);
   assert.deepEqual(redirects, ["https://checkout.stripe.com/c/pay/fixture"]);
   listeners.close();
+});
+
+test("viewing existing orders from the plan chooser never starts checkout", async () => {
+  const actions = {};
+  const dialog = {
+    setAttribute() {}, remove() {}, querySelector: () => ({ focus() {} }),
+    addEventListener(name, handler) { actions[name] = handler; },
+    showModal() { this.open = true; },
+    close() { this.open = false; actions.close(); }
+  };
+  const host = {
+    document: { createElement: () => dialog, querySelector: () => null, body: { append() {} } },
+    StudyBridgeI18n: require("../public/i18n"), StudyBridgeBilling: require("../public/billing")
+  };
+  require("node:vm").runInNewContext(require("node:fs").readFileSync(require.resolve("../public/plus-plans"), "utf8"), host);
+  let opened = 0;
+  const calls = [];
+  host.StudyBridgePlusPlans.open({
+    getUser: () => ({ id: "alice" }),
+    billing() { opened++; },
+    async request(path) { calls.push(path); return { alipay: { ...state, previewOnly: true, realCharges: false } }; }
+  });
+  await new Promise(setImmediate);
+  assert.match(dialog.innerHTML, /data-plan-action="orders"/);
+  actions.click({ target: { closest: () => ({ dataset: { planAction: "orders" } }) } });
+  assert.equal(opened, 1);
+  assert.equal(dialog.open, false);
+  assert.deepEqual(calls, ["/api/billing/alipay"]);
 });

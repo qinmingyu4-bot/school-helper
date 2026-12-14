@@ -311,3 +311,12 @@
   .study-start :is(summary, button) { min-height:44px; }
 }
 .course-chat-actions a{color:inherit;font-size:13px;text-decoration:none;border:1px solid var(--line);padding:7px 10px;border-radius:6px}
+
+.study-workspace .composer-light [data-study-status] {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px;
+  color:var(--composer-secondary, var(--muted)); line-height:1.5;
+}
+.study-workspace .composer-light [data-study-status] button {
+  border:0; padding:5px 0; background:transparent; color:var(--green);
+  font:inherit; text-decoration:underline; cursor:pointer;
+}

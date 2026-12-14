@@ -30,11 +30,40 @@ function cloudStore(root, env) {
   }
 }
 
+// Resolve existing parents as well as the last path component. A symlink
+// outside the checkout may still point back into live files.
+async function validateDestination(root, directory, env) {
+  let parent = directory;
+  while (!(await fs.lstat(parent).catch(e => { if (e.code !== "ENOENT") throw e; }))) {
+    if (parent === path.dirname(parent)) throw new Error("No backup parent.");
+    parent = path.dirname(parent);
+  }
+  if (!(await fs.lstat(parent)).isDirectory()) throw new Error("Expected private backup directory outside the checkout.");
+  const real = await fs.realpath(parent);
+  const destination = path.resolve(real, path.relative(parent, directory));
+  const forbidden = [await fs.realpath(root)];
+  if ((env.STUDYBRIDGE_DB || "local") === "local") {
+    const dbDir = path.dirname(path.resolve(root, env.LOCAL_DB_FILE || ".data/studybridge.json"));
+    // The parent of the default DB may be absent on a broken installation.
+    const data = await fs.realpath(dbDir).catch(e => { if (e.code !== "ENOENT") throw e; });
+    if (data) forbidden.push(data);
+  }
+  for (const reserved of forbidden) {
+    if (destination === reserved || destination.startsWith(reserved + path.sep)) {
+      throw new Error("Release backups must be outside the checkout and live data.");
+    }
+  }
+  return real;
+}
+
 async function backupRelease({ root, directory, env, previousCommit, targetCommit, dynamo }) {
   root = path.resolve(root);
   directory = path.resolve(directory);
-  if (directory === root || directory.startsWith(root + path.sep)) throw new Error("Release backups must be outside the checkout.");
+  await validateDestination(root, directory, env);
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  if (!(await fs.lstat(directory)).isDirectory() || (await fs.readdir(directory)).some(name => name !== "previous-commit.txt")) {
+    throw new Error("Expected a new private release directory.");
+  }
   await fs.chmod(directory, 0o700);
   const manifest = { format: 1, createdAt: new Date().toISOString(), previousCommit, targetCommit,
     mode: env.STUDYBRIDGE_DB || "local", port: Number(env.PORT || 3000), files: [] };
@@ -63,16 +92,9 @@ async function backupRelease({ root, directory, env, previousCommit, targetCommi
     }
     manifest.databaseFile = database;
     await writeJson("database.json", data);
-    if (Object.values(data.materials || {}).some((record) => record.file)) {
-      const files = require(path.join(root, "lib/material-files.js"));
-      manifest.materialFiles = await files.snapshot(database, data, path.join(directory, "material-files"));
-    }
-    const creative = path.join(path.dirname(database), "creative-files");
-    const hasCreative = await fs.stat(creative).then(() => true).catch((error) => { if (error.code === "ENOENT") return false; throw error; });
-    if (hasCreative) {
-      await fs.cp(creative, path.join(directory, "creative-files"), { recursive: true, errorOnExist: true, force: false });
-      manifest.creativeFiles = true;
-    }
+    const snapshots = require("../lib/local-backup");
+    const target = snapshots.layout(directory);
+    Object.assign(manifest, await snapshots.capture(database, data, target, manifest.files[0].bytes));
   } else if (manifest.mode === "dynamodb") {
     const store = dynamo || cloudStore(root, env);
     manifest.table = store.table;
@@ -84,19 +106,30 @@ async function backupRelease({ root, directory, env, previousCommit, targetCommi
       cursor = result.LastEvaluatedKey;
     } while (cursor && Object.keys(cursor).length);
   } else throw new Error("Unknown production database mode.");
-  await writeJson("manifest.json", { ...manifest });
+  await require("../lib/local-backup").writeExclusive(
+    path.join(directory, "manifest.json"), Buffer.from(JSON.stringify(manifest)));
+
   return manifest;
 }
 
 async function main() {
   process.umask(0o077);
-  const [root, directory, previousCommit, targetCommit] = process.argv.slice(2);
+  const [root, directory, previousCommit, targetCommit, phase] = process.argv.slice(2);
   if (!root || !directory || !/^[a-f0-9]{40}$/.test(previousCommit || "") || !/^[a-f0-9]{40}$/.test(targetCommit || "")) throw new Error("Invalid release backup arguments.");
-  const apps = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }));
+  const apps = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", timeout: 10000, maxBuffer: 8 * 1024 * 1024 }));
   const app = apps.find((entry) => entry.name === "studybridge");
   if (!app || path.resolve(app.pm2_env.pm_cwd) !== path.resolve(root)) throw new Error("Unexpected application working directory.");
   const config = await fs.readFile(path.join(root, ".env"), "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
   const env = fileEnvironment(config, { ...app.pm2_env, ...app.pm2_env.env });
+  if (phase === "--preflight") {
+    const parent = await validateDestination(root, path.resolve(directory), env);
+    await fs.access(parent, require("node:fs").constants.W_OK);
+    if ((env.STUDYBRIDGE_DB || "local") === "local") {
+      await require("../lib/local-backup").preflight(path.resolve(root, env.LOCAL_DB_FILE || ".data/studybridge.json"), parent);
+    } else if (env.STUDYBRIDGE_DB !== "dynamodb") throw new Error("Unknown database mode.");
+    return;
+  }
+  if (phase) throw new Error("Unknown phase.");
   const manifest = await backupRelease({ root, directory, env, previousCommit, targetCommit });
   console.log(`Verified ${manifest.mode} release backup; private files remain on the server.`);
 }

@@ -347,3 +347,12 @@
     grid-template:"input input input" auto "attach effort send" auto / 44px minmax(0,1fr) 44px;
   }
 }
+
+.study-workspace .composer-light [data-study-status] {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px;
+  color:var(--composer-secondary, var(--muted)); line-height:1.5;
+}
+.study-workspace .composer-light [data-study-status] button {
+  border:0; padding:5px 0; background:transparent; color:var(--green);
+  font:inherit; text-decoration:underline; cursor:pointer;
+}

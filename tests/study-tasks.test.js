@@ -74,3 +74,55 @@ test("prefetched task snapshots retain scope guards and normal polling without d
   assert.equal(requests, 1);
   controller.clear();
 });
+
+test("invalid snapshots never turn a known running task into an empty queue",async()=>{
+  const ctl=create({getContext:()=>scope});
+  try {
+    assert.equal(await ctl.load(scope,Promise.resolve({jobs:[job]})),true);
+    for(const data of [null, {}, {jobs:{}}, {jobs:[null]}, {jobs:[{id:"task",status:"unknown"}]}, {jobs:[{}]}, {jobs:[{...job,conversationId:"other"}]}]){
+      assert.equal(await ctl.load(scope,Promise.resolve(data)),false);
+      assert.equal(ctl.active().id,job.id);
+    }
+    assert.equal(await ctl.load(scope,Promise.resolve({jobs:[]})),true);
+    assert.ok(!ctl.active());
+  } finally {ctl.clear();}
+});
+
+test("a job accepted after a status read began survives late empty snapshots",async()=>{
+  for (const duringHistory of [true,false]) {
+    const ctl=create({getContext:()=>scope});
+    try {
+      let resolve;
+      const pending=new Promise(done=>{resolve=done;});
+      const revision=ctl.revision();
+      if (duringHistory) ctl.accept(scope,job);
+      const load=ctl.load(scope,pending,()=>true,revision);
+      if (!duringHistory) ctl.accept(scope,job);
+      resolve({jobs:[]});
+      assert.equal(await load,false);
+      assert.equal(ctl.active().id,job.id);
+    } finally {ctl.clear();}
+  }
+});
+
+test("retry in flight across re-entry is rechecked with a single GET, never another POST",async()=>{
+  let resolve,writes=0,reads=0;
+  const ctl=create({getContext:()=>scope,request:async (path,options)=>{
+    if(options?.method==="POST") { writes++; return new Promise(done=>{resolve=done;}); }
+    reads++;
+    return {jobs:[{...job,status:"queued"}]};
+  }});
+  try {
+    const old={jobs:[{...job,status:"failed"}]};
+    await ctl.load(scope,Promise.resolve(old));
+    const retry=ctl.action(job.id,"retry");
+    await ctl.load(scope,Promise.resolve(old));
+    assert.equal(ctl.retrying(),true);
+    await ctl.action(job.id,"retry");
+    resolve({job:{...job,status:"queued"}});
+    await retry;
+    assert.equal(ctl.retrying(),false);
+    assert.equal(ctl.active().status,"queued");
+    assert.deepEqual([writes,reads],[1,1]);
+  } finally {ctl.clear();}
+});

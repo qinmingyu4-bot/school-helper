@@ -5,6 +5,11 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+正在确认后台任务，可以先写问题。|Checking background tasks. You can keep typing.
+暂时无法确认后台任务，已暂停发送。|Task status is unavailable. Sending is paused.
+重新检查任务状态|Check task status again
+课程列表暂时无法加载。|Could not load courses right now.
+任务组件未加载，请保留草稿并刷新页面。|Task checks could not load. Keep a copy of your draft and refresh the page.
 知道了|Got it
 草稿暂时无法保存，请保留当前页面。|Draft could not be saved. Keep this page open.
 附件未保留，请重新选择。|Please select attachments again. Files were not saved.

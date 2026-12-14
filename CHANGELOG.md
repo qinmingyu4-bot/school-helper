@@ -2,6 +2,8 @@
 
 ## Unreleased — Study recovery
 
+- Bound Study startup reads and explain delays when checking background work. Keep drafts editable and offer a read-only status retry before allowing another submission.
+
 - On a plain mobile /app visit, load the menu directly. Share its deadline preview with the first Study or Calendar visit without overwriting desktop preferences.
 
 - Retain unsent Study text across a same-tab reload, scoped to the signed-in account, course and chat. Clear it on confirmed submission, explicit sign-out or deletion. Files must be selected again.

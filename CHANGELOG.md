@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — guarded recovery build on 1.41.1
+
+- Preserve the accepted request IDs, saved solutions and independent review progress when switching between tested builds. A deliberate new run remains available. Pause new problem sets and retries during a switch.
+- Check outstanding cost records and the active writer before changing versions. Keep newly written data if the program is rolled back. See [the handover guide](docs/study-rollback.md).
+
 ## 1.41.1 — 2026-12-14 — Restore the approved location for reply sources
 
 - PATCH from AWS 1.41.0 (`cebaeaf`). Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.

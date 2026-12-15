@@ -1,7 +1,7 @@
 name: Verify Study release in Chromium and WebKit
 on:
   push:
-    branches: ['codex/release-*', 'codex/studybridge-remediation-1-41-*']
+    branches: ['codex/step11a-safe-20261215', 'codex/release-*', 'codex/studybridge-remediation-1-41-*']
 permissions:
   contents: read
 jobs:

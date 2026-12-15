@@ -1,0 +1,130 @@
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
+const { admission, paused, watch } = require("../lib/study-transition");
+const { transition } = require("../scripts/study-transition");
+const { createStudyJobs } = require("../lib/study-jobs");
+const tag = "a".repeat(40);
+const options = { processId: () => process.pid, poll: 5, timeout: 2000 };
+
+async function fixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),"sb-hold-"));
+  const gate = admission(root), providers = new Set(), pending = [];
+  const db = {local: {pending: Promise.resolve(),read: async pick => pick({})}, pendingStudyJobs: async () => pending,
+    getStudyJob: async () => ({status:"completed",id:"readable"})};
+  const jobs = createStudyJobs({ db, admission:gate });
+  const close = watch(root, () => jobs.drained(providers), 5);
+  t.after(async () => { close(); await jobs.stop(); await fs.rm(root, {recursive:true,force:true}); });
+  return {root, gate, jobs, providers, pending, db, close};
+}
+
+test("hold stops admission and retries, not reads or in-flight settlement", async t => {
+  const {root,gate,jobs,providers,pending,db} = await fixture(t);
+  let finish, persist;
+  const writing = gate.enter(() => new Promise(resolve => { finish=resolve; }));
+  let ready = false;
+  const hold = transition("hold",root,tag,options).then(() => {ready=true;});
+  const until = Date.now()+1000;
+  while (!paused(root)) { assert.ok(Date.now()<until); await delay(5); }
+  await assert.rejects(jobs.create(),{statusCode:503});
+  await assert.rejects(jobs.retry({status:"partial"}),{statusCode:503});
+  assert.equal((await jobs.get("a","b","readable")).id, "readable");
+  assert.equal(await jobs.drained(providers),false);
+  pending.push({status:"running"});
+  finish(); await writing;
+  assert.equal(await jobs.drained(providers),false);
+  providers.add("pending usage");
+  pending.pop();
+  assert.equal(await jobs.drained(providers),false);
+  db.local.pending = new Promise(resolve => {persist=resolve;});
+  providers.clear();
+  await delay(35);
+  assert.equal(ready,false);
+  persist();
+  await hold;
+  assert.equal(paused(root),true);
+  await assert.rejects(transition("hold",root,tag,options), {code:"EEXIST"});
+  await assert.rejects(transition("resume",root,"b".repeat(40),options),/Wrong release/);
+  assert.equal(paused(root),true);
+  await transition("resume",root,tag,options);
+  assert.equal(await gate.enter(async () => 42),42);
+});
+
+test("a failed read or worker replacement cancels the hold before stopping the old app", async t => {
+  const {root,db} = await fixture(t);
+  db.pendingStudyJobs = async () => { throw Error("read unavailable"); };
+  await assert.rejects(transition("hold",root,tag,{...options,timeout:65}),/did not drain/);
+  assert.equal(paused(root),false);
+  db.pendingStudyJobs = async () => [];
+  let calls = 0;
+  await assert.rejects(transition("hold",root,tag,{...options, processId: () => process.pid + calls++}),/process changed/);
+  assert.equal(paused(root),false);
+});
+
+test("resume needs a fresh response, even from the same PID", async t => {
+  const {root,close} = await fixture(t);
+  await transition("hold",root,tag,options);
+  close();
+  await assert.rejects(transition("resume",root,tag,{...options,timeout:70}),/did not drain/);
+  assert.equal(paused(root),true);
+});
+
+test("ambiguous or corrupt saved IDs cannot start a new paid operation", async () => {
+  const ctx = {user:{id:"a"},course:{id:"b"},conversationId:"c",mode:"guided",message:"text",attachments:[]};
+  const key="retry-one";
+  const hash = input => require("node:crypto").createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const id="task_"+hash(["a","b","c",key]).slice(0,40);
+  const original = {id, status:"completed", fingerprint:hash(["text","guided",[],null])};
+  for (const aliases of [[id],{},["broken"]]) {
+    const db = {listStudyJobs:async()=>[original,{...original,id:"another",requestAliases:aliases}]};
+    const jobs = createStudyJobs({db,admitUpload:()=>assert.fail("unexpected admission")});
+    await assert.rejects(jobs.create(ctx,{},key),{statusCode:409});
+  }
+});
+
+test("unsettled durable costs block the acknowledgement after a worker restart", async t => {
+  const {db,jobs}=await fixture(t);
+  const hold = {holds:{a:{studyToken:"in-flight"}}};
+  for (const state of [
+    {aiCostControl:{guard:hold}},
+    {aiUsage:{student:{periods:{first:hold}}}},
+    {aiCosts:{today:{one:{studyToken:"s",status:"pending"}}}}
+  ]) {
+    db.local.read = async pick => pick(state);
+    assert.equal(await jobs.drained(new Set()),false);
+  }
+  db.local.read = async pick => pick({aiCosts:{today:{one:{studyToken:"s",status:"unknown"}}}});
+  assert.equal(await jobs.drained(new Set()),true);
+  db.dynamo = {};
+  assert.equal(await jobs.drained(new Set()),false);
+});
+
+test("offline handover checks the exact current snapshot, terminal jobs and original ledger", async t => {
+  const {verifyBootstrap,ready} = require("../scripts/verify-study-bootstrap");
+  const {backupRelease} = require("../scripts/release-backup");
+  const {restore} = require("../lib/local-backup");
+  const {root} = await fixture(t);
+  const app = path.join(root,"app"), directory = path.join(root,"backup");
+  const db = path.join(app,".data/studybridge.json"), next = "b".repeat(40);
+  const state = {users:{},courses:{},documents:{},messages:{},studyJobs:{task:{status:"completed"}}};
+  await fs.mkdir(path.dirname(db),{recursive:true});
+  await fs.writeFile(db,JSON.stringify(state));
+  await backupRelease({root:app,directory,env:{},previousCommit:tag,targetCommit:next});
+  await restore(directory,path.join(root,"restored"));
+  await verifyBootstrap(db,directory,tag,next);
+  await assert.rejects(verifyBootstrap(db,directory,next,tag),/mismatch/);
+  for (const status of ["queued","accepting","planning","running","unrecognized"]) {
+    assert.equal(ready({studyJobs:{a:{status}}}),false);
+  }
+  assert.equal(ready({studySlots:{a:{expiresAt:Date.now()+50000}}}),false);
+  assert.equal(ready({studyJobs:{task:{status:"partial",interruptions:["unresolved"]}}}),false);
+  assert.equal(ready({aiCosts:{today:{one:{status:"pending",studyToken:"unsettled"}}}}),false);
+  state.messages.later = {content:"must keep this new message"};
+  await fs.writeFile(db,JSON.stringify(state));
+  await assert.rejects(verifyBootstrap(db,directory,tag,next),/Database changed/);
+  assert.deepEqual(JSON.parse(await fs.readFile(db,"utf8")),state);
+});

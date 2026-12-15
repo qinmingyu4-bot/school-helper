@@ -82,16 +82,19 @@ jobs:
             exit 1
           fi
           ssh-keyscan -H "$LIGHTSAIL_HOST" >> ~/.ssh/known_hosts
-          ssh -i ~/.ssh/studybridge_deploy_key "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" bash -s -- "$GITHUB_SHA" <<'EOF'
+          activation=0
+          ssh -i ~/.ssh/studybridge_deploy_key "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" bash -s -- "$GITHUB_SHA" <<'EOF' || activation=$?
             set -euo pipefail
             cd ~/school-helper
             git fetch origin main
             if [ "$(git rev-parse origin/main)" != "$1" ]; then
               echo "A newer main commit superseded this deployment."
-              exit 0
+              exit 42
             fi
-            git show "$1:scripts/deploy-release.sh" | bash -s -- "$1" "$PWD"
+            git show "$1:scripts/deploy-release.sh" | bash -s -- "$1" "$PWD" --keep-paused
           EOF
+          if [ "$activation" -eq 42 ]; then exit 0; fi
+          if [ "$activation" -ne 0 ]; then exit "$activation"; fi
           if [[ -n "${GOOGLE_CLIENT_ID:-}" && -n "${GOOGLE_CLIENT_SECRET:-}" ]]; then
             python3 - <<'PY' | ssh -i ~/.ssh/studybridge_deploy_key "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" "cd ~/school-helper && python3 aws/configure-google-login.py '$GITHUB_SHA'"
           import json, os, sys
@@ -110,3 +113,11 @@ jobs:
           json.dump(json.loads(os.environ['ALIPAY_CONFIG_JSON']), sys.stdout)
           PYALIPAY
           fi
+          # Optional configuration steps can restart PM2. Re-open only the
+          # deployment we just verified, after the final process acknowledges.
+          ssh -i ~/.ssh/studybridge_deploy_key "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" bash -s -- "$GITHUB_SHA" <<'EOF'
+            set -euo pipefail
+            cd ~/school-helper
+            test "$(git rev-parse HEAD)" = "$1"
+            node scripts/study-transition.js resume "$PWD" "$1"
+          EOF

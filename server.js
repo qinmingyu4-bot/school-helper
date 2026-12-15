@@ -287,7 +287,8 @@ function studyProvider(model) {
     return request.finally(() => pendingStudyProviderRequests.delete(request));
   };
 }
-const studyJobs = createStudyJobs({ db, index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
+const studyTransition = require("./lib/study-transition");
+const studyJobs = createStudyJobs({ db, admission: studyTransition.admission(__dirname), index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
   resolveThinkingEffort: studyJobThinkingEffort,
   observe: (job, work) => aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work)),
@@ -4492,6 +4493,7 @@ staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" 
   feedback.start();
   schedulePush.start();
   studyJobs.start();
+  studyTransition.watch(__dirname, () => studyJobs.drained(pendingStudyProviderRequests));
   // Calendar lookup is demand-driven; saved schedule reminders remain automatic.
   void db.compactStudyMaterials().catch(() => console.warn("Private material compaction deferred; legacy data remains readable."));
 })).catch((error) => { console.error("Static asset preparation failed:", error); process.exit(1); });

@@ -1670,7 +1670,7 @@
 
   async function sendStudyChat(practice = null) {
     if (!practice && dictation.active) return;
-    if (studySendBlocked() || activeStudyReply() || activeStudyTask()) {
+    if (studySubmissionBlocked()) {
       if (practice) throw new Error(ui.text("请等待当前回复完成，再提交试卷。"));
       return;
     }
@@ -3387,6 +3387,11 @@
 
   function studySendBlocked() {
     return Boolean(state.busy || state.studyHistoryLoading || state.studyHistoryError || state.studyStatus || studyTasks?.retrying?.());
+  }
+
+  // Sending a new question is blocked while the current answer can still be stopped.
+  function studySubmissionBlocked() {
+    return Boolean(studySendBlocked() || activeStudyReply() || activeStudyTask());
   }
 
   // A retry only reads the current job list. It never replays a prompt or an AI action.
@@ -5684,7 +5689,7 @@
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || composingChatInputs.has(event.target)) return;
       if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
       event.preventDefault();
-      if (event.repeat || !state.user || state.page !== "study" || studySendBlocked() || activeStudyReply() || activeStudyTask()) return;
+      if (event.repeat || !state.user || state.page !== "study" || studySubmissionBlocked()) return;
       if (dictation.active || (!event.target.value.trim() && !state.uploadFiles.length)) return;
       root.querySelector('[data-action="send-chat"]')?.click();
       return;

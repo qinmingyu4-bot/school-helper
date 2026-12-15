@@ -9,6 +9,7 @@
   const number = (value) => Number(value).toLocaleString(ui.locale());
   const date = (value, options = { dateStyle: "medium", timeStyle: "short" }) =>
     value ? new Date(value).toLocaleString(ui.locale(), options) : ui.text("暂无记录");
+  const shortUtcDay = (value) => date(value, { month: "short", day: "numeric", timeZone: "UTC" });
   const percent = (numerator, denominator) => denominator
     ? (numerator / denominator).toLocaleString(ui.locale(), { style: "percent", maximumFractionDigits: 1 }) : "—";
   const features = { study: "学习", schedule: "日程", grades: "成绩规划", mailbox: "邮箱助手",
@@ -41,7 +42,6 @@
     if (!todaySynced) notes.push("今日账单待同步");
     if (available && official.stale) notes.push("上次成功同步，当前同步暂缓");
 
-    const dayLabel = (value) => date(value, { month: "short", day: "numeric", timeZone: "UTC" });
     const first = Date.parse(day) - 6 * 86400000;
     const recent = daily.filter((row) => row.day < day && Date.parse(row.day) >= first && Number.isFinite(row.amountUsd))
       .sort((a, b) => b.day.localeCompare(a.day));
@@ -49,9 +49,9 @@
     const readTime = fetchedAt ? `<time datetime="${esc(fetchedAt)}">${esc(date(fetchedAt, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }))}</time>` : "";
     return `<div class="admin-daily-cost-headline">
       <strong>${esc(money(todaySynced ? today : 0))}</strong>
-      <small>${[...(day ? [esc(dayLabel(day))] : []), ...notes.map(label), ...(readTime ? [`${label("读取时间")} ${readTime}`] : [])].join(" · ")}</small>
+      <small>${[...(day ? [esc(shortUtcDay(day))] : []), ...notes.map(label), ...(readTime ? [`${label("读取时间")} ${readTime}`] : [])].join(" · ")}</small>
     </div>${recent.length ? `<dl class="admin-daily-cost-days" aria-label="${label("近 7 天每日成本")}">${recent.map((row) =>
-      `<div><dt><time datetime="${esc(row.day)}">${esc(dayLabel(row.day))}</time></dt><dd>${esc(money(row.amountUsd))}</dd></div>`).join("")}</dl>` : ""}`;
+      `<div><dt><time datetime="${esc(row.day)}">${esc(shortUtcDay(row.day))}</time></dt><dd>${esc(money(row.amountUsd))}</dd></div>`).join("")}</dl>` : ""}`;
   }
 
   function costRow(data) {
@@ -139,12 +139,11 @@
 
   function chart(data) {
     const peak = Math.max(1, ...data.trend.map((point) => point.activeUsers));
-    const shortDate = (day) => date(day, { month: "short", day: "numeric", timeZone: "UTC" });
-    const bars = data.trend.map(({ day, activeUsers }) => `<div class="admin-usage-track" title="${esc(ui.message`${shortDate(day)} · ${number(activeUsers)} 人`)}"><span style="--bar-height:${activeUsers / peak * 100}%"></span></div>`).join("");
-    const dates = data.trend.map(({ day, activeUsers }) => `<li><span>${esc(shortDate(day))}</span><small>${number(activeUsers)}</small></li>`).join("");
+    const bars = data.trend.map(({ day, activeUsers }) => `<div class="admin-usage-track" title="${esc(ui.message`${shortUtcDay(day)} · ${number(activeUsers)} 人`)}"><span style="--bar-height:${activeUsers / peak * 100}%"></span></div>`).join("");
+    const dates = data.trend.map(({ day, activeUsers }) => `<li><span>${esc(shortUtcDay(day))}</span><small>${number(activeUsers)}</small></li>`).join("");
     const first = data.trend[0]?.day, last = data.trend.at(-1)?.day;
     return `<h3>${label("每日活跃人数")}</h3><div class="admin-usage-chart" aria-hidden="true">${bars}</div>
-      <div class="admin-usage-chart-axis" aria-hidden="true"><span>${esc(first ? shortDate(first) : "")}</span><span>${first !== last ? esc(shortDate(last)) : ""}</span></div>
+      <div class="admin-usage-chart-axis" aria-hidden="true"><span>${esc(first ? shortUtcDay(first) : "")}</span><span>${first !== last ? esc(shortUtcDay(last)) : ""}</span></div>
       <details class="admin-usage-days"><summary>${label("查看每日人数")}</summary><ul class="admin-usage-list">${dates}</ul></details>`;
   }
 

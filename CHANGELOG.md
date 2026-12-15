@@ -2,6 +2,7 @@
 
 ## Unreleased — guarded recovery build on 1.41.1
 
+- Cancel active batches with their parent and keep completed answers and private review drafts. Recheck ownership before starting a provider call. Inspect legacy cancellations without changing stored records. Hold a switch when billing or execution is uncertain.
 - Preserve the accepted request IDs, saved solutions and independent review progress when switching between tested builds. A deliberate new run remains available. Pause new problem sets and retries during a switch.
 - Check outstanding cost records and the active writer before changing versions. Keep newly written data if the program is rolled back. See [the handover guide](docs/study-rollback.md).
 

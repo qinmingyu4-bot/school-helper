@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Local preview
+
+- Serve the existing privacy stylesheet in the local landing preview. Check that linked styles load and application routes remain closed in that preview. No changes to hosted pages, payment settings or the release version.
+
 ## 1.42.0 — 2026-12-15 — Remediation candidate, pending project acceptance
 
 MINOR from 1.41.1. Adds tab-scoped text recovery, task progress and retry reporting. Keeps the 64 production records and excludes pending beta features. This candidate has not been deployed.

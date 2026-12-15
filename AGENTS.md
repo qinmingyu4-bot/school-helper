@@ -103,3 +103,10 @@ push to main when deployment is authorized by the owner.
   expected version, check service health, and smoke-test affected flows wherever
   safe. Investigate failures promptly and use the release rollback process if the
   release breaks production. Report what passed and any limits on verification.
+
+## Repair and maintenance
+
+- State the current remediation step and its purpose before starting it. Fix user-facing problems promptly. Prefer a correction in the code that owns the behavior. A necessary patch may add lines, tests, or a module. Never defer a fix just to meet a size target or to finish a refactor.
+- For urgent problems, use the smallest safe, reversible fix. Verify the failure and the recovery. If a workaround remains, record where it lives, who or which module owns follow-up, what will retire it, and when to recheck it. Revisit it before adding another workaround for the same problem.
+- Reuse a rule when its meaning and lifecycle match. Keep independent permission, billing, concurrency, recovery and data checks at the points where they protect users. Test behavior at each boundary. Preserve AI quality and all supported features.
+- When reporting a step, separate product changes from tests, tooling and documentation. Record regressions, remaining uncertainty and rollback evidence in the [remediation handbook](docs/engineering-remediation.md). Follow the existing release and approval process.

@@ -16,6 +16,10 @@ async function serve(t, directory) {
     const url = new URL(req.url, "http://localhost");
     assets.send(req, res, url.pathname, url).catch(() => { res.writeHead(404); res.end(); });
   });
+  return listen(t, server);
+}
+
+async function listen(t, server) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return (url, headers = {}, method = "GET") => new Promise((resolve, reject) => {
@@ -27,6 +31,22 @@ async function serve(t, directory) {
     req.on("error", reject); req.end();
   });
 }
+
+test("local landing preview serves the privacy page styles and keeps non-preview routes closed", async (t) => {
+  const { createPreviewServer } = require("../scripts/landing-preview");
+  const get = await listen(t, createPreviewServer());
+  const page = await get("/privacy.html");
+  assert.equal(page.status, 200);
+  const styles = [...page.body.toString().matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)];
+  assert.ok(styles.some(([, url]) => url.split("?")[0] === "/privacy.css"));
+  for (const [, url] of styles) {
+    const css = await get(url);
+    assert.equal(css.status, 200, url);
+    assert.match(css.headers["content-type"], /^text\/css\b/);
+    assert.ok(css.body.length > 0);
+  }
+  for (const url of ["/app.js", "/api/me"]) assert.equal((await get(url)).status, 404, url);
+});
 
 test("release entries preserve script order, CSS cascade and fonts with two immutable bundles", async (t) => {
   const get = await serve(t, path.resolve(__dirname, "../public"));

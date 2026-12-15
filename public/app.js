@@ -1428,7 +1428,7 @@
     const thinkingEffort = studyThinkingEffort();
     const advancedThinking = canUseAdvancedThinking();
     return ui.html`
-      <footer class="composer composer-light" data-chat-dropzone="true">
+      <footer class="composer composer-light" ${state.activeConversationId === "" ? "inert" : 'data-chat-dropzone="true"'}>
         <div class="study-toolbar${isGeneralChat() ? " general-toolbar" : ""}">
           ${isGeneralChat() ? "" : ui.html`<label class="study-mode-control"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 7v14M3 3h3a6 6 0 0 1 6 3 6 6 0 0 1 6-3h3v16h-3a6 6 0 0 0-6 2 6 6 0 0 0-6-2H3z"/></svg><select id="studyMode" aria-label="学习模式" title="学习模式">
             ${Object.entries(studyModes.modes).map(([id, mode]) => `<option value="${id}" ${state.studyMode === id ? "selected" : ""}>${esc(ui.text(mode.label))}</option>`).join("")}
@@ -3336,6 +3336,15 @@
     return emptyCourseChatLoads.get(key);
   }
 
+  // A write may finish after navigation. Its result belongs to its original
+  // account and chat, while navigation and focus belong to the latest visit.
+  let studySelection = 0;
+  function currentStudyVisit() {
+    const generation = pageLoadGeneration, key = studyReplyKey(), selection = studySelection;
+    return () => state.page === "study" && state.mode === "student" && generation === pageLoadGeneration
+      && selection === studySelection && key === studyReplyKey();
+  }
+
   let conversationReadSequence = 0;
   const appliedConversationReads = new Map();
   async function refreshCourseConversations(courseId, isCurrent = () => true) {
@@ -3389,7 +3398,7 @@
       if (pageLoadGeneration === generation && state.page === "tools" && state.tool === "notes") return data.course;
       return;
     }
-    await selectConversation(data.course.id, "default");
+    if (pageLoadGeneration === generation) await selectConversation(data.course.id, "default");
   }
 
   async function selectCourse(courseId) {
@@ -3418,6 +3427,7 @@
   }
 
   async function selectConversation(courseId, conversationId) {
+    studySelection++;
     conversationId ||= "default";
     // Selecting the visible chat is navigation within the same workspace, not a reload.
     // Keep its history, draft and any in-flight load/reply intact.
@@ -3437,6 +3447,68 @@
     } catch { /* Storage may be disabled. */ }
     mobileNavigation.closeStudyPanel();
     await loadPage("study", { reuseStudyCourses: true });
+  }
+
+  async function createStudyConversation(courseId) {
+    studySelection++;
+    const current = currentStudyVisit();
+    let data;
+    try {
+      data = await api(`/api/courses/${courseId}/conversations`, { method: "POST", body: { title: "新对话" } });
+    } catch (error) {
+      if (current()) throw error;
+      return;
+    }
+    if (!current()) return;
+    const id = data.conversation.id;
+    const loading = selectConversation(courseId, id);
+    const selected = currentStudyVisit();
+    await loading;
+    if (selected() && state.activeConversationId === id) $("chatInput")?.focus();
+  }
+
+  async function saveConversationName(courseId, conversationId) {
+    const editor = state.renamingConversation, current = currentStudyVisit();
+    if (editor?.courseId !== courseId || editor.id !== conversationId) return;
+    const title = courseChats.title($("conversationRename")?.value);
+    try {
+      await api(`/api/courses/${courseId}/conversations/${conversationId}`, { method: "PATCH", body: { title } });
+      if (!current()) return;
+      await refreshCourseConversations(courseId, current);
+    } catch (error) {
+      if (current() && state.renamingConversation === editor) throw error;
+      return;
+    }
+    if (!current() || state.renamingConversation !== editor) return;
+    state.renamingConversation = null;
+    render();
+  }
+
+  async function removeSavedConversation(userId, courseId, conversationId) {
+    if (state.user?.id !== userId) return;
+    const key = studyReplyKey(userId, courseId, conversationId);
+    studyReplies.delete(key);
+    studyDrafts.delete(key);
+    studyHistoryCache.delete(key);
+    if (state.renamingConversation?.courseId === courseId && state.renamingConversation.id === conversationId) {
+      state.renamingConversation = null;
+    }
+    // A directory request started before this deletion must not restore the removed row.
+    appliedConversationReads.set(courseId, ++conversationReadSequence);
+    state.courseConversations[courseId] = (state.courseConversations[courseId] || []).filter(chat => chat.id !== conversationId);
+    try {
+      const saved = `studybridge.conversation.${userId}.${courseId}`;
+      if (localStorage.getItem(saved) === conversationId) localStorage.removeItem(saved);
+      localStorage.removeItem(`studybridge.studyMode.${userId}.${courseId}${conversationId === "default" ? "" : `.${conversationId}`}`);
+    } catch { /* Storage may be disabled. */ }
+    if (studyReplyKey() === key) {
+      // No valid destination until the directory returns. Do not save the deleted
+      // history again, prefetch its messages, or let a failed read enable sending.
+      restoreStudyChat(courseId, "");
+      if (state.page === "study" && state.mode === "student") await loadPage("study", { reuseStudyCourses: true });
+    } else if (state.page === "study" && state.mode === "student") {
+      updateStudyCourseDirectory(courseId);
+    }
   }
 
   async function loadStudyMaterials(courseId, isCurrent) {
@@ -3465,7 +3537,7 @@
   }
 
   function studySendBlocked() {
-    return Boolean(state.busy || state.studyHistoryLoading || state.studyHistoryError || state.studyStatus || studyTasks?.retrying?.());
+    return Boolean(state.activeConversationId === "" || state.busy || state.studyHistoryLoading || state.studyHistoryError || state.studyStatus || studyTasks?.retrying?.());
   }
 
   // Sending a new question is blocked while the current answer can still be stopped.
@@ -3519,6 +3591,24 @@
     };
   }
 
+  async function resolveStudyConversation(courseId, isCurrent) {
+    let chats = await refreshCourseConversations(courseId, isCurrent);
+    if (!isCurrent() || state.activeCourseId !== courseId) return;
+    if (!chats.length) {
+      if (state.activeConversationId === "") {
+        restoreStudyChat(chatSpaces.general.id, "default");
+        return;
+      }
+      const data = await createEmptyCourseChat(courseId);
+      if (!isCurrent() || state.activeCourseId !== courseId) return;
+      chats = [data.conversation];
+      state.courseConversations[courseId] = chats;
+    }
+    if (!chats.some(chat => chat.id === state.activeConversationId)) restoreStudyChat(courseId, chats[0].id);
+    if (state.expandedCourses[courseId] === undefined) state.expandedCourses[courseId] = true;
+    updateCourseFolder(courseId);
+  }
+
   async function loadStudy(isCurrent = () => true, reuseCourses = false, preview = null) {
     if (!reuseCourses || !state.courses.some(course => course.id === state.activeCourseId)) {
       const coursesData = await studyRead("/api/courses");
@@ -3535,22 +3625,11 @@
       state.conversationCourseId = state.activeCourseId;
     }
     if (isGeneralChat()) state.activeConversationId = "default";
-    let prefetched = prefetchStudyChat(state.activeCourseId, state.activeConversationId);
+    // An empty selection marks a confirmed deletion. Only prefetch for a known ID.
+    const prefetched = state.activeConversationId && prefetchStudyChat(state.activeCourseId, state.activeConversationId);
     if (!isGeneralChat()) {
-      const courseId = state.activeCourseId;
-      let chats = await refreshCourseConversations(courseId, isCurrent);
-      if (!isCurrent() || state.activeCourseId !== courseId) return;
-      if (!chats.length) {
-        const data = await createEmptyCourseChat(courseId);
-        if (!isCurrent() || state.activeCourseId !== courseId) return;
-        chats = [data.conversation];
-        state.courseConversations[courseId] = chats;
-      }
-      if (!isCurrent() || state.activeCourseId !== courseId) return;
-      // Never carry the missing chat's attachment selection into its replacement.
-      if (!chats.some((chat) => chat.id === state.activeConversationId)) restoreStudyChat(courseId, chats[0].id);
-      if (state.expandedCourses[courseId] === undefined) state.expandedCourses[courseId] = true;
-      updateCourseFolder(courseId);
+      await resolveStudyConversation(state.activeCourseId, isCurrent);
+      if (!isCurrent()) return;
     }
     // Persist the resolved chat, including fallback from a deleted/stale saved ID.
     try {
@@ -3567,8 +3646,9 @@
       void loadScheduleItems(false, false, isCurrent, preview).then(() => {
         if (isCurrent()) updateStudySchedule();
       }).catch(() => {});
-      if (prefetched.courseId !== courseId || prefetched.conversationId !== conversationId) prefetched = prefetchStudyChat(courseId, conversationId);
-      const historyResult = await prefetched.history;
+      const reads = prefetched?.courseId === courseId && prefetched.conversationId === conversationId
+        ? prefetched : prefetchStudyChat(courseId, conversationId);
+      const historyResult = await reads.history;
       if (!isCurrent() || courseId !== state.activeCourseId || conversationId !== state.activeConversationId) return;
       if (historyResult.error) throw historyResult.error;
       const messagesData = historyResult.data;
@@ -3578,7 +3658,7 @@
       state.studyHistoryLoading = false;
       rememberStudyHistory();
       render();
-      if (studyTasks) await confirmStudyStatus(prefetched.tasks, prefetched.taskRevision);
+      if (studyTasks) await confirmStudyStatus(reads.tasks, reads.taskRevision);
       else state.studyStatus = "unavailable";
     } else {
       state.docs = [];
@@ -4364,11 +4444,8 @@
       if (action === "new-conversation") {
         if (button.disabled) return;
         button.disabled = true;
-        try {
-          const data = await api(`/api/courses/${button.dataset.id}/conversations`, { method: "POST", body: { title: "新对话" } });
-          await selectConversation(button.dataset.id, data.conversation.id);
-          $("chatInput")?.focus();
-        } finally { button.disabled = false; }
+        try { await createStudyConversation(button.dataset.id); }
+        finally { button.disabled = false; }
         return;
       }
       if (action === "select-conversation") {
@@ -4380,37 +4457,25 @@
       }
       if (action === "cancel-conversation-name") { state.renamingConversation = null; render(); return; }
       if (action === "save-conversation-name") {
-        const title = courseChats.title($("conversationRename")?.value);
-        await api(`/api/courses/${button.dataset.id}/conversations/${button.dataset.conversation}`, { method: "PATCH", body: { title } });
-        await refreshCourseConversations(button.dataset.id);
-        state.renamingConversation = null; render();
+        await saveConversationName(button.dataset.id, button.dataset.conversation);
         return;
       }
       if (action === "delete-conversation") {
         const courseId = button.dataset.id, conversationId = button.dataset.conversation;
         const title = state.courseConversations[courseId]?.find((chat) => chat.id === conversationId)?.title || ui.text("此对话");
-        const key = studyReplyKey(state.user.id, courseId, conversationId);
+        const userId = state.user.id, key = studyReplyKey(userId, courseId, conversationId);
         const deleted = await studyCourseDialog({
           title: ui.text("删除对话"),
           description: ui.message`删除“${title}”会移除其中的消息和附件。课程资料和其他对话会保留。`,
           submitLabel: ui.text("删除对话"),
           submit: () => {
+            if (state.user?.id !== userId) throw new Error(ui.text("登录状态已变更，请重新登录。"));
             studyReplies.get(key)?.controller.abort();
             return api(`/api/courses/${courseId}/conversations/${conversationId}`, { method: "DELETE" });
           }
         });
-        if (!deleted) return;
-        button.disabled = true;
-        try {
-          studyReplies.delete(key); studyDrafts.delete(key);
-          state.renamingConversation = null;
-          const chats = await refreshCourseConversations(courseId);
-          try { localStorage.removeItem(`studybridge.studyMode.${state.user.id}.${courseId}${conversationId === "default" ? "" : `.${conversationId}`}`); localStorage.removeItem(`studybridge.conversation.${state.user.id}.${courseId}`); } catch { /* Storage may be disabled. */ }
-          if (state.activeCourseId === courseId && state.activeConversationId === conversationId) {
-            await selectConversation(chats.length ? courseId : chatSpaces.general.id, chats[0]?.id || "default");
-            studyDrafts.delete(key);
-          } else render();
-        } finally { button.disabled = false; }
+        if (!deleted?.ok) return;
+        await removeSavedConversation(userId, courseId, conversationId);
         return;
       }
       if (action === "archive-course") {

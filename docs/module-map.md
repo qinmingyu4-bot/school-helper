@@ -22,7 +22,7 @@
 
 | 场景与入口 | 状态依据 | 维护位置与边界 | 回归测试 |
 | --- | --- | --- | --- |
-| 课程、主聊天、历史与切换 | 账号、课程、对话编号及消息记录 | `public/app.js` 的 loadStudy 复核预取结果，`public/course-conversations.js` 区分对话，`lib/database.js` 保存历史 | `tests/conversations-http.test.js`、`tests/navigation-loading.test.js`、`tests/study-progress-reentry.test.js`、`tests/browser/study-progress-reentry.cjs` |
+| 课程、主聊天、历史与切换 | 账号、课程、对话编号及消息记录 | `public/app.js` 的 loadStudy 复核预取结果，`public/course-conversations.js` 区分对话，`lib/database.js` 保存历史 | `tests/conversations-http.test.js`、`tests/navigation-loading.test.js`、`tests/study-progress-reentry.test.js`、`tests/browser/study-progress-reentry.cjs`、`tests/browser/study-switch.cjs` |
 | 输入、听写、附件与发送 | 当前对话的草稿和发送状态，已提交消息以服务端记录为准 | `public/study-drafts.js` 负责草稿隔离，`public/app.js` 的 studySubmissionBlocked 共用发送条件，停止操作单独处理 | `tests/study-composer.test.js`、`tests/study-dictation.test.js`、`tests/study-drafts.test.js` |
 | 上传、查找课件与来源定位 | 文件所属课程、资料版本、原始页和附件归属 | `lib/material-files.js` 维护文件，`lib/study-index.js` 生成索引，`lib/study-source-preview.js` 定位依据 | `tests/course-uploads-http.test.js`、`tests/study-source-preview.test.js` |
 | 聊天回复、模拟考试和总结 | 消息流、试卷及对应对话记录 | `public/chat-stream.js` 处理流数据，`lib/practice-exam.js` 维护试卷，`lib/study-chat-summary.js` 生成总结 | `tests/chat-stream.test.js`、`tests/server.test.js`、`tests/study-chat-summary.test.js` |
@@ -80,6 +80,8 @@
 | R08 | 答题中换课件后仍接受旧引用 | `lib/study-jobs.js` | `tests/study-jobs.test.js` | source edits during model execution prevent stale citations from being accepted |
 | R09 | 发送后切回课程出现重复问答 | `public/app.js` | `tests/study-progress-reentry.test.js` | history before acknowledgement retains the saved pair, its files and a separate identical prompt |
 | R10 | 旧回执让正在返回的完成进度被忽略 | `public/study-tasks.js` | `tests/study-progress-reentry.test.js` | a stale acknowledgement keeps the in-flight completion read for the same saved job |
+| R11 | 新建回执将用户拉回已离开的对话 | `public/app.js` | `tests/navigation-loading.test.js` | a late creation cannot redirect a different page, chat, visit or account |
+| R12 | 删除后重读目录并缓存已删历史 | `public/app.js` | `tests/navigation-loading.test.js` | deleting the current chat reads the directory once and never caches deleted history again |
 
 ## 修改时怎么检查
 

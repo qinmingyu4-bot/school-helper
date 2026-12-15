@@ -1,0 +1,121 @@
+"use strict";
+// Step 18A. Delay only delivery of a real loopback creation response, not its write.
+const assert = require("node:assert/strict");
+const { EventEmitter, once } = require("node:events");
+const path = require("node:path");
+const { withServer } = require(path.resolve("tests/browser/step03-browser.cjs"));
+
+async function run(baseURL, password) {
+  assert.match(baseURL, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const engine = process.argv[2], baseline = process.argv.includes("--baseline");
+  assert.ok(["chromium", "webkit"].includes(engine));
+  const pw = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
+  const browser = await pw[engine].launch({proxy:{server:"http://127.0.0.1:1", bypass:"127.0.0.1,localhost"}});
+  try {
+    const context = await browser.newContext({baseURL,locale:"zh-CN",serviceWorkers:"block",viewport:{width:1440,height:940}});
+    const auth = await context.request.post("/api/auth/login?view=workspace", {data:{identifier:"student@example.test",password}});
+    assert.equal((await auth.json()).user.id, "student");
+    const created = await context.request.post("/api/courses", {data:{name:"Calculus"}});
+    assert.equal(created.status(), 201);
+    const course = (await created.json()).course.id;
+    const endpoint = "/api/courses/" + course + "/conversations";
+    const page = await context.newPage(), events = new EventEmitter(), errors = [];
+    let writes = 0;
+    page.setDefaultTimeout(15000);
+    page.on("pageerror", error => errors.push(error.name));
+    await context.route("**/*", async route => {
+      const req = route.request(), url = new URL(req.url());
+      if (url.origin !== baseURL) return route.abort();
+      if (req.method() === "POST" && url.pathname === endpoint) {
+        if (++writes === 1) {
+          const response = await route.fetch({maxRedirects:0});
+          events.emit("created",route,response);
+          return;
+        }
+        if (writes === 2) return route.continue();
+      }
+      if (req.method() !== "GET" && /\/(?:chat|study-jobs|documents|attachments|uploads|conversations)(?:\/|$)/.test(url.pathname)) {
+        errors.push("unexpected write");
+        return route.abort();
+      }
+      return route.continue();
+    });
+    const folder = page.locator('.course-folder-name[data-id="'+course+'"]');
+    const main = page.locator('.directory-main-chat[data-id="general"]');
+    const add = page.locator('.directory-add-chat[data-id="'+course+'"]');
+    const row = id => page.locator('.course-chat-title[data-id="'+course+'"][data-conversation="'+id+'"]');
+    const input = page.locator("#chatInput");
+    const files = page.locator("#workspace .upload-pill b");
+    async function check(owner,id,tag) {
+      const scope = '#workspace[data-course-id="'+owner+'"][data-conversation-id="'+id+'"]:not([inert])';
+      await page.locator(scope+' .compose-row [data-action="send-chat"]:enabled').waitFor();
+      assert.equal(await input.inputValue(), tag ? "草稿 " + tag : "");
+      assert.deepEqual(await files.allTextContents(), tag ? [tag+".txt"] : []);
+      assert.deepEqual(errors,[]);
+    }
+    async function edit(tag) {
+      await input.fill("草稿 " + tag);
+      await page.locator("#chatFile").setInputFiles({name:tag+".txt",mimeType:"text/plain",buffer:Buffer.from(tag)});
+      await files.filter({hasText:tag+".txt"}).waitFor();
+    }
+
+    await page.goto("/app?page=study",{waitUntil:"domcontentloaded"});
+    await page.waitForFunction(() => performance.getEntriesByName("studybridge:initial-page-settled").length);
+    await folder.click();
+    await check(course,"default");
+    await edit("original");
+    const held = once(events,"created",{signal:AbortSignal.timeout(15000)});
+    const clicked = await add.elementHandle();
+    await clicked.click();
+    const [route,response] = await held;
+    assert.equal(response.status(),201);
+    const late = (await response.json()).conversation.id;
+    assert.ok(late && late !== "default");
+    assert.ok(await clicked.evaluate(button => button.disabled));
+
+    await main.click();
+    await check("general","default");
+    await edit("main");
+    await input.focus();
+    await input.evaluate(field => field.setSelectionRange(1,1));
+    const current = await input.elementHandle();
+    await route.fulfill({response});
+    // The click handler re-enables its original button in finally, even if detached.
+    await page.waitForFunction(button => !button.disabled,clicked);
+    const stayed = await page.locator("#workspace").getAttribute("data-course-id") === "general";
+    console.log("SB18A",engine,JSON.stringify({stayed,writes}));
+    if (baseline) {
+      assert.equal(stayed,false);
+      await check(course,late);
+      return;
+    }
+    assert.ok(stayed, "The delayed creation moved the user out of main chat");
+    await check("general","default","main");
+    assert.ok(await current.evaluate(field => document.activeElement === field && field.selectionStart === 1 && field.selectionEnd === 1));
+
+    await folder.click();
+    await check(course,"default","original");
+    await row(late).click();
+    await check(course,late);
+    await edit("delayed");
+    const received = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === endpoint);
+    await add.click();
+    const second = await received;
+    assert.equal(second.status(),201);
+    const fresh = (await second.json()).conversation.id;
+    assert.ok(fresh && fresh !== late && fresh !== "default");
+    await check(course,fresh);
+    await edit("fresh");
+    for (const [id,tag] of [["default","original"],[late,"delayed"],[fresh,"fresh"]]) {
+      await row(id).click();
+      await check(course,id,tag);
+    }
+    await main.click();
+    await check("general","default","main");
+    const list = (await (await context.request.get(endpoint)).json()).conversations;
+    assert.deepEqual(list.map(item => item.id).sort(),["default",late,fresh].sort());
+    assert.equal(writes,2);
+    console.log("SB18A",engine,JSON.stringify({writes,defaultAndCreated:list.length,draftsAndAttachments:4,errors}));
+  } finally { await browser.close(); }
+}
+withServer(path.resolve("tests/browser/entry-baseline.cjs"),run).catch(error=>{console.error(error);process.exitCode=1;});

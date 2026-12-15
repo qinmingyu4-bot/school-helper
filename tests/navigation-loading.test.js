@@ -935,3 +935,192 @@ test("missing task controller cannot silently unlock sending",async()=>{
   assert.equal(h.context.studySendBlocked(),true);
   assert.equal(h.state.busy,false);
 });
+
+// Drive the real action, navigation and task handlers. Only the dialog, DOM and
+// transport are stand-ins. Pause exactly one response, never the next visit.
+function directoryActionHarness(t, hold = "") {
+  const h = statusHarness(), { context: c, state } = h;
+  const directory = "/api/courses/kept/conversations", selection = "studybridge.conversation.alice.kept";
+  const oldKey = c.studyReplyKey("alice", "kept", "old");
+  const siblingKey = c.studyReplyKey("alice", "kept", "sibling");
+  const file = { name: "sibling-only.txt" }, focuses = [], calls = [];
+  let chats = [{ id: "old", title: "Old" }, { id: "sibling", title: "Sibling" }];
+  Object.assign(state, { page: "study", activeCourseId: "kept", activeConversationId: "old",
+    conversationCourseId: "kept", courseConversations: { kept: chats }, expandedCourses: { kept: true },
+    studyHistoryKey: oldKey, messages: [{ id: "old-message" }], uploadFiles: [{ name: "old-only.txt" }] });
+  h.storage.set(selection, "old");
+  c.localStorage.removeItem = key => h.storage.delete(key);
+  c.courseChats = require("../public/course-conversations");
+  c.studyDrafts = require("../public/study-drafts").create(() => state.user?.id, () => c.localStorage);
+  c.studyDrafts.set(oldKey, { text: "Old draft", files: state.uploadFiles }, true);
+  c.studyDrafts.set(siblingKey, { text: "Preserved", files: [file] }, true);
+  c.studyReplies = new Map();
+  c.studyCourseDialog = ({ submit }) => submit();
+  c.$ = id => ({ value: id === "conversationRename" ? "Changed title" : h.draft(),
+    dataset: { draftKey: c.studyReplyKey() }, focus() { focuses.push(id); }, select() {} });
+  c.rememberStudyHistory();
+  t.after(() => c.studyTasks.clear());
+  vm.runInContext(source.slice(source.indexOf("  async function handleAction("), source.indexOf("  function keepLatestAfterFontLoad(")), c);
+  let release;
+  c.api = async (path, options = {}) => {
+    const method = options.method || "GET";
+    calls.push({ method, path });
+    const result = {};
+    if (method === "POST" && path === directory) {
+      result.conversation = { id: "new", title: options.body.title };
+      chats = [result.conversation, ...chats];
+    } else if (method === "PATCH" && path === directory + "/old") {
+      result.conversation = { id: "old", title: options.body.title };
+      chats = [result.conversation, chats[1]];
+    } else if (method === "DELETE" && path === directory + "/old") {
+      chats = chats.filter(row => row.id !== "old");
+      result.ok = true;
+    } else if (method === "GET" && path === directory) result.conversations = chats;
+    else if (method === "GET" && path.includes("/messages?")) {
+      const id = new URLSearchParams(path.split("?")[1]).get("conversationId");
+      result.messages = [{ id: id + "-message" }];
+    } else if (method === "GET") return { courses: state.courses, documents: [], jobs: [], items: [] };
+    else throw Error("Unexpected write " + path);
+    if (!release && method === hold) await new Promise((resolve, reject) => {
+      release = error => error ? reject(error) : resolve();
+    });
+    return result;
+  };
+  return { ...h, calls, file, focuses, oldKey, siblingKey, selection,
+    act: (action, conversation = "old") => c.handleAction({ dataset: { action, id: "kept", conversation } }),
+    async paused() {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(typeof release, "function", "waiting for " + hold + " response");
+      return release;
+    },
+    writes: () => calls.filter(call => call.method !== "GET").map(call => call.method),
+    reads: () => calls.filter(call => call.method === "GET" && call.path === directory).length,
+    oldCached: () => vm.runInContext("studyHistoryCache", c).has(oldKey)
+  };
+}
+
+test("creating a conversation normally opens it once and focuses its composer", async t => {
+  const h = directoryActionHarness(t);
+  await h.act("new-conversation");
+  assert.deepEqual(h.notices, []);
+  assert.deepEqual(h.writes(), ["POST"]);
+  assert.equal(h.state.activeConversationId, "new");
+  assert.equal(h.state.messages[0].id, "new-message");
+  assert.deepEqual(h.focuses, ["chatInput"]);
+});
+
+test("a late creation cannot redirect a different page, chat, visit or account", async t => {
+  for (const target of ["menu", "general", "return", "account"]) {
+    const h = directoryActionHarness(t, "POST"), { state, context: c } = h;
+    const create = h.act("new-conversation"), release = await h.paused();
+    if (target === "menu") await c.loadPage("menu");
+    if (target === "general" || target === "return") await c.selectConversation("general", "default");
+    if (target === "return") await c.selectConversation("kept", "old");
+    if (target === "account") state.user = { id: "bob" };
+    const page = state.page, key = c.studyReplyKey(), history = state.messages;
+    release();
+    await create;
+    assert.deepEqual(h.writes(), ["POST"]);
+    assert.equal(state.page, page, target);
+    assert.equal(c.studyReplyKey(), key, target);
+    assert.equal(state.messages, history, target);
+    assert.deepEqual(h.focuses, [], target);
+    assert.deepEqual(h.notices, [], target);
+    assert.equal(h.storage.has("studybridge.conversation.bob.kept"), false);
+  }
+});
+
+test("leaving while a newly created chat loads does not transfer focus to the next chat", async t => {
+  const h = directoryActionHarness(t, "GET");
+  const create = h.act("new-conversation"), release = await h.paused();
+  await h.context.selectConversation("general", "default");
+  release();
+  await create;
+  assert.deepEqual(h.notices, []);
+  assert.equal(h.state.activeCourseId, "general");
+  assert.deepEqual(h.focuses, []);
+  assert.deepEqual(h.writes(), ["POST"]);
+});
+
+test("saving a title cannot close a different conversation's newer rename editor", async t => {
+  for (const hold of ["PATCH", "GET"]) {
+    const h = directoryActionHarness(t, hold);
+    await h.act("rename-conversation");
+    const save = h.act("save-conversation-name"), release = await h.paused();
+    await h.act("rename-conversation", "sibling");
+    const newer = h.state.renamingConversation;
+    newer.title = "Work in progress";
+    release();
+    await save;
+    assert.equal(h.state.renamingConversation, newer);
+    assert.equal(newer.title, "Work in progress");
+    assert.deepEqual(h.notices, []);
+    assert.deepEqual(h.writes(), ["PATCH"]);
+  }
+});
+
+test("deleting the current chat reads the directory once and never caches deleted history again", async t => {
+  const h = directoryActionHarness(t);
+  assert.equal(h.oldCached(), true);
+  await h.act("delete-conversation");
+  assert.deepEqual(h.notices, []);
+  assert.deepEqual(h.writes(), ["DELETE"]);
+  assert.equal(h.reads(), 1);
+  assert.equal(h.state.activeConversationId, "sibling");
+  assert.equal(h.storage.get(h.selection), "sibling");
+  assert.equal(h.state.messages[0].id, "sibling-message");
+  assert.equal(h.oldCached(), false);
+  assert.equal(h.context.studyDrafts.get(h.oldKey), undefined);
+  assert.equal(h.context.studyDrafts.get(h.siblingKey).text, "Preserved");
+  assert.equal(h.state.uploadFiles.length, 1);
+  assert.equal(h.state.uploadFiles[0], h.file);
+  assert.equal(h.context.studySendBlocked(), false);
+});
+
+test("after deletion a late directory read respects the menu and a newer saved chat choice", async t => {
+  for (const target of ["menu", "sibling"]) {
+    const h = directoryActionHarness(t, "GET");
+    const deletion = h.act("delete-conversation"), release = await h.paused();
+    if (target === "menu") await h.context.loadPage("menu");
+    else await h.context.selectConversation("kept", "sibling");
+    const history = h.state.messages;
+    release();
+    await deletion;
+    assert.deepEqual(h.writes(), ["DELETE"]);
+    assert.deepEqual(h.notices, []);
+    assert.equal(h.state.page, target === "menu" ? "menu" : "study");
+    if (target === "sibling") {
+      assert.equal(h.state.activeConversationId, "sibling");
+      assert.equal(h.storage.get(h.selection), "sibling");
+      assert.equal(h.state.messages, history);
+      assert.equal(h.state.uploadFiles[0], h.file);
+    }
+    assert.equal(h.oldCached(), false);
+  }
+});
+
+test("a failed directory read after confirmed deletion cannot leave the removed chat sendable", async t => {
+  const h = directoryActionHarness(t, "GET");
+  const deletion = h.act("delete-conversation"), release = await h.paused();
+  release(Error("directory unavailable"));
+  await deletion;
+  assert.deepEqual(h.writes(), ["DELETE"]);
+  assert.ok(h.state.page !== "study" || h.context.studyReplyKey() !== h.oldKey || h.context.studySendBlocked());
+});
+
+test("deleting the last chat returns to main without creating a new chat or loading deleted data", async t => {
+  const h = directoryActionHarness(t);
+  const original = h.context.api;
+  h.context.api = async (url, options) => {
+    const result = await original(url, options);
+    return result.conversations ? { conversations: [] } : result;
+  };
+  await h.act("delete-conversation");
+  assert.deepEqual(h.writes(), ["DELETE"]);
+  assert.equal(h.reads(), 1);
+  assert.equal(h.state.activeCourseId, "general");
+  assert.equal(h.state.activeConversationId, "default");
+  assert.ok(h.calls.every(call => !call.path.includes("conversationId=old")));
+  assert.equal(h.oldCached(), false);
+  assert.deepEqual(h.notices, []);
+});

@@ -78,3 +78,17 @@ test("a late response can reconcile its own cached rows without touching a diffe
     else assert.equal(f.cache.size, 0);
   }
 });
+
+test("a stale acknowledgement keeps the in-flight completion read for the same saved job", async t => {
+  const f = fixture(t, [savedQuestion]);
+  await f.tasks.load(scope, Promise.resolve({ jobs: [{ ...job, revision: 3, content: "5/20" }] }));
+  assert.equal(f.tasks.active().revision, 3);
+  const before = f.tasks.revision();
+  const completion = f.tasks.load(scope, Promise.resolve({ jobs: [latest] }));
+  f.accept();
+  assert.equal(await completion, true);
+  assert.equal(f.tasks.revision(), before);
+  assert.equal(f.tasks.active(), undefined);
+  assert.deepEqual(Array.from(f.state.messages, m => m.id), ["q", "a"]);
+  assert.equal(f.state.messages[1].content, "20/20");
+});

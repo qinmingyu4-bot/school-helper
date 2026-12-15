@@ -71,7 +71,8 @@
       // Re-entering a chat can restore a newer row before the first poll returns.
       if (observed?.id === job.id && validJob(observed, expected)) job = newest(observed, job);
       const previous = jobs.find(item => item.id === job.id);
-      if (newest(previous, job) === job) {
+      // Keeping the already displayed job must not invalidate a newer read in flight.
+      if (previous !== job && newest(previous, job) === job) {
         mutation++;
         jobs = [job, ...jobs.filter(item => item.id !== job.id)];
       }

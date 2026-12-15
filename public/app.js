@@ -1662,8 +1662,31 @@
     }, delay);
   }
 
+  // A return to this chat can read the saved question and answer before the POST
+  // acknowledges them. Drop only the matching placeholder, never a repeated prompt.
+  function reconcileStudyRows(messages, reply) {
+    return messages.filter(row => {
+      if ((row !== reply.user && row !== reply.assistant) || !row.id) return true;
+      return !messages.some(saved => saved !== row && saved.role === row.role && saved.id === row.id);
+    });
+  }
+
+  function acceptStudyJob(reply, job) {
+    if (state.user?.id !== reply.userId) return;
+    const saved = studyHistoryCache.get(reply.key);
+    if (saved) saved.messages = reconcileStudyRows(saved.messages, reply);
+    if (studyReplyKey() !== reply.key) return;
+    let observed;
+    if (state.studyHistoryKey === reply.key) {
+      state.messages = reconcileStudyRows(state.messages, reply);
+      observed = state.messages.find(row => row.role === "assistant" && row.studyJobId === job.id)?.studyTask;
+    }
+    studyTasks.accept({ userId: reply.userId, courseId: reply.courseId, conversationId: reply.conversationId }, job, observed);
+  }
+
   function mergeStudyReply(messages, reply) {
     if (!reply || (!reply.started && !reply.assistant.pending)) return messages;
+    if (reply.assistant.studyJobId) return reconcileStudyRows(messages.concat(reply.user, reply.assistant), reply);
     const ids = new Set([reply.user.id, reply.assistant.id].filter(Boolean));
     return messages.filter((message) => !ids.has(message.id)).concat(reply.user, reply.assistant);
   }
@@ -1746,8 +1769,8 @@
         if (data.job && studyTasks) {
           Object.assign(reply.user, data.message); reply.userNeedsRender = true; markAccepted();
           Object.assign(reply.assistant, { id: data.job.assistantId, studyJobId: data.job.id, studyTask: data.job, content: data.job.content, pending: false });
-          studyTasks.accept({ userId: reply.userId, courseId: reply.courseId, conversationId: reply.conversationId }, data.job);
-          if (studyReplyKey() === reply.key) render();
+          acceptStudyJob(reply, data.job);
+          if (studyReplyKey() === reply.key && state.page === "study") render();
           completed = true;
         } else {
           if (data.messages?.length !== 2) throw new Error(ui.text("没有收到完整回复，请重试。"));

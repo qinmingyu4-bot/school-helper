@@ -64,10 +64,12 @@
       owner = next.userId; context = { ...next }; failure = "";
       return sync(prefetched, stillCurrent, atRead);
     }
-    function accept(expected, job) {
+    function accept(expected, job, observed) {
       if (key(getContext()) !== key(expected) || !validJob(job, expected)) return;
       if (key(context) !== key(expected)) { jobs = []; generation++; }
       context = { ...expected }; owner = expected.userId;
+      // Re-entering a chat can restore a newer row before the first poll returns.
+      if (observed?.id === job.id && validJob(observed, expected)) job = newest(observed, job);
       const previous = jobs.find(item => item.id === job.id);
       if (newest(previous, job) === job) {
         mutation++;

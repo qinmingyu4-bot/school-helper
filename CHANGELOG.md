@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Study task progress
+
+- When a course is reopened before a submission is acknowledged, match saved messages by their IDs and keep the latest observed task progress. Separate submissions with identical text remain independent.
+
 ## Unreleased — Local preview
 
 - Serve the existing privacy stylesheet in the local landing preview. Check that linked styles load and application routes remain closed in that preview. No changes to hosted pages, payment settings or the release version.

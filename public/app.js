@@ -173,7 +173,8 @@
     reading: "读取附件中", preparing: "整合课程资料中", thinking: "思考中",
     searching: "检索中", integrating: "整合中", writing: "正在回答", saving: "保存中"
   };
-  const studyReplyKey = (userId = state.user?.id, courseId = state.activeCourseId, conversationId = state.activeConversationId) => courseChats.key(userId, courseId, conversationId || courseChats.DEFAULT_ID);
+  // An empty selection is waiting for a replacement after deletion, not the default chat.
+  const studyReplyKey = (userId = state.user?.id, courseId = state.activeCourseId, conversationId = state.activeConversationId) => courseChats.key(userId, courseId, conversationId ?? courseChats.DEFAULT_ID);
   const activeStudyReply = () => studyReplies.get(studyReplyKey());
   const studyTasks = window.StudyBridgeStudyTasks?.create({
     request: (path, options) => options?.method ? apiWithTimeout(path, options) : studyRead(path),
@@ -1327,6 +1328,7 @@
   }
 
   function bindChatFileLibrary(panel) {
+    if (state.activeConversationId === "") return;
     const courseId = state.activeCourseId, conversationId = state.activeConversationId;
     const search = panel.querySelector("input"), results = panel.querySelector(".file-results");
     const count = panel.querySelector("summary small");
@@ -3340,9 +3342,11 @@
   // account and chat, while navigation and focus belong to the latest visit.
   let studySelection = 0;
   function currentStudyVisit() {
-    const generation = pageLoadGeneration, key = studyReplyKey(), selection = studySelection;
+    // A directory can resolve an empty selection without any new user navigation.
+    const userId = state.user?.id, selection = studySelection, generation = pageLoadGeneration;
+    const key = state.activeConversationId === "" ? null : studyReplyKey();
     return () => state.page === "study" && state.mode === "student" && generation === pageLoadGeneration
-      && selection === studySelection && key === studyReplyKey();
+      && state.user?.id === userId && selection === studySelection && (key === null || key === studyReplyKey());
   }
 
   let conversationReadSequence = 0;

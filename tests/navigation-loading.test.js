@@ -951,6 +951,8 @@ function directoryActionHarness(t, hold = "") {
   h.storage.set(selection, "old");
   c.localStorage.removeItem = key => h.storage.delete(key);
   c.courseChats = require("../public/course-conversations");
+  // Use the application key, including its treatment of an unresolved destination.
+  c.studyReplyKey = vm.runInContext(source.slice(source.indexOf("  const studyReplyKey ="), source.indexOf("  const activeStudyReply =")) + "studyReplyKey", c);
   c.studyDrafts = require("../public/study-drafts").create(() => state.user?.id, () => c.localStorage);
   c.studyDrafts.set(oldKey, { text: "Old draft", files: state.uploadFiles }, true);
   c.studyDrafts.set(siblingKey, { text: "Preserved", files: [file] }, true);
@@ -1122,5 +1124,52 @@ test("deleting the last chat returns to main without creating a new chat or load
   assert.equal(h.state.activeConversationId, "default");
   assert.ok(h.calls.every(call => !call.path.includes("conversationId=old")));
   assert.equal(h.oldCached(), false);
+  assert.deepEqual(h.notices, []);
+});
+
+test("a pending or failed deletion refresh never mounts a cached default chat or its attachments", async t => {
+  const h = directoryActionHarness(t, "GET"), { context: c } = h;
+  vm.runInContext(source.slice(source.indexOf("  function bindChatFileLibrary("), source.indexOf("  const dictation =")), c);
+  const key = c.studyReplyKey("alice", "kept", "default");
+  c.studyDrafts.set(key, { text: "Other draft", files: [{ name: "other.txt" }] }, true);
+  vm.runInContext("studyHistoryCache", c).set(key, { messages: [{ id: "other" }], docs: [] });
+  const deletion = h.act("delete-conversation"), release = await h.paused();
+  function noDestination() {
+    assert.notEqual(c.studyReplyKey(), key);
+    c.bindChatFileLibrary({ querySelector() { assert.fail("must not mount another file library"); } });
+    assert.equal(h.state.messages.length, 0);
+    assert.equal(h.state.uploadFiles.length, 0);
+    assert.equal(c.studySendBlocked(), true);
+    assert.equal(c.studyDrafts.get(key).text, "Other draft");
+  }
+  noDestination();
+  release(Error("offline"));
+  await deletion;
+  noDestination();
+  await c.loadPage("study");
+  assert.equal(h.state.activeConversationId, "sibling");
+  assert.equal(h.state.uploadFiles[0], h.file);
+  assert.deepEqual(h.writes(), ["DELETE"]);
+});
+
+test("automatic selection after a deletion cannot supersede a newer explicit creation", async t => {
+  const h = directoryActionHarness(t, "GET");
+  const deletion = h.act("delete-conversation"), releaseRead = await h.paused();
+  const original = h.context.api;
+  let releaseWrite;
+  h.context.api = async (path, options) => {
+    const data = await original(path, options);
+    if (options?.method === "POST") await new Promise(resolve => { releaseWrite = resolve; });
+    return data;
+  };
+  const creation = h.act("new-conversation");
+  await new Promise(resolve => setImmediate(resolve));
+  releaseRead();
+  await deletion;
+  releaseWrite();
+  await creation;
+  assert.deepEqual(h.writes(), ["DELETE", "POST"]);
+  assert.equal(h.state.activeConversationId, "new");
+  assert.deepEqual(h.focuses, ["chatInput"]);
   assert.deepEqual(h.notices, []);
 });

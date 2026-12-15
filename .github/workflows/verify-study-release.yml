@@ -30,16 +30,37 @@ jobs:
       - name: Test approved features using a disposable local account
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/promotion-141.cjs ${{ matrix.engine }}
 
-      - name: Check both directions against the exact rollback parent
-        if: github.ref_name == 'codex/step11a-rc-20261215' && matrix.engine == 'chromium'
+      - name: Check both directions against the protected rollback commit
+        if: github.ref_name == 'codex/release-remediation-1.42.0-20261215' && matrix.engine == 'chromium'
         run: |
           set -euo pipefail
           pair="$(mktemp -d /tmp/study-pair.XXXXXXXX)"
           trap 'rm -rf -- "$pair"' EXIT
-          git diff --exit-code HEAD^2 HEAD -- lib/study-{jobs,job-store,results,recovery,review-draft,transition}.js scripts/study-transition.js lib/problem-set.js package-lock.json
+          fallback=f698b9fc903501be05c0e616b9dfe37334c739cf
+          test "$(git rev-parse HEAD^2)" = "$fallback"
+          git merge-base --is-ancestor "$fallback" HEAD
+          test "$(git rev-parse origin/main)" = "$(node -p "require('./release-plan.json').previousCommit")"
+          git diff --exit-code origin/main HEAD -- releases/beta-updates.json AGENTS.md scripts/check-release-policy.py
+          git diff --exit-code "$fallback" HEAD -- lib/study-{jobs,job-store,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap,release-backup}.js scripts/deploy-release.sh lib/{problem-set,local-backup,ai-costs,database}.js
+          node - "$fallback" <<'NODE'
+          const assert = require("node:assert/strict");
+          const {execFileSync} = require("node:child_process");
+          for (const file of ["package.json", "package-lock.json"]) {
+            const old = JSON.parse(execFileSync("git", ["show", process.argv[2] + ":" + file]));
+            const current = require("./" + file);
+            assert.equal(old.version, "1.41.1");
+            assert.equal(current.version, "1.42.0");
+            old.version = current.version;
+            if (file === "package-lock.json") {
+              assert.equal(old.packages[""].version, "1.41.1");
+              old.packages[""].version = current.version;
+            }
+            assert.deepEqual(current, old);
+          }
+          NODE
           for side in current rollback; do
             ref=HEAD
-            if [ "$side" = rollback ]; then ref=HEAD^2; fi
+            if [ "$side" = rollback ]; then ref="$fallback"; fi
             mkdir "$pair/$side"
             git archive "$ref" | tar -x -C "$pair/$side"
             ln -s "$PWD/node_modules" "$pair/$side/node_modules"

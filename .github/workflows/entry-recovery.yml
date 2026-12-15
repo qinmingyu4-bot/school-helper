@@ -1,7 +1,7 @@
 name: Study entry recovery and draft retention
 on:
   push:
-    branches: ['codex/step11a-rc-20261215', 'codex/studybridge-remediation-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta']
+    branches: ['codex/release-remediation-1.42.0-20261215', 'codex/step11a-rc-20261215', 'codex/studybridge-remediation-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta']
     paths:
       - '.github/workflows/entry-recovery.yml'
       - 'public/**'

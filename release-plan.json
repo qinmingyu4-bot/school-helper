@@ -1,8 +1,14 @@
 {
-  "previousCommit": "cebaeaf886f5a4533c84e3decd66cf196d34e9bc",
-  "previousVersion": "1.41.0",
-  "version": "1.41.1",
-  "level": "patch",
-  "reason": "Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.",
-  "features": []
+  "previousCommit": "202584b30a379cd677bd7bd52db96dcd57f585f9",
+  "previousVersion": "1.41.1",
+  "version": "1.42.0",
+  "level": "minor",
+  "reason": "New tab-scoped Study draft recovery, task progress and usage reporting accompany operational fixes. Preserve the production catalog and exclude pending beta features.",
+  "features": [
+    "Restore unsent Study text and recover the intended page without duplicate mobile startup requests",
+    "Protect progress, isolate failed jobs and resume only unfinished answers and independent reviews",
+    "Keep overlapping submissions, cancellations and explicit retries distinct across restarts and guarded rollback",
+    "Report initial, manual and automatic Study attempts without changing prices or entitlements",
+    "Verify complete local backups and hold new Study submissions while a compatible version is activated"
+  ]
 }

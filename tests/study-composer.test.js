@@ -123,6 +123,15 @@ test("Enter never submits during dictation, IME composition or task recovery, an
     enter();
   }
   state.studyStatus = "";
+  for (const current of ["activeStudyReply", "activeStudyTask"]) {
+    context[current] = () => ({ id: "running" });
+    enter();
+    assert.equal(context.studySendBlocked(), false, "a running task must still be stoppable");
+    context[current] = () => null;
+  }
+  context.studyTasks = { retrying: () => true };
+  enter();
+  context.studyTasks = null;
   assert.equal(clicks, 0);
   enter();
   assert.equal(clicks, 1);

@@ -137,6 +137,23 @@ test("unreadable subparts remain explicit instead of being counted as completed"
   const view = await service.publicJob(done);
   assert.equal(view.completed, 19); assert.equal(view.questions.find((question) => question.id === "q3").status, "unreadable");
 });
+test("a source changed after planning blocks dispatch before the first answer call", async t => {
+  let dispatched = 0;
+  const f = await fixture(t, { inspectAnswer: () => dispatched++ });
+  const save = f.db.writeMaterial.bind(f.db);
+  f.db.writeMaterial = async (userId, courseId, key, value, ...rest) => {
+    const result = await save(userId, courseId, key, value, ...rest);
+    if (key.startsWith("STUDYPLAN#")) await f.db.updateDocument(userId, courseId, "doc-0", { text: "Revised lecture" });
+    return result;
+  };
+  const service = f.service();
+  const job = await service.create(f.context, f.detected, "request-before-solve");
+  const ended = await waitFor(() => service.get("alice", "math", job.id), job => job.status === "partial");
+  assert.match(ended.error, /资料已更新/);
+  assert.equal(dispatched, 0);
+  assert.equal((await service.publicJob(ended)).completed, 0);
+});
+
 test("source edits during model execution prevent stale citations from being accepted", async (t) => {
   const f = await fixture(t, { delay: () => 500 }), service = f.service();
   const job = await service.create(f.context, f.detected, "request-00006");

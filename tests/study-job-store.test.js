@@ -63,6 +63,19 @@ async function onlyWinner(db, submissions) {
 }
 
 for (const backend of ["local", "cloud"]) {
+  test(backend + " queues the same active states the study page polls", async t => {
+    const [writer, reader] = await competingStores(t, backend);
+    const { active } = require("../public/study-tasks");
+    const running = ["accepting", "queued", "planning", "running"];
+    const other = ["completed", "partial", "needs_input", "canceled", "failed", "unknown"];
+    for (const status of [...running, ...other]) {
+      const job = task("job-" + status, { status, conversationId: "chat-" + status });
+      assert.equal(active(job), running.includes(status), status);
+      await writer.saveStudyJob(job);
+    }
+    assert.deepEqual((await reader.pendingStudyJobs()).map(job => job.status).sort(), running.slice().sort());
+  });
+
   test(backend + " admits one concurrent job per conversation and permits a fresh job after completion", async t => {
     const [a, b] = await competingStores(t, backend);
     const winner = await onlyWinner(a, [a.saveStudyJob(task("first")), b.saveStudyJob(task("second"))]);

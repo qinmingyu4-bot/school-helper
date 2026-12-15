@@ -63,6 +63,7 @@ const { officeFigures, imageData } = require("./lib/study-figures");
 const { pptxSourceParts } = require("./lib/study-office-locations");
 const { createStudyIndex } = require("./lib/study-index");
 const { createStudyJobs } = require("./lib/study-jobs");
+const { isActiveStudyJob } = require("./lib/study-job-status");
 const { createLearningLoop } = require("./lib/learning-loop");
 const { buildExerciseCoverage, coverageInstruction } = require("./lib/study-coverage");
 const { studyAnswerDetail } = require("./lib/study-answer-detail");
@@ -4375,7 +4376,7 @@ if (directMessageMatch && method === "POST") {
         const conversationId = url.searchParams.get("conversationId") || "default";
         if (!await db.getConversation(user.id, courseId, conversationId)) return sendError(res, 404, "Conversation not found.");
         const jobs = await db.listStudyJobs(user.id, courseId, conversationId);
-        const selected = jobs.filter((job, index) => index < 12 || ["accepting", "queued", "planning", "running"].includes(job.status));
+        const selected = jobs.filter((job, index) => index < 12 || isActiveStudyJob(job));
         return sendJson(res, 200, { jobs: await Promise.all(selected.map((job) => studyJobs.publicJob(job))) });
       }
     }

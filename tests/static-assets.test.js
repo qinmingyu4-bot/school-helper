@@ -161,6 +161,11 @@ test("older entry links still return the disabled shims and validate cached copi
       assert.equal(response.status, 200, link);
       assert.deepEqual(response.body, original.body, link);
       assert.match(response.headers["cache-control"], /must-revalidate/, link);
+      const head = await get(link, {}, "HEAD");
+      assert.equal(head.status, 200, link);
+      assert.equal(head.headers.etag, original.headers.etag, link);
+      assert.equal(Number(head.headers["content-length"]), original.body.length, link);
+      assert.equal(head.body.length, 0, link);
       const cached = await get(link, { "if-none-match": original.headers.etag });
       assert.equal(cached.status, 304, link);
       assert.equal(cached.body.length, 0, link);

@@ -32,17 +32,14 @@ if (!fs.readFileSync(path.join(root, "public/office-loader.js"), "utf8")
   .includes(`/vendor/office-editor.min.js?asset=${officeHash}`)) {
   throw new Error("Office editor cache key is stale; run npm run build:office.");
 }
-for (const entry of ["index.html", "landing.html", "sample-course.html"]) {
-  const html = fs.readFileSync(path.join(root, "public", entry), "utf8");
-  for (const match of html.matchAll(/(?:src|href)="(\/[^"?#]*)(?:\?[^"#]*)?"/g)) {
-    if (["/", "/app", "/login"].includes(match[1])) continue;
-    const asset = match[1] === "/sample-course" ? "/sample-course.html" : match[1];
-    if (!fs.existsSync(path.join(root, "public", asset))) throw new Error(`Missing asset in ${entry}: ${match[1]}`);
-  }
+const { pages, assets } = require("./check-entry-assets").checkEntryAssets(path.join(root, "public"));
+for (const entry of ["index.html", "landing.html", "sample-course.html", "login.html"]) {
+  if (!pages.includes(entry)) throw new Error("Missing release entry: public/" + entry);
 }
+const { modules, edges } = require("./check-module-cycles").checkModuleCycles(root);
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
 if (pkg.version !== lock.version || pkg.version !== lock.packages[""].version) {
   throw new Error("Package and lockfile versions must match.");
 }
-console.log(`Checked ${files.length} JavaScript files, entry assets, and package versions.`);
+console.log(`Checked ${files.length} JavaScript files, package versions, ${pages.length} pages, ${assets} local targets, ${modules} modules and ${edges} dependencies.`);

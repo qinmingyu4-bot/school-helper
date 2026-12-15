@@ -1,0 +1,46 @@
+name: Verify Step 14A compatibility on isolated snapshots
+on:
+  push:
+    branches: ['codex/qa-step14a-legacy-20261215']
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check public file history without executing old code
+        run: python3 tests/compatibility/history14a.py
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/pw" --ignore-scripts --no-save playwright@1.62.1
+      - run: node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Test page return, navigation and legacy responses on synthetic accounts
+        run: |
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/playwright"
+          for rev in 202584b30a379cd677bd7bd52db96dcd57f585f9 39a326ea14d3195cee3aee73807dcc5471046479 0aa53a72aa8a81decee8cc9dbc9d98bc365fbdcb; do
+            tree="$(mktemp -d)"
+            git archive "$rev" | tar -x -C "$tree"
+            ln -s "$GITHUB_WORKSPACE/node_modules" "$tree/node_modules"
+            (cd "$tree" && node "$GITHUB_WORKSPACE/tests/browser/legacy-entries.cjs" ${{ matrix.engine }} "$rev")
+          done

@@ -22,12 +22,13 @@ function fixture(t, history) {
     onChange: () => { state.messages = tasks.mergeMessages(state.messages); }
   });
   t.after(() => tasks.clear());
-  const context = vm.createContext({ state, studyTasks: tasks, studyReplyKey: () => key, studyHistoryCache: cache,
-    root: { querySelector: () => null } });
+  const removed = [];
+  const context = vm.createContext({ state, CSS: { escape: String }, studyTasks: tasks, studyReplyKey: () => key, studyHistoryCache: cache,
+    root: { querySelector: selector => ({ remove: () => removed.push(selector) }) } });
   vm.runInContext(source.slice(source.indexOf("  function reconcileStudyRows("), source.indexOf("  async function sendStudyChat(")), context);
   state.messages = context.mergeStudyReply(history, reply);
   cache.set("A", { messages: [...state.messages] });
-  return { state, reply, cache, tasks, context, leave() { key = "B"; state.studyHistoryKey = "B"; state.messages = [previous]; },
+  return { state, reply, cache, tasks, context, removed, leave() { key = "B"; state.studyHistoryKey = "B"; state.messages = [previous]; },
     accept() {
       Object.assign(reply.user, { id: job.messageId });
       Object.assign(reply.assistant, { id: job.assistantId, studyJobId: job.id, studyTask: job, content: job.content, pending: false });
@@ -39,6 +40,7 @@ function fixture(t, history) {
 test("history before acknowledgement retains the saved pair, its files and a separate identical prompt", t => {
   const f = fixture(t, [previous, savedQuestion, savedAnswer]);
   f.accept();
+  assert.deepEqual(f.removed, ['#messages [data-reply-id="question-1"]', '#messages [data-reply-id="reply-1"]']);
   for (const rows of [f.state.messages, f.cache.get("A").messages]) {
     assert.deepEqual(Array.from(rows, m => m.id), ["previous", "q", "a"]);
     assert.equal(rows[1], savedQuestion);
@@ -51,6 +53,7 @@ test("history before acknowledgement retains the saved pair, its files and a sep
 test("a returned question alone keeps its pending answer and accepts new progress exactly once", async t => {
   const f = fixture(t, [savedQuestion]);
   f.accept();
+  assert.deepEqual(f.removed, ['#messages [data-reply-id="question-1"]']);
   assert.equal(f.cache.get("A").messages[1], f.reply.assistant);
   assert.equal(f.tasks.active().revision, 1);
   await f.tasks.load(scope, Promise.resolve({ jobs: [latest] }));
@@ -72,6 +75,7 @@ test("a late response can reconcile its own cached rows without touching a diffe
     f.leave();
     if (!sameUser) { f.state.user.id = "other"; f.cache.clear(); }
     f.accept();
+    assert.deepEqual(f.removed, []);
     assert.deepEqual(f.state.messages, [previous]);
     assert.equal(f.tasks.active(), null);
     if (sameUser) assert.equal(f.cache.get("A").messages.length, 2);

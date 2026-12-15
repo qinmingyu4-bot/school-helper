@@ -3,6 +3,7 @@
 ## Unreleased — Study task progress
 
 - When a course is reopened before a submission is acknowledged, match saved messages by their IDs and keep the latest observed task progress. Separate submissions with identical text remain independent.
+- Update received study task progress and refreshed course titles in place. Keep the current draft, caret, source disclosures and practice answers mounted while working through a problem set.
 
 ## Unreleased — Local preview
 

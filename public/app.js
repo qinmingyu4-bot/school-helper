@@ -1055,6 +1055,20 @@
     if (restoreToggle) next.querySelector('[data-action="toggle-course"]').focus({preventScroll:true});
   }
 
+  // A course reply can auto-name a chat. Refresh its directory, not the live composer.
+  function updateStudyCourseDirectory(courseId) {
+    if (state.page !== "study" || state.mode !== "student") return;
+    updateCourseFolder(courseId);
+    if (state.activeCourseId !== courseId) return;
+    const heading = root.querySelector(".course-chat-heading h1");
+    if (heading) {
+      const title = studyChatTitle(state.courses.find(course => course.id === courseId)?.name);
+      if (heading.textContent !== title) heading.textContent = heading.title = title;
+    }
+    const picker = root.querySelector("[data-course-history]");
+    if (picker?.dataset.courseHistory === courseId) picker.outerHTML = courseHistoryPicker(courseId);
+  }
+
   function studyHistoryPending() {
     return state.studyHistoryLoading && state.studyHistoryKey !== studyReplyKey();
   }
@@ -1112,9 +1126,9 @@
     const button = root.querySelector('[data-action="summarize-study-chat"]');
     if (!button) return;
     const { pending, disabled, label } = studySummaryButtonState();
-    button.disabled = disabled;
-    button.textContent = label;
-    button.setAttribute("aria-busy", String(pending));
+    if (button.disabled !== disabled) button.disabled = disabled;
+    if (button.textContent !== label) button.textContent = label;
+    if (button.getAttribute?.("aria-busy") !== String(pending)) button.setAttribute("aria-busy", String(pending));
   }
 
   async function summarizeStudyChat() {
@@ -1195,12 +1209,16 @@
     dialog.showModal();
   }
 
+  function studyChatTitle(courseName) {
+    const conversation = state.courseConversations[state.activeCourseId]?.find((item) => item.id === state.activeConversationId);
+    return conversation?.title || courseName || ui.text("请选择课程");
+  }
+
   function studyPage() {
     const course = isGeneralChat() ? chatSpaces.general : state.courses.find((item) => item.id === state.activeCourseId);
-    const conversation = state.courseConversations[state.activeCourseId]?.find((item) => item.id === state.activeConversationId);
     const courseName = isGeneralChat() ? ui.text(chatSpaces.general.name) : course?.name;
     const summary = studySummaryButtonState();
-    const chatTitle = conversation?.title || courseName || ui.text("请选择课程");
+    const chatTitle = studyChatTitle(courseName);
     return `
       <header class="page-header">
         <div class="study-heading-row">
@@ -1540,8 +1558,15 @@
       (pending || reviewed ? " disabled" : "") + ">" + esc(ui.text(label)) + "</button>";
   }
 
+  // Only the currently mounted chat. A pending action or a failed poll can change
+  // the status independently of the server revision, including on older servers.
+  const studyTaskViews = new Map();
   function replyBodyHtml(message) {
-    if (message.studyTask && studyTasks) return `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content || "", true)}</div>${studyTasks.html(message.studyTask)}`;
+    if (message.studyTask && studyTasks) {
+      const status = studyTasks.html(message.studyTask);
+      studyTaskViews.set(message.studyJobId, { content: message.content, status });
+      return `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content || "", true)}</div>${status}`;
+    }
     const practice = practicePaperHtml(message);
     const content = practice || (message.content || message.pending ? `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content, true)}</div>` : "");
     const status = message.pending
@@ -1567,12 +1592,12 @@
   }
 
   function updateStudyReply(reply) {
-    if (reply.assistant.studyJobId) { updateStudyTasks(); return; }
     if (state.page !== "study" || state.mode !== "student" || studyReplyKey() !== reply.key) return;
     if (!studyWorkspaceVisible()) { deferredStudyReply = reply; return; }
     const message = root.querySelector(`[data-reply-id="${reply.assistant.clientReplyId}"]`);
     const chat = root.querySelector(".study-workspace .chat-area");
-    if (!message || !chat) return;
+    // A saved task may already have replaced its temporary reply.
+    if (!chat || (!message && !reply.assistant.studyJobId)) return;
     const followLatest = chat.scrollHeight - chat.clientHeight - chat.scrollTop < 48
       || (!reply.hasDisplayedText && Boolean(reply.assistant.content));
     const question = root.querySelector(`[data-reply-id="${reply.user.clientReplyId}"] > div`);
@@ -1580,6 +1605,7 @@
       question.innerHTML = userMessageBody(reply.user);
       reply.userNeedsRender = false;
     }
+    if (reply.assistant.studyJobId) { updateStudyTasks(); return; }
     message.setAttribute("aria-busy", String(Boolean(reply.assistant.pending)));
     const body = message.querySelector(":scope > div");
     let content = body.querySelector(".reply-content");
@@ -1621,28 +1647,48 @@
     state.messages = studyTasks.mergeMessages(state.messages);
     updateStudySummaryButton();
     const chat = root.querySelector(".study-workspace .chat-area"), source = window.StudyBridgeStudySource;
+    if (!chat) return;
     const openSources = source?.openDisclosures(chat) || new Set();
-    const follow = chat && !openSources.size && !source?.isOpen() && chat.scrollHeight - chat.clientHeight - chat.scrollTop < 48;
-    for (const message of state.messages.filter((item) => item.role === "assistant" && item.studyTask)) {
-      const node = root.querySelector(`[data-study-job="${message.studyJobId}"] > div`);
+    const follow = !openSources.size && !source?.isOpen() && chat.scrollHeight - chat.clientHeight - chat.scrollTop < 48;
+    let changed = false;
+    for (const message of state.messages) {
+      if (message.role !== "assistant" || !message.studyTask) continue;
+      const { studyJobId, clientReplyId, content } = message;
+      const previous = studyTaskViews.get(studyJobId);
+      const status = studyTasks.html(message.studyTask);
+      if (previous && previous.content === content && previous.status === status) continue;
+      // The first acknowledgement upgrades the existing placeholder in place.
+      const row = (clientReplyId && chat.querySelector(`[data-reply-id="${CSS.escape(clientReplyId)}"]`))
+        || chat.querySelector(`[data-study-job="${CSS.escape(studyJobId)}"]`);
+      const node = row?.querySelector(":scope > div");
       if (!node) continue;
-      const status = node.querySelector(".study-task-status"), reply = node.querySelector(".reply-content");
-      if (!reply || !status) node.innerHTML = replyBodyHtml(message);
-      else {
-        if (node.dataset.taskRevision !== String(message.studyTask.revision))
-          window.StudyBridgeMarkdown.renderInto(reply, message.content, true);
-        status.outerHTML = studyTasks.html(message.studyTask);
+      const progress = node.querySelector(".study-task-status"), reply = node.querySelector(".reply-content");
+      if (!progress || !reply) {
+        row.dataset.studyJob = studyJobId;
+        row.setAttribute("aria-busy", "false");
+        node.innerHTML = replyBodyHtml(message);
+      } else {
+        if (previous?.content !== content) window.StudyBridgeMarkdown.renderInto(reply, content, true);
+        if (previous?.status !== status) progress.outerHTML = status;
+        studyTaskViews.set(studyJobId, { content, status });
       }
-      node.dataset.taskRevision = String(message.studyTask.revision);
+      changed = true;
     }
-    source?.restoreDisclosures(chat, openSources);
-    if (follow) chat.scrollTop = chat.scrollHeight;
+    if (changed) {
+      source?.restoreDisclosures(chat, openSources);
+      if (follow) chat.scrollTop = chat.scrollHeight;
+    }
     const send = root.querySelector(".compose-row .send");
     if (send) {
       const task = activeStudyTask(), reply = activeStudyReply(), action = task ? "stop-study-task" : reply ? "stop-chat" : "send-chat";
-      if (send.dataset.action !== action) send.innerHTML = sendButtonContent(Boolean(task || reply));
-      send.disabled = studySendBlocked() || (!task && !reply && dictation.active);
-      send.dataset.action = action; send.setAttribute("aria-label", ui.text(task || reply ? "停止生成" : "发送")); send.title = ui.text(task || reply ? "停止生成" : "发送");
+      if (send.dataset.action !== action) {
+        send.innerHTML = sendButtonContent(Boolean(task || reply));
+        send.dataset.action = action;
+        send.title = ui.text(task || reply ? "停止生成" : "发送");
+        send.setAttribute("aria-label", send.title);
+      }
+      const disabled = studySendBlocked() || (!task && !reply && dictation.active);
+      if (send.disabled !== disabled) send.disabled = disabled;
     }
   }
 
@@ -1678,7 +1724,15 @@
     if (studyReplyKey() !== reply.key) return;
     let observed;
     if (state.studyHistoryKey === reply.key) {
-      state.messages = reconcileStudyRows(state.messages, reply);
+      const previous = state.messages;
+      state.messages = reconcileStudyRows(previous, reply);
+      if (state.page === "study" && state.mode === "student" && previous.length !== state.messages.length) {
+        for (const row of [reply.user, reply.assistant]) {
+          if (row.clientReplyId && previous.includes(row) && !state.messages.includes(row)) {
+            root.querySelector(`#messages [data-reply-id="${CSS.escape(row.clientReplyId)}"]`)?.remove();
+          }
+        }
+      }
       observed = state.messages.find(row => row.role === "assistant" && row.studyJobId === job.id)?.studyTask;
     }
     studyTasks.accept({ userId: reply.userId, courseId: reply.courseId, conversationId: reply.conversationId }, job, observed);
@@ -1770,7 +1824,6 @@
           Object.assign(reply.user, data.message); reply.userNeedsRender = true; markAccepted();
           Object.assign(reply.assistant, { id: data.job.assistantId, studyJobId: data.job.id, studyTask: data.job, content: data.job.content, pending: false });
           acceptStudyJob(reply, data.job);
-          if (studyReplyKey() === reply.key && state.page === "study") render();
           completed = true;
         } else {
           if (data.messages?.length !== 2) throw new Error(ui.text("没有收到完整回复，请重试。"));
@@ -1842,7 +1895,10 @@
       if (!reply.started && studyReplyKey() === reply.key) render();
       if (reply.courseId !== chatSpaces.general.id && state.user?.id === reply.userId) {
         await refreshCourseConversations(reply.courseId).catch(() => {});
-        if (state.page === "study") render();
+        if (state.user?.id === reply.userId && state.page === "study") {
+          if (!reply.assistant.studyJobId && studyReplyKey() === reply.key) render();
+          else updateStudyCourseDirectory(reply.courseId);
+        }
         if (!practice && !reply.assistant.interrupted && ["guided", "review", "preview", "cram"].includes(reply.mode) && studyReplyKey() === reply.key) learningLoop.offer("lesson");
       } else if (practice && state.page === "study" && studyReplyKey() === reply.key) render();
     }
@@ -5189,6 +5245,7 @@
     const previousChatDraft = previousChatInput?.value || "";
     if (previousChatKey === studyReplyKey()) rememberComposer();
     else if (previousChatKey) studyDrafts.set(previousChatKey, { ...studyDrafts.get(previousChatKey), text: previousChatDraft });
+    studyTaskViews.clear();
     try {
       root.innerHTML = routeHtml();
     } catch (error) {

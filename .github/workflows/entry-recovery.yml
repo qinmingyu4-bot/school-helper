@@ -9,6 +9,7 @@ on:
       - 'tests/browser/study-drafts.cjs'
       - 'tests/browser/study-progress.cjs'
       - 'tests/browser/study-progress-reentry.cjs'
+      - 'tests/browser/study-progress-retention.cjs'
       - 'tests/browser/entry-baseline.cjs'
       - 'tests/browser/step03-browser.cjs'
       - 'tests/browser/entry-recovery.cjs'
@@ -36,6 +37,8 @@ jobs:
       - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
       - name: Check delayed acknowledgements when reopening the same course
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-progress-reentry.cjs ${{ matrix.engine }}
+      - name: Verify Study progress, typing, sources and practice answers
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-progress-retention.cjs ${{ matrix.engine }}
       - name: Verify Study retry and cancel progress with out-of-order replies
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-progress.cjs ${{ matrix.engine }}
       - name: Check isolated AI queue, retry and billing invariants

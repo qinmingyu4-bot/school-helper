@@ -141,3 +141,29 @@ test("workspace entry serves a bilingual loading screen before the bundled scrip
   assert.match(body, /<div id="root">\s*<main class="app-startup">\s*<h1>StudyBridge<\/h1>/);
   assert.match(body, /<p role="status">\s*<span lang="zh-CN">正在打开学习空间…<\/span>\s*<span lang="en">Opening your workspace…<\/span>/);
 });
+
+test("older entry links still return the disabled shims and validate cached copies", async (t) => {
+  const get = await serve(t, path.resolve(__dirname, "../public"));
+  for (const [name, marker, versions] of [
+    ["page-restore-patch", "__studybridgePageRestorePatch", ["20261005-1", "20261006-2", "20261007-3"]],
+    ["student-final-router", "__studybridgeStudentFinalRouterShim", ["20261007-1"]],
+    ["student-navigation-rescue", "__studybridgeStudentNavigationRescue", ["20261007-3"]],
+    ["student-sidebar-force-router", "__studybridgeForceRouter", ["20261007-force-1"]]
+  ]) {
+    const url = "/" + name + ".js";
+    const original = await get(url);
+    assert.equal(original.status, 200, url);
+    assert.ok(original.headers.etag, url);
+    assert.match(original.body.toString(), new RegExp(marker + '\\s*=\\s*"disabled-'), url);
+    for (const version of versions) {
+      const link = url + "?v=" + version;
+      const response = await get(link);
+      assert.equal(response.status, 200, link);
+      assert.deepEqual(response.body, original.body, link);
+      assert.match(response.headers["cache-control"], /must-revalidate/, link);
+      const cached = await get(link, { "if-none-match": original.headers.etag });
+      assert.equal(cached.status, 304, link);
+      assert.equal(cached.body.length, 0, link);
+    }
+  }
+});

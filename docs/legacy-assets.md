@@ -121,3 +121,90 @@
 - 另查到 `docs/rollback/appjs-1.1.26.gz.b64` 严格解码失败，引用仅在归档工作流。该旧文件不能用作恢复依据，若要启用须从可信版本重新取得并实测。当前配套回退候选仍为 `f698b9f`。本次未切换程序、恢复数据库或部署。
 
 [回到整改计划与第 31A 步](engineering-remediation.md)
+
+<a id="step14a"></a>
+
+## 第 14A 步 · 兼容分类结果（2026 年 12 月 15 日）
+
+**分类与恢复验证完成，保留全部 54 个公开文件，删除 0 个。** 第 14 步移除 21 号的试验维持不通过。沿用第 13 步的编号，在原表上补充了跨版本引用。保留的文件不自动加入前端入口。
+
+- 51 项有页面或脚本证据，包含 19 个标签引用、22 个可识别的加载调用和 10 个其他具名引用。按每个目标选择一条例证，不按出现次数计数。21、40、44、46 保留兼容标记，43 与 44 不能混用。
+- 27 和 51 只在已归档的清理列表中命中。16 为样式文件，在所查历史中未找到具名调用。三者均保留待核。旧标签页和站外直链仍可访问原地址，未查询生产日志。不能把没有搜索命中或本轮浏览器没有请求解释为无人依赖。
+- 下次调整入口或拟退役时，由前端维护者先核对旧客户端支持范围、可用的汇总访问记录、缓存恢复和外部链接。证据充分才重开单项试删，独立验证登录、重开、导航、工具和脚本错误。遇到缺失，立即恢复对应文件，复查内容和缓存，禁止覆盖数据库。
+
+### 复核范围与实测
+
+[隔离验证分支](https://github.com/qinmingyu4-bot/school-helper/commit/35d17ec3a78d185515dd91da6e35cab3ca7523a3) 仅用于核验，不合并发布。对照整改候选 `0aa53a7`、正式基线 `202584b`、测试基线 `39a326e` 与配套回退候选 `f698b9f`，54 个文件的 Git 对象全部相同。沿四个版本的历史检查 3,302 个不同的源码及配置对象，排除自身引用。只读取旧源文件，不执行归档脚本。
+
+[浏览器和历史记录](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49509160038) 使用 Chromium 和 WebKit 分别验证前三个版本，六组均通过。每组 21 个访问或操作点，包含学生和协管登录、切换标签后返回、刷新学习区、八个导航目标。每组识别 8 个资源包，浏览行为没有主动请求清单文件，没有记录到脚本或静态资源错误。另用隔离 HTTP 对 54 个地址和 21 号的三个历史版本参数分别核对 GET 内容、HEAD 长度与缓存复查，六组共 1,026 次请求。未使用真机、真实账号或正式站服务，未测试系统强制回收标签页。
+
+### 历史归档修复与回退边界
+
+`docs/rollback/appjs-1.1.26.gz.b64` 原文件中连续重复 7 个字符，严格解码失败。按 [历史合并顺序](https://github.com/qinmingyu4-bot/school-helper/blob/38b81a30cf8fe008e54295933d3202b89715697b/.github/workflows/zz-final-restore-lock-1126.yml) 对照 `docs/restore/appjs-1126.part01.b64` 至 `part04.b64`，删除多出的副本后与四片拼接结果逐字节一致。19,908 字符可严格解码，解压为 57,949 字节，UTF-8 和 1.1.26 版本标记正确。解压后 SHA-256 为 `f3d14cb9f4e9457bbd65c97e56fb29c21d2d06fcf63b3dcc5d09fa3475e0be8b`。来源是归档分片，未找到同内容的独立历史 `public/app.js` 提交。
+
+只恢复历史文件的可读性。未启用旧流程，另一个同名时期的 `appjs-local-1126-codex.b64` 没有等价性证据，不作恢复来源。若需撤回本步，单独撤销归档和配套校验，保留四片原件，旧副本仍按不可用处理。当前兼容回退候选仍为 `f698b9f`，实际切换仍须独立授权及恢复演练。
+
+### 表格依赖风险（保留跟进）
+
+[原审计日志](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49448778399) 报告的 5 项中等风险来自同一条 `glob` 公告 GHSA-c6wh-w8c3-cv3g。ExcelJS 4.4.0 通过 archiver 和 zip-stream 两条路径依赖 archiver-utils，最终使用 glob 7.2.3。当前导入和导出使用内存缓冲区，所查调用未传入用户的目录匹配规则。风险未清零。自动强制修复建议降到 ExcelJS 0.3.0，有破坏性。此次不改锁文件，不放宽审计。
+
+由 Office 模块在下次升级或统一发布前复查。按两条依赖路径检查兼容修订，隔离安装后运行 `npm ls exceljs archiver archiver-utils zip-stream glob --all` 与 `npm audit --omit=dev --audit-level=moderate`，验证导入导出、公式重算、样式、行列尺寸、前导零、异常文件、授权和数据隔离。出现行为差异即撤回升级。仅当审计和回归都符合要求时关闭该风险。
+
+### 逐项记录
+
+| 编号 | public 下文件 | 历史证据类型 | 示例提交及位置 | 决定 |
+| --- | --- | --- | --- | --- |
+| 01 | `admin-boundary-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 77 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L77) | 保留兼容 |
+| 02 | `admin-console-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 75 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L75) | 保留兼容 |
+| 03 | `admin-invite-user-map-hotfix.js` | 脚本具名引用 | [7bcfeaf · google-auth-patch.js 第 173 行](https://github.com/qinmingyu4-bot/school-helper/blob/7bcfeaf824c5/public/google-auth-patch.js#L173) | 保留兼容 |
+| 04 | `admin-refresh-patch.js` | 脚本加载 | [44a087f · layout-fix.js 第 435 行](https://github.com/qinmingyu4-bot/school-helper/blob/44a087f4ba70/public/layout-fix.js#L435) | 保留兼容 |
+| 05 | `admin-scroll-fix.js` | 页面标签 | [465de14 · index.html 第 552 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L552) | 保留兼容 |
+| 06 | `assistant-typing-patch.js` | 页面标签 | [465de14 · index.html 第 551 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L551) | 保留兼容 |
+| 07 | `classmate-chat-bubble-fix.js` | 页面标签 | [465de14 · index.html 第 542 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L542) | 保留兼容 |
+| 08 | `classmates-add-feedback-hotfix.js` | 脚本具名引用 | [7bcfeaf · google-auth-patch.js 第 175 行](https://github.com/qinmingyu4-bot/school-helper/blob/7bcfeaf824c5/public/google-auth-patch.js#L175) | 保留兼容 |
+| 09 | `classmates-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 86 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L86) | 保留兼容 |
+| 10 | `classmates-performance-patch.js` | 页面标签 | [465de14 · index.html 第 553 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L553) | 保留兼容 |
+| 11 | `classmates-request-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 87 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L87) | 保留兼容 |
+| 12 | `developer-access-fix.js` | 页面标签 | [465de14 · index.html 第 545 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L545) | 保留兼容 |
+| 13 | `email-reply-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 91 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L91) | 保留兼容 |
+| 14 | `google-auth-patch.js` | 页面标签 | [d33c032 · index.html 第 222 行](https://github.com/qinmingyu4-bot/school-helper/blob/d33c032b8999/public/index.html#L222) | 保留兼容 |
+| 15 | `hotfix.js` | 页面标签 | [fff652a · index.html 第 17 行](https://github.com/qinmingyu4-bot/school-helper/blob/fff652ae94a2/public/index.html#L17) | 保留兼容 |
+| 16 | `layout-fix.css` | 未命中 | 未在本次检索范围找到具名调用 | 保留待核 |
+| 17 | `layout-fix.js` | 页面标签 | [7dd981f · index.html 第 190 行](https://github.com/qinmingyu4-bot/school-helper/blob/7dd981fede71/public/index.html#L190) | 保留兼容 |
+| 18 | `math-readable-patch.js` | 页面标签 | [465de14 · index.html 第 555 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L555) | 保留兼容 |
+| 19 | `navigation-final-fix.js` | 页面标签 | [465de14 · index.html 第 538 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L538) | 保留兼容 |
+| 20 | `no-course-notice-patch.js` | 页面标签 | [465de14 · index.html 第 554 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L554) | 保留兼容 |
+| 21 | `page-restore-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 95 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L95) | 保留兼容 |
+| 22 | `profile-fields-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 81 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L81) | 保留兼容 |
+| 23 | `profile-onboarding-fix.js` | 脚本加载 | [b99e165 · layout-fix.js 第 79 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L79) | 保留兼容 |
+| 24 | `profile-onboarding-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 78 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L78) | 保留兼容 |
+| 25 | `profile-page-patch.js` | 脚本具名引用 | [bdde5d6 · student-navigation-master.js 第 15 行](https://github.com/qinmingyu4-bot/school-helper/blob/bdde5d62b1b8/public/student-navigation-master.js#L15) | 保留兼容 |
+| 26 | `profile-school-overview-hotfix.js` | 脚本加载 | [00fe51b · google-auth-patch.js 第 152 行](https://github.com/qinmingyu4-bot/school-helper/blob/00fe51b3aa34/public/google-auth-patch.js#L152) | 保留兼容 |
+| 27 | `rescue-router.js` | 仅归档流程 | [bdde5d6 · zz-final-restore-lock-1126.yml 第 110 行](https://github.com/qinmingyu4-bot/school-helper/blob/bdde5d62b1b8/.github/legacy-workflows/zz-final-restore-lock-1126.yml#L110) | 保留待核 |
+| 28 | `rescue.js` | 页面标签 | [48bcf6f · index.html 第 17 行](https://github.com/qinmingyu4-bot/school-helper/blob/48bcf6f313b9/public/index.html#L17) | 保留兼容 |
+| 29 | `sbid-policy-hotfix.js` | 脚本具名引用 | [7bcfeaf · google-auth-patch.js 第 174 行](https://github.com/qinmingyu4-bot/school-helper/blob/7bcfeaf824c5/public/google-auth-patch.js#L174) | 保留兼容 |
+| 30 | `schedule-dashboard-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 93 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L93) | 保留兼容 |
+| 31 | `schedule-notification-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 94 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L94) | 保留兼容 |
+| 32 | `schedule-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 92 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L92) | 保留兼容 |
+| 33 | `school-community-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 85 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L85) | 保留兼容 |
+| 34 | `school-datalist-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 83 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L83) | 保留兼容 |
+| 35 | `sidebar-direct-router.js` | 页面标签 | [465de14 · index.html 第 546 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L546) | 保留兼容 |
+| 36 | `sidebar-role-boundary-hotfix.js` | 脚本具名引用 | [7bcfeaf · google-auth-patch.js 第 171 行](https://github.com/qinmingyu4-bot/school-helper/blob/7bcfeaf824c5/public/google-auth-patch.js#L171) | 保留兼容 |
+| 37 | `six-zone-router-equalizer.js` | 脚本具名引用 | [890e929 · google-auth-patch.js 第 169 行](https://github.com/qinmingyu4-bot/school-helper/blob/890e92987ed1/public/google-auth-patch.js#L169) | 保留兼容 |
+| 38 | `stable-pages-router.js` | 脚本具名引用 | [bdde5d6 · google-auth-patch.js 第 151 行](https://github.com/qinmingyu4-bot/school-helper/blob/bdde5d62b1b8/public/google-auth-patch.js#L151) | 保留兼容 |
+| 39 | `student-core-router.js` | 页面标签 | [7b5ed33 · index.html 第 191 行](https://github.com/qinmingyu4-bot/school-helper/blob/7b5ed3362084/public/index.html#L191) | 保留兼容 |
+| 40 | `student-final-router.js` | 脚本加载 | [ad092e5 · chat-bubble-compact-live.js 第 346 行](https://github.com/qinmingyu4-bot/school-helper/blob/ad092e555661/public/chat-bubble-compact-live.js#L346) | 保留兼容 |
+| 41 | `student-nav-hardening-patch.js` | 页面标签 | [465de14 · index.html 第 547 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L547) | 保留兼容 |
+| 42 | `student-navigation-hotfix.js` | 脚本加载 | [7a35c71 · student-final-router.js 第 6 行](https://github.com/qinmingyu4-bot/school-helper/blob/7a35c714179c/public/student-final-router.js#L6) | 保留兼容 |
+| 43 | `student-navigation-rescue-v2.js` | 脚本具名引用 | [81c31ad · sidebar-direct-router.js 第 6 行](https://github.com/qinmingyu4-bot/school-helper/blob/81c31ad62588/public/sidebar-direct-router.js#L6) | 保留兼容 |
+| 44 | `student-navigation-rescue.js` | 脚本加载 | [7e11700 · math-readable-patch.js 第 34 行](https://github.com/qinmingyu4-bot/school-helper/blob/7e11700e39b0/public/math-readable-patch.js#L34) | 保留兼容 |
+| 45 | `student-page-shell-fix.js` | 脚本加载 | [7e11700 · math-readable-patch.js 第 30 行](https://github.com/qinmingyu4-bot/school-helper/blob/7e11700e39b0/public/math-readable-patch.js#L30) | 保留兼容 |
+| 46 | `student-sidebar-force-router.js` | 脚本具名引用 | [1e830ed · student-final-router.js 第 15 行](https://github.com/qinmingyu4-bot/school-helper/blob/1e830ed89f5b/public/student-final-router.js#L15) | 保留兼容 |
+| 47 | `student-stable-router.js` | 页面标签 | [7dd981f · index.html 第 191 行](https://github.com/qinmingyu4-bot/school-helper/blob/7dd981fede71/public/index.html#L191) | 保留兼容 |
+| 48 | `study-attachment-patch.js` | 页面标签 | [465de14 · index.html 第 550 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L550) | 保留兼容 |
+| 49 | `study-chat-bottom-fix.js` | 页面标签 | [465de14 · index.html 第 548 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L548) | 保留兼容 |
+| 50 | `study-scroll-hardening-patch.js` | 页面标签 | [465de14 · index.html 第 549 行](https://github.com/qinmingyu4-bot/school-helper/blob/465de144bb21/public/index.html#L549) | 保留兼容 |
+| 51 | `studybridge-rescue.js` | 仅归档流程 | [bdde5d6 · zz-final-restore-lock-1126.yml 第 110 行](https://github.com/qinmingyu4-bot/school-helper/blob/bdde5d62b1b8/.github/legacy-workflows/zz-final-restore-lock-1126.yml#L110) | 保留待核 |
+| 52 | `studybridge-tools-hotfix.js` | 脚本具名引用 | [7bcfeaf · google-auth-patch.js 第 172 行](https://github.com/qinmingyu4-bot/school-helper/blob/7bcfeaf824c5/public/google-auth-patch.js#L172) | 保留兼容 |
+| 53 | `system-status-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 76 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L76) | 保留兼容 |
+| 54 | `us-school-library-patch.js` | 脚本加载 | [b99e165 · layout-fix.js 第 84 行](https://github.com/qinmingyu4-bot/school-helper/blob/b99e165c351b/public/layout-fix.js#L84) | 保留兼容 |

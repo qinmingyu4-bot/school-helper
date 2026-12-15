@@ -1,0 +1,38 @@
+name: Trace legacy entries on three isolated snapshots
+on:
+  push:
+    branches: ['codex/qa-legacy-entries-20261215']
+permissions:
+  contents: read
+jobs:
+  trace:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/pw" --ignore-scripts --no-save playwright@1.62.1
+      - run: node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Trace production, private beta and remediation source snapshots
+        run: |
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/playwright"
+          failures=0
+          for rev in 202584b30a379cd677bd7bd52db96dcd57f585f9 39a326ea14d3195cee3aee73807dcc5471046479 0c69e52e8a4c081513d091712c65b8d6e65acb7f; do
+            tree="$(mktemp -d)"
+            git archive "$rev" | tar -x -C "$tree"
+            ln -s "$GITHUB_WORKSPACE/node_modules" "$tree/node_modules"
+            (cd "$tree" && node "$GITHUB_WORKSPACE/tests/browser/legacy-entries.cjs" ${{ matrix.engine }} "$rev") || failures=1
+          done
+          exit "$failures"

@@ -135,7 +135,7 @@ test("conflicting submissions never borrow a reply or overwrite another staged i
   assert.deepEqual(await db.local.read(state => Object.values(state.materials).filter(row => row.id.startsWith("STUDYACCEPT#"))), []);
   // Do not discard older keys or grow a DynamoDB job indefinitely.
   await db.updateStudyJob("alice", "econ", job.id, current => ({
-    ...current, requestAliases: Array.from({ length: 128 }, (_, i) => "prior-" + i)
+    ...current, requestAliases: Array.from({ length: 128 }, (_, i) => "task_" + String(i).padStart(40, "0"))
   }));
   await assert.rejects(service.create(requests[winner], detected, "excess-id"), { statusCode: 409 });
   assert.equal((await service.create(requests[winner], detected, "shared-001")).id, job.id);

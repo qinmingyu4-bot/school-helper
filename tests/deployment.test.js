@@ -2,12 +2,21 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { execFileSync, spawn, spawnSync } = require("node:child_process");
+const { once } = require("node:events");
 const { test } = require("node:test");
 
-async function deployment(t) {
-  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-deploy-"));
-  t.after(() => fs.rm(temporary, { recursive: true, force: true }));
+async function deployment(t, { compatible = true } = {}) {
+  const temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-deploy-")));
+  let watcher;
+  t.after(async () => {
+    if (watcher?.pid && watcher.exitCode === null && watcher.signalCode === null) {
+      const exited = once(watcher, "exit");
+      watcher.kill();
+      await exited;
+    }
+    await fs.rm(temporary, { recursive: true, force: true });
+  });
   const root = path.join(temporary, "checkout"), backupRoot = path.join(temporary, "release-backups"), bin = path.join(temporary, "bin");
   for (const directory of [root, backupRoot, bin, path.join(root, "public"), path.join(root, "scripts"), path.join(root, ".data")]) await fs.mkdir(directory, { recursive: true });
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
@@ -20,9 +29,13 @@ async function deployment(t) {
   await fs.writeFile(path.join(root, ".data/database.json"), data);
   await fs.writeFile(path.join(root, "package.json"), '{"version":"1.1.106"}');
   await fs.writeFile(path.join(root, "public/app.js"), 'const VERSION = "1.1.106";');
-  git("add", "."); git("commit", "-qm", "Previous release");
-  const previous = git("rev-parse", "HEAD");
   await fs.mkdir(path.join(root, "lib"));
+  async function installTransition() {
+    for (const directory of ["lib", "scripts"]) {
+      await fs.copyFile(path.join(__dirname, "..", directory, "study-transition.js"), path.join(root, directory, "study-transition.js"));
+    }
+  }
+  if (compatible) await installTransition();
   for (const name of ["local-backup", "backup-creative", "backup-imports"]) {
     await fs.copyFile(path.join(__dirname, "../lib", name+".js"), path.join(root,"lib",name+".js"));
   }
@@ -31,6 +44,9 @@ async function deployment(t) {
   await fs.writeFile(path.join(root, "scripts/install-notes-converter.sh"),
     'test "$1" = main && test "$2" = "$(id -un)" && echo "prepare notes converter" >> "$DEPLOY_TEST_LOG"\n');
   await fs.copyFile(path.join(__dirname, "../scripts/configure-web-push.js"), path.join(root, "scripts/configure-web-push.js"));
+  git("add", "."); git("commit", "-qm", "Previous release");
+  const previous = git("rev-parse", "HEAD");
+  if (!compatible) await installTransition();
   await fs.writeFile(path.join(root, "package.json"), '{"version":"1.1.107"}');
   await fs.writeFile(path.join(root, "public/app.js"), 'const VERSION = "1.1.107";');
   git("add", "."); git("commit", "-qm", "New release");
@@ -44,7 +60,7 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args.join(' ') !== 'ci --omit=dev' ||
     process.cwd() === process.env.DEPLOY_TEST_ROOT ||
-    JSON.parse(fs.readFileSync('package.json', 'utf8')).version !== '1.1.107') process.exit(1);
+    JSON.parse(fs.readFileSync('package.json', 'utf8')).version !== (process.env.DEPLOY_TEST_REVERSE ? '1.1.106' : '1.1.107')) process.exit(1);
 fs.appendFileSync(process.env.DEPLOY_TEST_LOG, 'prepare dependencies\\n');
 if (process.env.DEPLOY_TEST_BAD_PREPARATION) process.exit(1);
 fs.mkdirSync('node_modules');
@@ -54,10 +70,20 @@ fs.symlinkSync(process.env.DEPLOY_TEST_WEB_PUSH, 'node_modules/web-push');
   await fs.writeFile(path.join(bin, "pm2"), `#!/usr/bin/env node
 const fs = require('node:fs');
 fs.appendFileSync(process.env.DEPLOY_TEST_LOG, process.argv.slice(2).join(' ') + '\\n');
+if (['stop', 'restart', 'save'].includes(process.argv[2])) {
+  const owner = fs.readFileSync(process.env.DEPLOY_TEST_ROOT+'/.study-transition/release', 'utf8');
+  if (owner !== process.env.DEPLOY_TEST_TARGET) process.exit(1);
+}
 if (process.argv[2] === 'stop' && process.env.DEPLOY_TEST_LATE_FAILURE) {
   fs.writeFileSync(process.env.DEPLOY_TEST_ROOT+'/.data/database.json', 'corrupt after preflight');
 }
-if (process.argv[2] === 'jlist') console.log(JSON.stringify([{name:'studybridge',pm2_env:{pm_cwd:process.env.DEPLOY_TEST_ROOT,env:{STUDYBRIDGE_DB:'local',LOCAL_DB_FILE:'.data/database.json',PORT:'3000'}}}]));
+if (process.argv[2] === 'jlist') {
+  const app = {name:'studybridge', pid:Number(process.env.DEPLOY_TEST_PID), pm2_env:{
+    pm_cwd:process.env.DEPLOY_TEST_ROOT, status:'online', exec_mode:'fork_mode',
+    env:{STUDYBRIDGE_DB:'local',LOCAL_DB_FILE:'.data/database.json',PORT:'3000'}
+  }};
+  console.log(JSON.stringify(process.env.DEPLOY_TWO_PROCESSES ? [app, app] : [app]));
+}
 `, { mode: 0o700 });
   await fs.writeFile(path.join(bin, "curl"), `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -74,13 +100,27 @@ if (args.some(arg => arg.endsWith('/api/health'))) {
 } else fs.copyFileSync(path.join(process.env.DEPLOY_TEST_ROOT,'public/app.js'), output);
 `, { mode: 0o700 });
   const log = path.join(temporary, "pm2.log");
-  const run = (extra = {}) => spawnSync("bash", [path.join(__dirname, "../scripts/deploy-release.sh"), target, root], {
+  await fs.writeFile(log, "", { flag: "wx" });
+  // The deployment itself runs synchronously. Only a separate process can
+  // acknowledge a hold while the parent test is blocked waiting for Bash.
+  watcher = spawn(process.execPath, ["-e", `
+    if (process.argv[1] === "compatible") require("./lib/study-transition").watch(process.cwd(), async () => true);
+    setInterval(() => {}, 60000);
+  `, compatible ? "compatible" : "legacy"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+  await once(watcher, "spawn");
+  const options = {
     cwd: root, encoding: "utf8", timeout: 10000,
     env: { ...process.env, STUDYBRIDGE_RELEASE_BACKUP_ROOT: backupRoot, PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`,
-      DEPLOY_TEST_ROOT: root, DEPLOY_TEST_LOG: log,
-      DEPLOY_TEST_WEB_PUSH: path.dirname(require.resolve("web-push/package.json")), ...extra }
-  });
-  return { root, backupRoot, git, previous, target, log, data, run };
+      DEPLOY_TEST_ROOT: root, DEPLOY_TEST_LOG: log, DEPLOY_TEST_PID: String(watcher.pid), DEPLOY_TEST_TARGET: target,
+      DEPLOY_TEST_WEB_PUSH: path.dirname(require.resolve("web-push/package.json")) }
+  };
+  const run = (extra = {}, ...args) => spawnSync("bash", [path.join(__dirname, "../scripts/deploy-release.sh"), target, root, ...args],
+    { ...options, env: { ...options.env, ...extra } });
+  const resume = () => spawnSync(process.execPath, ["scripts/study-transition.js", "resume", root, target], options);
+  const assertResumed = () => assert.rejects(fs.lstat(path.join(root, ".study-transition")), { code: "ENOENT" });
+  const rollback = () => spawnSync("bash", [path.join(__dirname, "../scripts/deploy-release.sh"), previous, root, "--rollback"],
+    { ...options, env: { ...options.env, DEPLOY_TEST_TARGET: previous, DEPLOY_TEST_REVERSE: "1" } });
+  return { root, backupRoot, git, previous, target, log, data, run, resume, assertResumed, rollback };
 }
 
 test("deployment backs up private data before installing the exact release and retains every source record", async (t) => {
@@ -102,8 +142,39 @@ test("deployment backs up private data before installing the exact release and r
   assert.equal(manifest.mode, "local");
   assert.equal(await fs.readFile(path.join(backup, "environment.env"), "utf8"), "SESSION_SECRET=fixture-only\n");
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(backup, "database.json"), "utf8")), JSON.parse(d.data));
-  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nprepare notes converter\njlist\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\n");
+  // Preflight, two hold PID checks, stopped backup and two resume PID checks.
+  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nprepare notes converter\njlist\njlist\njlist\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\njlist\njlist\n");
+  await d.assertResumed();
   assert.equal((await fs.readdir(d.root)).some(name => name.startsWith(".studybridge-deploy.")), false);
+});
+
+test("external configuration keeps Study paused until the deployment explicitly resumes it", async (t) => {
+  const d = await deployment(t);
+  const result = d.run({}, "--keep-paused");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(d.git("rev-parse", "HEAD"), d.target);
+  assert.equal(await fs.readFile(path.join(d.root, ".study-transition/release"), "utf8"), d.target);
+  const before = await fs.readFile(d.log, "utf8");
+  assert.match(before, /restart studybridge --update-env\nsave\n$/);
+  const resumed = d.resume();
+  assert.equal(resumed.status, 0, resumed.stderr);
+  await d.assertResumed();
+  assert.equal(await fs.readFile(d.log, "utf8"), before + "jlist\njlist\n");
+});
+
+test("a legacy release without the study transition guard cannot be a rollback target", async (t) => {
+  const d = await deployment(t, { compatible: false });
+  const result = d.run();
+  assert.equal(result.error, undefined);
+  assert.ok(result.status > 0);
+  assert.match(result.stderr, /Incompatible Study rollback target/);
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  assert.equal(await fs.readFile(path.join(d.root, "node_modules/previous-marker"), "utf8"), "installed");
+  assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), d.data);
+  assert.equal(await fs.readFile(path.join(d.root, ".env"), "utf8"), "SESSION_SECRET=fixture-only\n");
+  assert.equal(await fs.readFile(d.log, "utf8"), "");
+  await d.assertResumed();
+  assert.deepEqual(await fs.readdir(d.backupRoot), []);
 });
 
 test("dependency preparation failure leaves the current service and dependencies alone", async (t) => {
@@ -112,6 +183,7 @@ test("dependency preparation failure leaves the current service and dependencies
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, "node_modules/previous-marker"), "utf8"), "installed");
   assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\n");
+  await d.assertResumed();
   assert.deepEqual(await fs.readdir(d.backupRoot), []);
   assert.equal((await fs.readdir(d.root)).some(name => name.startsWith(".studybridge-deploy.")), false);
 });
@@ -124,6 +196,7 @@ test("preflight rejects a broken database before stopping the service", async (t
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), "invalid existing database");
   assert.doesNotMatch(await fs.readFile(d.log, "utf8"), /stop |restart /);
+  await d.assertResumed();
   assert.deepEqual(await fs.readdir(d.backupRoot), []);
 });
 
@@ -133,7 +206,8 @@ test("failure after preflight restarts the previous version without installing n
   assert.notEqual(result.status, 0);
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), "corrupt after preflight");
-  assert.match(await fs.readFile(d.log, "utf8"), /stop studybridge\njlist\nrestart studybridge --update-env\nsave/);
+  assert.match(await fs.readFile(d.log, "utf8"), /stop studybridge\njlist\nrestart studybridge --update-env\nsave\njlist\njlist\n$/);
+  await d.assertResumed();
 });
 
 test("failed startup verification rolls back code while preserving user data and the verified backup", async (t) => {
@@ -151,8 +225,9 @@ test("failed startup verification rolls back code while preserving user data and
   assert.equal(await fs.readFile(path.join(d.root, "node_modules/previous-marker"), "utf8"), "installed");
   const calls = await fs.readFile(d.log, "utf8");
   assert.equal(calls.split("prepare dependencies\n").length - 1, 1);
-  assert.match(calls, /restart studybridge --update-env\nstop studybridge\nrestart studybridge --update-env\nsave\n$/);
+  assert.match(calls, /restart studybridge --update-env\nstop studybridge\nrestart studybridge --update-env\nsave\njlist\njlist\n$/);
   assert.equal(calls.split("restart studybridge --update-env").length - 1, 2);
+  await d.assertResumed();
 });
 
 
@@ -163,4 +238,32 @@ test("a disabled push worker fails deployment verification and restores private 
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, ".env"), "utf8"), "SESSION_SECRET=fixture-only\n");
   assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), d.data);
+  await d.assertResumed();
+});
+
+test("a second PM2 writer aborts the switch before stopping either instance", async t => {
+  const d = await deployment(t);
+  assert.ok(d.run({DEPLOY_TWO_PROCESSES:"yes"}).status > 0);
+  assert.doesNotMatch(await fs.readFile(d.log, "utf8"), /stop |restart |save/);
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  await d.assertResumed();
+});
+
+test("explicit rollback backs up and keeps new writes, then reopens the guarded predecessor", async t => {
+  const d = await deployment(t);
+  const forward = d.run();
+  assert.equal(forward.status, 0, forward.stderr);
+  const current = JSON.parse(d.data);
+  current.messages.new = {content:"created after the release"};
+  const live = path.join(d.root, ".data/database.json");
+  await fs.writeFile(live, JSON.stringify(current));
+  const result = d.rollback();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  assert.deepEqual(JSON.parse(await fs.readFile(live, "utf8")), current);
+  const copies = await fs.readdir(d.backupRoot);
+  assert.equal(copies.length, 2);
+  const backup = copies.find(name => name.startsWith("release-" + d.previous.slice(0,12)));
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(d.backupRoot,backup,"database.json"), "utf8")), current);
+  await d.assertResumed();
 });

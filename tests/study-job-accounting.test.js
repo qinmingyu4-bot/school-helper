@@ -106,6 +106,8 @@ for (const scenario of ["normal", "timeout", "cancel", "restart", "partial"]) {
     // Make the first five verified results durable before interrupting the second review.
     assert.ok(await db.studySlot(1, "reserved", Date.now() + 90000, true));
     const task = await jobs.create(context, detected, "ledger-" + scenario);
+    const alias = "alias-" + scenario;
+    assert.equal((await jobs.create(context, detected, alias)).id, task.id);
     const read = () => db.getStudyJob(owner, courseId, task.id);
     const waitStatus = status => until(async () => (await read()).status === status);
     const checkProgress = async (expected, missing) => {
@@ -145,6 +147,15 @@ for (const scenario of ["normal", "timeout", "cancel", "restart", "partial"]) {
     await drained();
     await jobs.stop();
     await checkProgress(scenario === "cancel" ? 5 : 10, scenario === "cancel" ? ids.slice(5) : []);
+    // A late repeat of an accepted secondary ID must not add usage, new
+    // reservations, or duplicate cost rows after a process restart.
+    const priorUsage = await db.getAiUsage(owner);
+    const priorCosts = await db.listAiCosts(dates());
+    open();
+    assert.equal((await jobs.create(context, detected, alias)).id, task.id);
+    assert.deepEqual(await db.getAiUsage(owner), priorUsage);
+    assert.deepEqual(await db.listAiCosts(dates()), priorCosts);
+    await jobs.stop();
     const messages = await db.listMessages(owner, courseId, Infinity, conversationId);
     const published = messages.filter(m => m.role === "assistant");
     assert.equal(published.length, scenario === "cancel" ? 0 : 1);

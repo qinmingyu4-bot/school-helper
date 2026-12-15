@@ -952,6 +952,10 @@ PDF 页码|Physical PDF pages
 课程资料已更新，请重新提交未完成题目。|Course sources changed. Please submit the unfinished questions again.
 题目保存未完成，请重新上传该套题。|The questions were not saved. Please upload the problem set again.
 当前对话的整套题仍在处理中，可以先停止该任务。|This conversation is still solving a problem set. Stop that task before starting another.
+系统更新中，整套题暂缓提交和重试。请保留当前内容，稍后查看任务进度。|Problem set submissions and retries are paused during an update. Keep your draft and check the task again shortly.
+任务记录需要核对，请保留当前进度。|This task needs a record check. Keep your current work.
+任务编号存在冲突，请先核对原记录。|This request matches more than one task. Check the original task before continuing.
+同一任务已多次提交，请查看当前任务进度。|This task was sent several times. Check its progress before sending again.
 同一请求的内容已变更，请重新提交。|This request's content changed. Please submit it again.
 任务请求标识无效。|Invalid task request identifier.
 任务不存在。|Task not found.

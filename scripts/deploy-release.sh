@@ -7,13 +7,33 @@ cd "${2:-$HOME/school-helper}"
 [[ "$target" =~ ^[a-f0-9]{40}$ ]] || exit 1
 test -z "$(git status --porcelain --untracked-files=no)"
 previous="$(git rev-parse HEAD)"
-git merge-base --is-ancestor "$previous" "$target"
+mode="${3:-deploy}"
+case "$mode" in
+  deploy|--keep-paused) git merge-base --is-ancestor "$previous" "$target" ;;
+  --rollback) git merge-base --is-ancestor "$target" "$previous" ;;
+  *) exit 1 ;;
+esac
+# An original, unguarded server cannot acknowledge a safe stop or understand
+# later request IDs. Do not attempt to install over it, even if the queue is empty.
+for rev in "$previous" "$target"; do
+  git cat-file -e "$rev:lib/study-transition.js" &&
+    git cat-file -e "$rev:scripts/study-transition.js" || {
+      echo "Incompatible Study rollback target. Keep the current service running." >&2
+      exit 1
+    }
+done
+# Both sides must share the reviewed worker, request index and recovery format.
+git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,results,recovery,review-draft,transition}.js scripts/study-transition.js lib/problem-set.js || {
+  echo "Study task compatibility needs a newly verified rollback target." >&2
+  exit 1
+}
 staging="$(mktemp -d "$PWD/.studybridge-deploy.XXXXXXXX")"
 backup=""
 restore_needed=0
 dependencies_changed=0
 push_config_changed=0
 candidate_started=0
+held=0
 
 recover() {
   result=$?
@@ -51,6 +71,9 @@ recover() {
     pm2 restart studybridge --update-env
     pm2 save
   fi
+  if [ "$held" -eq 1 ] && { [ "$result" -ne 0 ] || [ "$mode" != "--keep-paused" ]; }; then
+    node scripts/study-transition.js resume "$PWD" "$target"
+  fi
   rm -rf -- "$staging"
   exit "$result"
 }
@@ -69,6 +92,8 @@ backup_root="${STUDYBRIDGE_RELEASE_BACKUP_ROOT:-$HOME/studybridge-release-backup
 # Fail while still serving traffic if local files or available space are inadequate.
 backup_tool="$staging/candidate/scripts/release-backup.js"
 node "$backup_tool" "$PWD" "$backup_root" "$previous" "$target" --preflight
+node "$staging/candidate/scripts/study-transition.js" hold "$PWD" "$target"
+held=1
 mkdir -p "$backup_root"
 backup="$(mktemp -d "$backup_root/release-${target:0:12}-XXXXXXXX")"
 # Use the staged backup implementation together with its exact dependencies.
@@ -85,7 +110,11 @@ const result = spawnSync(process.execPath, process.argv.slice(2), {
 });
 if (result.error || result.status !== 0) process.exit(1);
 BACKUP
-git merge --ff-only "$target"
+if [ "$mode" = "--rollback" ]; then
+  git switch --detach "$target"
+else
+  git merge --ff-only "$target"
+fi
 if [ -e node_modules ] || [ -L node_modules ]; then
   mv node_modules "$staging/previous-dependencies"
 fi

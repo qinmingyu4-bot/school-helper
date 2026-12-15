@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Study task handover and rollback
+
+- Preserve the accepted request IDs, saved solutions and independent review progress when switching between tested builds. A deliberate new run remains available. Pause new problem sets and retries during a switch.
+- Check outstanding cost records and the active writer before changing versions. Keep newly written data if the program is rolled back. See [the handover guide](docs/study-rollback.md).
+
 ## Unreleased — StudyBridge remediation integration on 1.41.0
 
 - Reconcile accepted voice drafts, task filters, sources and five effort levels with draft recovery, send guards and background task retries. Keep the four pending regular updates isolated in the compatibility branch.

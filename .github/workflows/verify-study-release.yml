@@ -1,7 +1,7 @@
 name: Verify Study release in Chromium and WebKit
 on:
   push:
-    branches: ['codex/release-*', 'codex/studybridge-remediation-20261214']
+    branches: ['codex/step11a-rc-20261215', 'codex/release-*', 'codex/studybridge-remediation-20261214']
 permissions:
   contents: read
 jobs:
@@ -29,3 +29,20 @@ jobs:
       - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
       - name: Test approved features using a disposable local account
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/promotion-141.cjs ${{ matrix.engine }}
+
+      - name: Check both directions against the exact rollback parent
+        if: github.ref_name == 'codex/step11a-rc-20261215' && matrix.engine == 'chromium'
+        run: |
+          set -euo pipefail
+          pair="$(mktemp -d /tmp/study-pair.XXXXXXXX)"
+          trap 'rm -rf -- "$pair"' EXIT
+          git diff --exit-code HEAD^2 HEAD -- lib/study-{jobs,job-store,results,recovery,review-draft,transition}.js scripts/study-transition.js lib/problem-set.js package-lock.json
+          for side in current rollback; do
+            ref=HEAD
+            if [ "$side" = rollback ]; then ref=HEAD^2; fi
+            mkdir "$pair/$side"
+            git archive "$ref" | tar -x -C "$pair/$side"
+            ln -s "$PWD/node_modules" "$pair/$side/node_modules"
+          done
+          (cd "$pair/current" && STUDY_ROLLBACK_ROOT="$pair/rollback" node --test tests/study-job-partial-resume.test.js)
+          (cd "$pair/rollback" && STUDY_ROLLBACK_ROOT="$pair/current" node --test tests/study-job-partial-resume.test.js)

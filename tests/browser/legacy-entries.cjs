@@ -11,6 +11,9 @@ assert.equal(candidates.length, 54);
 async function inspect(baseURL, password) {
   const browser = await require(process.env.OFFICE_PLAYWRIGHT_MODULE)[engine].launch();
   const hits = new Set(), bundles = new Set(), errors = [], visits = [];
+  const plannerReady = host => host.getByRole("heading", {
+    name: /先添加一门课程|Add your first course|成绩规划|Grade planner/i, level: 1
+  }).first().waitFor();
   try {
     for (const user of ["student", "delegate"]) {
       const context = await browser.newContext({baseURL, serviceWorkers:"block", locale:"zh-CN", viewport:{width:1440,height:940}});
@@ -41,25 +44,34 @@ async function inspect(baseURL, password) {
       await visit(user === "student" ? "/app?page=study" : "/app?page=admin", "#authEmail");
       await page.locator("#authEmail").fill(user + "@example.test");
       await page.locator("#authPassword").fill(password);
-      await page.locator('[data-action="login"]').click();
+      // Finish opening notifications before leaving each student document.
+      const stream = () => page.waitForResponse(r =>
+        new URL(r.url()).pathname === "/api/classmates/events" && r.status() === 200);
+      await Promise.all([user === "student" && stream(), page.locator('[data-action="login"]').click()]);
       await page.locator("#workspace").waitFor();
       if (user === "delegate") {
         await page.locator('[data-action="coadmin-invite"]').waitFor();
         visits.push("co-admin");
       } else {
         await page.locator("#chatInput").waitFor();
-        await visit("/app", "#workspace");
-        await visit("/app?page=study", "#chatInput");
+        await Promise.all([stream(), visit("/app", "#workspace")]);
+        await Promise.all([stream(), visit("/app?page=study", "#chatInput")]);
         await page.locator('[data-action="show-main-menu"]:visible').first().click();
         for (const name of ["schedule","classmates","community","tools","email","grades","profile","study"]) {
           await page.locator('.sidebar [data-page="'+name+'"]:visible').first().click();
           await page.waitForURL(url => url.searchParams.get("page") === name);
           await page.locator('.sidebar[data-sidebar-page="'+name+'"]').first().waitFor({state:"attached"});
-          await page.waitForFunction(() => document.querySelector("#workspace")?.innerText.trim().length > 0);
+          if (name === "grades") {
+            // The planner renders in an open shadow root. The beta may also project a toolbar.
+            await plannerReady(page.locator("#grade-module #grade-app"));
+          } else {
+            await page.waitForFunction(() => document.querySelector("#workspace")?.innerText.trim().length > 0);
+          }
           visits.push("nav:"+name);
         }
         await visit("/grades.html", "#grade-app");
-        await visit("/", "#workspace");
+        await plannerReady(page.locator("#grade-app"));
+        await Promise.all([stream(), visit("/", "#workspace")]);
       }
       await context.close();
     }

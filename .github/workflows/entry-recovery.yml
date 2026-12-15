@@ -1,13 +1,14 @@
 name: Study entry recovery and draft retention
 on:
   push:
-    branches: ['codex/release-remediation-1.42.0-20261215', 'codex/step11a-rc-20261215', 'codex/studybridge-remediation-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta']
+    branches: ['codex/release-remediation-1.42.0-20261215', 'codex/step11a-rc-20261215', 'codex/studybridge-remediation-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta', 'codex/qa-step17-study-progress-20261215']
     paths:
       - '.github/workflows/entry-recovery.yml'
       - 'public/**'
       - 'scripts/desktop-notes-preview.cjs'
       - 'tests/browser/study-drafts.cjs'
       - 'tests/browser/study-progress.cjs'
+      - 'tests/browser/study-progress-retention.cjs'
       - 'tests/browser/entry-baseline.cjs'
       - 'tests/browser/step03-browser.cjs'
       - 'tests/browser/entry-recovery.cjs'
@@ -33,6 +34,8 @@ jobs:
       - run: npm ci
       - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
       - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Verify Study progress, typing, sources and practice answers
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-progress-retention.cjs ${{ matrix.engine }} --baseline
       - name: Verify Study retry and cancel progress with out-of-order replies
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-progress.cjs ${{ matrix.engine }}
       - name: Check isolated AI queue, retry and billing invariants

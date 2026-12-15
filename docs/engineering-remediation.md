@@ -126,3 +126,31 @@
 ## 第 14A 步 · 兼容分类与历史归档
 
 [逐项决定、测试范围、风险与撤回办法](legacy-assets.md#step14a)。第 14 步不再扩大试删。51 项有历史页面或脚本证据，3 项保留待核，公开目录未增删。21 号旧链接失败案例保留为回归测试。已按四份原始分片修复历史归档，校验时不执行旧代码。未改应用逻辑、依赖、用户数据、部署及回退配置。表格依赖的 5 项中等告警继续登记。只在独立分支验证，完整检查通过后再开展第 15 步。第 12 步仍待统一验收。
+
+## 第 15 步 · 合并重复逻辑并明确维护位置（2026 年 12 月 15 日）
+
+### 结论与范围
+
+第 14A 步的[主检查](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49509769034)与[网页回归](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49509769047)分别通过 1,203 项，无跳过，另有 12 项发布规则检查通过。保留 54 个旧地址，未开启旧流程。第 15 步以此为起点。第 12 步的真实上线仍待统一验收。
+
+先在[修改前的应用](https://github.com/qinmingyu4-bot/school-helper/commit/e76286522f6ea874b9d7c660d15e3c7dc4a6124b)补充行为测试。覆盖读取状态、中文输入、回答中和重试时按回车、任务在两种存储实现中的入队范围、课件在计划后变化、中英文费用和人数图表的日期。修改前[主检查](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49511299032)和[网页回归](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49511299018)各通过 1,206 项。这里只计算每轮结果，不能相加作为不同用例数。
+
+| 更新与对应提交 | 维护位置 | 保留的行为 |
+| --- | --- | --- |
+| [服务端任务状态](https://github.com/qinmingyu4-bot/school-helper/commit/5b43b7baa1b947291645e295692f9e23d9ad7b89) | `lib/study-job-status.js` | 存储排队和接口列表共用运行态判定。前 12 条以外仍返回活跃任务。未知值既不自动派发，也不当作已完成。前端和离线交接仍各自独立核验。 |
+| [课件版本核对](https://github.com/qinmingyu4-bot/school-helper/commit/ecfb541f7b6a2c4189615ba14723e5dff19a5670) | `lib/study-jobs.js` 中的 `checkSourceRevisions` | 只共用比对规则。作答前与复核后分别读取最新资料。前者阻止无效模型调用，后者拦截过期答案。 |
+| [后台日期](https://github.com/qinmingyu4-bot/school-helper/commit/bc7398e9163c76576e6961edb5c49b8c6b230a80) | `public/admin-usage.js` 中的 `shortUtcDay` | 活跃人数和成本按 UTC 日显示，随中英文切换。保留本地时间、日程时区及账单统计边界。 |
+| [发送前检查](https://github.com/qinmingyu4-bot/school-helper/commit/d9e700f6de7f9300f1d1c6229f73ec7c00d0af68) | `public/app.js` 中的 `studySubmissionBlocked` | 发送按钮和回车共用新提问条件。运行中仍可停止任务。保留听写、中文输入法、仅附件提问、交卷提示和重试差异。 |
+| [测试站角色判断](https://github.com/qinmingyu4-bot/school-helper/commit/3f705e69222cfdf94b1b0373e1624ba6b3aaff45) | `server.js` 中的 `isBetaStaffRole` | 只共用既有 admin、co-admin 角色范围。生成授权、检查返回值、建立会话仍分别校验。原始角色、有效角色、付费权益和管理员权限不互相替代。 |
+
+### 继续保留的请求
+
+学习区预取、确认任务状态、后台轮询、恢复后再次读取各有时机。仍按账号、课程、对话和写入版本隔离。确认状态只发读取请求，禁止重发原提问。删除当前对话后先更新目录，再确认切换目标，这两次读取可能涉及同一课程。第 18 步先测并发创建或删除、切换账号或课程、目标草稿及附件归属，再决定是否可以复用目录。暂不加全局缓存。
+
+### 验证与回退
+
+- [逐个提交复测](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49512062762)均通过。状态 26 项、资料 40 项、上海和多伦多时区各 3 项、发送与导航 70 项、身份与登录 16 项。未跳过。20 题中丢失作答响应或复核响应，均只重做缺失部分。计划后替换资料未触发作答，执行中替换资料未写入旧答案。
+- 在同一验证中，Chromium 和 WebKit 分别回放第 15 步代码，各 21 个操作点和 171 次旧资源请求检查。两组页面均未记录脚本错误、资源缺失或意外加载旧脚本。[协作浏览器检查](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49512062454)也通过。浏览器、登录、数据库和模型均用隔离测试环境，不代替 iPhone 真机、真实并发峰值或商户沙盒验收。
+- [主检查](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49512062493)和[网页回归](https://github.com/qinmingyu4-bot/school-helper/actions/runs/49512062435)各通过 1,206 项，均无跳过。发布规则另通过 12 项。仅核验分支带专项测试流程，整改分支不引入这些流程。表格依赖仍有 5 项中等告警，按第 14A 步记录跟进。
+- 第 15 步业务代码增加 38 行、删除 19 行，净增 19 行，包含 6 行的服务端状态模块。测试增加 47 行、删除 1 行。未新增依赖、接口、数据结构或运行时补丁。模型、计费、发布设置和数据库均未变更。
+- 每项可用表中提交单独撤回并重跑对应测试。若整体恢复，按表从下往上撤回，最后移除状态模块，以免留下无效引用。先核实已写数据与在途任务，再切换兼容程序。保留新增数据，不恢复旧库。正式、测试和配套回退分支保持独立，未部署。第 16 步尚未开始。

@@ -22,11 +22,11 @@
 
 | 场景与入口 | 状态依据 | 维护位置与边界 | 回归测试 |
 | --- | --- | --- | --- |
-| 课程、主聊天、历史与切换 | 账号、课程、对话编号及消息记录 | `public/app.js` 的 loadStudy 复核预取结果，`public/course-conversations.js` 区分对话，`lib/database.js` 保存历史 | `tests/conversations-http.test.js`、`tests/navigation-loading.test.js` |
+| 课程、主聊天、历史与切换 | 账号、课程、对话编号及消息记录 | `public/app.js` 的 loadStudy 复核预取结果，`public/course-conversations.js` 区分对话，`lib/database.js` 保存历史 | `tests/conversations-http.test.js`、`tests/navigation-loading.test.js`、`tests/study-progress-reentry.test.js`、`tests/browser/study-progress-reentry.cjs` |
 | 输入、听写、附件与发送 | 当前对话的草稿和发送状态，已提交消息以服务端记录为准 | `public/study-drafts.js` 负责草稿隔离，`public/app.js` 的 studySubmissionBlocked 共用发送条件，停止操作单独处理 | `tests/study-composer.test.js`、`tests/study-dictation.test.js`、`tests/study-drafts.test.js` |
 | 上传、查找课件与来源定位 | 文件所属课程、资料版本、原始页和附件归属 | `lib/material-files.js` 维护文件，`lib/study-index.js` 生成索引，`lib/study-source-preview.js` 定位依据 | `tests/course-uploads-http.test.js`、`tests/study-source-preview.test.js` |
 | 聊天回复、模拟考试和总结 | 消息流、试卷及对应对话记录 | `public/chat-stream.js` 处理流数据，`lib/practice-exam.js` 维护试卷，`lib/study-chat-summary.js` 生成总结 | `tests/chat-stream.test.js`、`tests/server.test.js`、`tests/study-chat-summary.test.js` |
-| 整套题排队、列表与轮询 | 任务编号、请求别名、状态和修订号 | `lib/study-job-store.js` 控制并发写入，`lib/study-job-status.js` 定义服务端状态，`public/study-tasks.js` 校验轮询结果 | `tests/study-job-store.test.js`、`tests/study-job-dedup.test.js`、`tests/study-tasks.test.js` |
+| 整套题排队、列表与轮询 | 任务编号、请求别名、状态和修订号 | `lib/study-job-store.js` 控制并发写入，`lib/study-job-status.js` 定义服务端状态，`public/study-tasks.js` 校验回执与查询结果，`public/app.js` 只更新变化的消息与进度 | `tests/study-job-store.test.js`、`tests/study-job-dedup.test.js`、`tests/study-tasks.test.js`、`tests/study-progress-view.test.js`、`tests/browser/study-progress-retention.cjs` |
 | 作答、复核与资料变更 | 计划中记录的资料版本、独立复核和已确认的分题结果 | `lib/study-jobs.js` 在作答前与写入前重读资料，`lib/study-verification.js` 复核，`lib/study-results.js` 读取有效结果 | `tests/study-jobs.test.js`、`tests/study-verification.test.js` |
 | 中断、重启、停止与继续 | 批次归属、复核草稿、已完成答案和费用记录 | `lib/study-recovery.js` 与 `lib/study-review-draft.js` 处理恢复，复核草稿不能计为最终答案 | `tests/study-job-partial-resume.test.js`、`tests/study-cancellation.test.js`、`tests/study-job-accounting.test.js` |
 | 学习模式、强度与模型路由 | 当前权益、思考档位和任务要求 | `public/study-thinking.js` 维护档位，`lib/ai-routing.js` 选择模型，执行时仍需核验权益 | `tests/study-modes.test.js`、`tests/ai-routing.test.js`、`tests/study-jobs.test.js` |
@@ -78,6 +78,8 @@
 | R06 | 重试时重复解题或重复写入 | `lib/study-jobs.js` | `tests/study-jobs.test.js` | failed questions retry without re-solving completed questions; repeated acceptance does not duplicate uploads/messages |
 | R07 | 换课件后仍按旧资料派发 | `lib/study-jobs.js` | `tests/study-jobs.test.js` | a source changed after planning blocks dispatch before the first answer call |
 | R08 | 答题中换课件后仍接受旧引用 | `lib/study-jobs.js` | `tests/study-jobs.test.js` | source edits during model execution prevent stale citations from being accepted |
+| R09 | 发送后切回课程出现重复问答 | `public/app.js` | `tests/study-progress-reentry.test.js` | history before acknowledgement retains the saved pair, its files and a separate identical prompt |
+| R10 | 旧回执让正在返回的完成进度被忽略 | `public/study-tasks.js` | `tests/study-progress-reentry.test.js` | a stale acknowledgement keeps the in-flight completion read for the same saved job |
 
 ## 修改时怎么检查
 

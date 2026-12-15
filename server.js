@@ -417,11 +417,15 @@ function feedbackOrigin() {
   return "https://studybridge.ink";
 }
 
+function isBetaStaffRole(role) {
+  return role === "admin" || role === "co-admin";
+}
+
 async function betaAccountAccess(email) {
   const user = await db.findUserByEmail(email, { consistent: true });
   if (!user) return { grant: null, role: "student", membershipTier: "standard" };
   const role = effectiveRole(user, adminEmails());
-  const grant = ["admin", "co-admin"].includes(role)
+  const grant = isBetaStaffRole(role)
     ? hashToken(JSON.stringify(["beta-role", user.id, role, user.betaRoleVersion || "initial"])) : null;
   return { grant, role, membershipTier: membershipTier({ ...user, paidMembershipExpiresAt: await alipay.entitlement(user.id) }) };
 }
@@ -454,7 +458,7 @@ function betaRoleLookup() {
       const access = await response.json();
       const { grant, role, membershipTier } = access;
       const validGrant = role === "student" ? grant === null :
-        ["admin", "co-admin"].includes(role) && typeof grant === "string" && /^[a-f0-9]{64}$/.test(grant);
+        isBetaStaffRole(role) && typeof grant === "string" && /^[a-f0-9]{64}$/.test(grant);
       if (!validGrant || !MEMBERSHIP_TIERS.includes(membershipTier)) throw new Error("Invalid role response");
       return access;
     } catch {
@@ -543,7 +547,7 @@ async function openMainBetaSession(code, verifier) {
   if (response.status === 403) return null;
   if (!response.ok) throw Object.assign(new Error("主站登录服务暂不可用。"), { statusCode: 503 });
   const { email, name, access } = await response.json();
-  if (!validEmail(email) || !access?.grant || !["admin", "co-admin"].includes(access.role)) return null;
+  if (!validEmail(email) || !access?.grant || !isBetaStaffRole(access.role)) return null;
   let user = await db.findUserByEmail(email);
   if (!user) {
     try {

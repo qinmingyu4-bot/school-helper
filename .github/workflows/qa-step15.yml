@@ -1,0 +1,68 @@
+name: Verify Step 15 incremental changes on synthetic accounts
+on:
+  push:
+    branches: ['codex/qa-step15-contracts-20261215']
+permissions:
+  contents: read
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Test each revision in order
+        run: |
+          set -euo pipefail
+          run_revision() {
+            local rev="$1" tree
+            shift
+            tree="$(mktemp -d)"
+            git archive "$rev" | tar -x -C "$tree"
+            ln -s "$GITHUB_WORKSPACE/node_modules" "$tree/node_modules"
+            echo "CHECK_STEP15 $rev ${TZ:-UTC}"
+            (cd "$tree" && node --test --test-concurrency=2 "$@")
+          }
+          run_revision 5b43b7baa1b947291645e295692f9e23d9ad7b89 tests/study-job-store.test.js tests/study-jobs-http.test.js tests/study-tasks.test.js tests/study-transition.test.js
+          run_revision ecfb541f7b6a2c4189615ba14723e5dff19a5670 tests/study-jobs.test.js tests/study-job-partial-resume.test.js tests/study-cancellation.test.js
+          for zone in Asia/Shanghai America/Toronto; do
+            TZ="$zone" run_revision bc7398e9163c76576e6961edb5c49b8c6b230a80 tests/ai-costs-ui.test.js
+          done
+          run_revision d9e700f6de7f9300f1d1c6229f73ec7c00d0af68 tests/study-composer.test.js tests/study-drafts.test.js tests/study-task-order.test.js tests/navigation-loading.test.js tests/study-dictation.test.js
+          run_revision 3f705e69222cfdf94b1b0373e1624ba6b3aaff45 tests/private-beta.test.js tests/admin-role-entry.test.js tests/auth-boot.test.js
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/pw" --ignore-scripts --no-save playwright@1.62.1
+      - run: node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Test page return, navigation and legacy responses on synthetic accounts
+        run: |
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/playwright"
+          for rev in 3f705e69222cfdf94b1b0373e1624ba6b3aaff45; do
+            tree="$(mktemp -d)"
+            git archive "$rev" | tar -x -C "$tree"
+            ln -s "$GITHUB_WORKSPACE/node_modules" "$tree/node_modules"
+            (cd "$tree" && node "$GITHUB_WORKSPACE/tests/browser/legacy-entries.cjs" ${{ matrix.engine }} "$rev")
+          done

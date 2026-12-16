@@ -139,3 +139,54 @@ test("a numbered course PDF outranks eight unrelated chat images", async () => {
   assert.equal(course.pdfs[0]?.dataUrl, dataUrl);
   assert.equal(course.images.length, 7);
 });
+
+const numberedDocs = ["Lecture 01", "第二讲", "Lecture 3", "第四讲", "Lecture 10",
+  "Chapter 1", "第二章", "Chapter 03", "第四章"].map((title, i) => ({
+  title, id: String(i + 1), text: "BEGIN_" + i + " " + ("content" + i + " ").repeat(1600) + "END_" + i
+}));
+function selectUnits(message, docs = numberedDocs) {
+  return requestedStudySources({ ...background, documents: docs, mode: "review", message });
+}
+
+test("23F-7 Chinese ranges, shorthand and mixed numerals select every requested unit", () => {
+  for (const range of ["第一讲到第三讲", "第1讲到3", "第一至三讲", "第1至第3讲", "第１～３讲", "第3讲至第1讲",
+    "第 一 讲 到 第 ３ 讲", "第一讲到3讲", "第一、二、三讲", "Lectures 1–3"]) {
+    const result = selectUnits("总结" + range);
+    assert.deepEqual(result.documents, numberedDocs.slice(0, 3), range);
+    assert.deepEqual(result.missing, [], range);
+    assert.deepEqual(result.attachments, [], range);
+  }
+  for (const range of ["第一章至第三章", "第一到三章", "第1-第三章", "第1章到第3章", "Chapters 1 to 3"]) {
+    assert.deepEqual(selectUnits("总结" + range).documents, numberedDocs.slice(5, 8), range);
+  }
+});
+
+test("23F-7 lists do not imply ranges, mix chapters with lectures or consume question counts", () => {
+  for (const [message, ids] of [["第一讲与第三讲", [1, 3]], ["第一、三讲", [1, 3]],
+    ["第一讲和第三章", [1, 8]], ["第1讲，第3章", [1, 8]], ["第一讲，3道题", [1]],
+    ["第1章和第3讲", [3, 6]], ["总结第十讲", [5]], ["第一讲至第三讲、第三讲", [1, 2, 3]]]) {
+    assert.deepEqual(selectUnits(message).documents.map(doc => Number(doc.id)), ids, message);
+  }
+  const grouped = [{ title: "第九至十一讲.pdf" }, { title: "Chapter 10" }];
+  assert.deepEqual(selectUnits("第十讲", grouped).documents, grouped.slice(0, 1));
+  const result = selectUnits("第九讲到第十二讲");
+  assert.deepEqual(result.missing, ["Lecture 9", "Lecture 11", "Lecture 12"]);
+});
+
+test("23F-7 chat and PDF jobs include middle units even when search only finds the first", async () => {
+  for (const [message, offset] of [["总结第一讲到第三讲", 0], ["总结第一章至第三章", 5]]) {
+    const result = await request(message, "review", {documents: numberedDocs});
+    const db = {getCourse: async () => ({name:"Math"}), listDocuments:async () => numberedDocs,
+      listMessages:async () => [], listChatAttachments:async () => latest};
+    const pdf = await courseContext(db, "student", "math", message + "的公式表", {});
+    for (const doc of numberedDocs.slice(offset, offset + 3)) {
+      assert.ok(result.materialContext.includes(doc.text), message + " chat " + doc.title);
+      assert.ok(pdf.text.includes(doc.text), message + " PDF " + doc.title);
+    }
+    const documents = numberedDocs.filter(doc => doc !== numberedDocs[offset + 1]);
+    const gap = offset ? "Chapter 2" : "Lecture 2";
+    assert.ok((await request(message, "review", {documents})).notice.includes(gap));
+    const partial = await courseContext({...db, listDocuments:async () => documents}, "student","math",message,{});
+    assert.ok(partial.notice.includes(gap));
+  }
+});

@@ -32,12 +32,17 @@ async function check(browser, baseURL, storageState, scenario) {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
-    const openGrades = () => page.locator('.side-nav [data-page="grades"]').click();
+    const openGrades = async () => {
+      // Desktop Study shows the course directory first. Use the visible menu like a student.
+      await page.locator('[data-action="show-main-menu"]').click();
+      await page.locator('.side-nav [data-page="grades"]').click();
+    };
     const standalone = scenario === "standalone";
     if (standalone || scenario === "direct") {
       await page.goto(standalone ? "/grades.html" : "/app?page=grades",{waitUntil:"domcontentloaded"});
     } else {
       await page.goto("/app?page=study",{waitUntil:"domcontentloaded"});
+      await page.waitForFunction(() => performance.getEntriesByName("studybridge:initial-page-settled").length);
       await page.locator("#chatInput").waitFor();
       assert.deepEqual([requests.length,reads],[0,0]);
       await Promise.all([page.waitForRequest(req=>new URL(req.url()).pathname===asset),openGrades()]);

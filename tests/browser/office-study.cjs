@@ -79,7 +79,15 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     }
     await page.locator(".ds-close").click();
     await page.locator('[data-action="office-view-library"]').click();
+    // Returning to the library awaits the document save. Reopen the persisted
+    // document to verify that only the author's last edit survived.
+    const card = page.locator('[data-action="office-library-open"][data-id="office_browser_split"]');
+    await card.waitFor();
     assert.equal(await page.locator(".docs-study").count(), 0);
+    await card.click();
+    await editor.waitFor();
+    assert.equal(await editor.textContent(), "Original statement. Extra");
+    assert.equal(await page.locator(".docs-study").isVisible(), false);
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 };

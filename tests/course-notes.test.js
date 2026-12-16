@@ -10,7 +10,7 @@ test('annotation validation rejects unbounded geometry, markup colors and excess
   assert.throws(()=>validate({version:0,items:[{type:'text',color:'#000000',width:.02,x:0,y:0,text:'a'.repeat(4001)}]}));
 });
 test('local notes isolate pages and reject stale saves without overwriting content',async()=>{
- const state={documents:{d:{userId:'u',courseId:'c',hasSourcePdf:true}}};
+ const state={courses:{c:{id:'c',userId:'u'}},documents:{d:{id:'d',userId:'u',courseId:'c',hasSourcePdf:true}}};
  const service=create({local:{read:async fn=>fn(state),write:async fn=>fn(state)}});
  assert.equal((await service.read('u','c','d',1)).version,0);
  const saved=await service.save('u','c','d',1,{version:0,items:[item]});assert.equal(saved.version,1);
@@ -31,14 +31,17 @@ test('all-page snapshots use the exact account/document prefix and numeric page 
  assert.deepEqual((await service.readAll('u','c','d')).pages.map(p=>p.page),[2,10]);
 });
 test('Dynamo saves use conditional transactions for PDF and blank note sources',async()=>{
- for (const document of [{hasSourcePdf:true},{blankNote:true}]) {
+ const course={id:'c',userId:'u'}, base={id:'d',userId:'u',courseId:'c'};
+ const getSource=document=>async(_pk,sk)=>sk==='COURSE#c'?course:sk.includes('#DOC#')?document:null;
+ for (const document of [{...base,hasSourcePdf:true},{...base,blankNote:true}]) {
    let writes;
-   const service=create({dynamo:{get:async(_pk,sk)=>sk.includes('#DOC#')?document:null,transactPut:async w=>{writes=w;}}});
+   const service=create({dynamo:{get:getSource(document),transactPut:async w=>{writes=w;}}});
    await service.save('u','c','d',1,{version:0,items:[item]});
    assert.equal(writes[0].createOnly,true);assert.equal(writes[1].checkOnly,true);assert.equal(writes[0].data.kind,'courseNotes');
    assert.deepEqual(writes[1].expectedData,document);
+   assert.deepEqual(writes[2],{pk:'USER#u',sk:'COURSE#c',expectedData:course,checkOnly:true});
  }
- const conflicting=create({dynamo:{get:async(_pk,sk)=>sk.includes('#DOC#')?{hasSourcePdf:true}:null,transactPut:async()=>{throw Object.assign(new Error(),{code:'TransactionCanceledException'});}}});
+ const conflicting=create({dynamo:{get:getSource({...base,hasSourcePdf:true}),transactPut:async()=>{throw Object.assign(new Error(),{code:'TransactionCanceledException'});}}});
  await assert.rejects(conflicting.save('u','c','d',2,{version:0,items:[]}),e=>e.statusCode===409);
 });
 
@@ -59,7 +62,7 @@ test('images and outline maps survive validation and render safe, page-relative 
 });
 
 test('append blank page checks expected length and preserves orientation',async()=>{
- const state={documents:{d:{id:'d',courseId:'c',userId:'u',blankNote:true}}};
+ const state={courses:{c:{id:'c',userId:'u'}},documents:{d:{id:'d',courseId:'c',userId:'u',blankNote:true}}};
  const notes=create({local:{write:fn=>fn(state)}});
  assert.equal(await notes.appendPage('u','c','d',1),2);
  await assert.rejects(notes.appendPage('u','c','d',1),e=>e.statusCode===409);

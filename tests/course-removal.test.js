@@ -200,3 +200,28 @@ test("DynamoDB checks whether the parent still exists after a lost response", as
   await db.deleteCourse("alice", "math");
   await verify(db, "course");
 });
+
+for (const mode of ["local", "DynamoDB"]) {
+  test(mode + " deleted notebook requests stay closed after restart without retaining titles or original files", async t => {
+    const db = await fixture(t, mode), courseGuard = await db.getCourse("alice", "math");
+    const markers = async () => db.dynamo ? db.dynamo.query("USER#alice", "COURSE#math#REMOVEDNOTE#")
+      : db.local.read(state => Object.values(state.removedNotes || {}));
+    for (const record of [{ id: "doc_blank_" + "a".repeat(64), blankNote: true },
+      { id: "doc_" + "0".repeat(36), originalFileName: "lecture.pdf", hasSourcePdf: true }]) {
+      const original = "DOCFILE#" + record.id + "#PDF";
+      const publish = () => db.createDocument({ ...record, userId: "alice", courseId: "math", text: "private", title: "personal" },
+        { courseGuard, materials: record.hasSourcePdf ? [{ id: original, value: { text: "private" } }] : [] });
+      await publish();
+      await db.deleteDocument("alice", "math", record.id);
+      if (db.local) db.local = new LocalStore(db.local.file);
+      await assert.rejects(publish(), { code: "NoteRemoved", statusCode: 409 });
+      assert.equal(await db.getDocumentHeader("alice", "math", record.id), null);
+      if (db.dynamo) assert.deepEqual(await db.dynamo.query("MATERIAL#alice#math", original), []);
+      else assert.equal(await db.readMaterial("alice", "math", original), null);
+    }
+    assert.equal((await markers()).length, 2);
+    for (const row of await markers()) assert.deepEqual(Object.keys(row).sort(), ["courseId", "id", "kind", "userId"]);
+    await db.deleteCourse("alice", "math");
+    assert.deepEqual(await markers(), []);
+  });
+}

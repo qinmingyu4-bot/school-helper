@@ -2253,6 +2253,13 @@ const scheduleWrites = require("./lib/schedule-writes").createScheduleWrites({
   callAiWithChatCompletions, academicCalendars, webSearchEnabled, listUserScheduleItems
 });
 
+const courseNotes = require("./lib/course-notes");
+const notes = courseNotes.create(db);
+const noteWrites = require("./lib/note-writes").createNoteWrites({
+  db, notes, classNoteImports, requireUser, cleanAttachmentName, readJson, sendJson, sendError,
+  scheduleCourseName
+});
+
 async function routeApi(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
   const gradeUrl = new URL(req.url, "http://localhost");
@@ -3754,24 +3761,7 @@ if (directMessageMatch && method === "POST") {
     return sendJson(res,200,{imports:await classNoteImports.list(user.id)});
   }
   const importMatch = url.pathname.match(/^\/api\/note-imports\/([0-9a-f-]{36})$/i);
-  if (importMatch) {
-    const user=await requireUser(req,res);
-    if (!user) return;
-    const id=importMatch[1];
-    res.setHeader("Cache-Control","private, no-store");
-    if(method==="POST") {
-      if(req.headers["content-type"]!=="application/octet-stream") return sendError(res,415,"Expected a file.");
-      const name=cleanAttachmentName(url.searchParams.get("name"));
-      return sendJson(res,202,await classNoteImports.submit(user,id,name,req,Number(req.headers["content-length"])));
-    }
-    if(method==="GET") return sendJson(res,200,await classNoteImports.status(user.id,id));
-    if(method==="PATCH") {
-      const {courseId}=await readJson(req,4096);
-      return sendJson(res,202,await classNoteImports.choose(user.id,id,courseId));
-    }
-    if(method==="DELETE") {await classNoteImports.dismiss(user.id,id);return sendJson(res,200,{removed:true});}
-    return sendError(res,405,"Method not allowed.");
-  }
+  if (importMatch) return noteWrites.handleImport(req, res, url, method, importMatch[1]);
   if (url.pathname === "/api/note-import" && method === "POST") {
     if (!await requireUser(req,res)) return;
     const input = normalizeUploadBody(await readJson(req,uploadLimits.courseRequestBytes));
@@ -3802,30 +3792,7 @@ if (directMessageMatch && method === "POST") {
       return sendError(res, 403, "General chat is not a course. Upload attachments with a chat message instead.");
     }
 
-    if (child === "notes" && !childId && method === "POST") {
-      if (course.chatType === "general" || course.name === scheduleCourseName) return sendError(res, 403, "Choose a course to create a note.");
-      const body = await readJson(req, 4096);
-      const title = typeof body?.title === "string" ? body.title.trim().slice(0, 160) : "";
-      const paperTemplate=body?.paperTemplate===undefined ? "plain" : body.paperTemplate;
-      if(!require("./public/course-notes-model").paperTypes.includes(paperTemplate)) return sendError(res,400,"Invalid paper template.");
-      const requestId = body?.requestId;
-      if (requestId !== undefined && (typeof requestId !== "string" || !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId))) {
-        return sendError(res, 400, "Invalid notebook request ID.");
-      }
-      const id = requestId ? "doc_blank_" + crypto.createHash("sha256").update(JSON.stringify([user.id, courseId, requestId])).digest("hex") : createId("doc");
-      const record = { id, userId: user.id, courseId, title: title || "Blank note",
-        text: "", type: "Note", blankNote: true, sourcePageCount: 1, paperTemplate,
-        ...(body?.orientation === "landscape" ? { blankOrientation: "landscape" } : {}) };
-      try {
-        const document = await db.createDocument(record, {courseGuard:course});
-        return sendJson(res, 201, { document });
-      } catch (error) {
-        if (!requestId || !["DocumentExists", "TransactionCanceledException"].includes(error.code)) throw error;
-        const document = await db.getDocumentHeader(user.id, courseId, id);
-        if (!document?.blankNote) throw error;
-        return sendJson(res, 200, { document, reused: true });
-      }
-    }
+    if (child === "notes" && !childId && method === "POST") return noteWrites.create(req, res, user, courseId, course);
 
     if(child==="note-original" && childId && method==="GET") {
       const document=await db.getDocumentHeader(user.id,courseId,childId);
@@ -3839,15 +3806,10 @@ if (directMessageMatch && method === "POST") {
       return res.end(bytes);
     }
 
-    if(child==="note-paper" && childId && method==="PUT") {
-      const body=await readJson(req,2048);
-      const updated=await require("./lib/course-notes").create(db).setPaper(user.id,courseId,childId,body?.paperTemplate,body?.expected);
-      return sendJson(res,200,{paperTemplate:updated.paperTemplate});
-    }
+    if(child==="note-paper" && childId && method==="PUT") return noteWrites.changePaper(req, res, user, courseId, childId);
 
     if (["note-source", "notes"].includes(child) && childId) {
       res.setHeader("Cache-Control", "private, no-store");
-      const courseNotes = require("./lib/course-notes");
       const document = await db.getDocumentHeader(user.id, courseId, childId);
       if (!courseNotes.isNoteSource(document)) return sendError(res, 404, "Note source not found.");
       if (child === "note-source" && method === "GET") {
@@ -3861,16 +3823,13 @@ if (directMessageMatch && method === "POST") {
         res.writeHead(200, { "Content-Type": "application/pdf", "Content-Length": bytes.length, "Content-Disposition": "inline" });
         return res.end(bytes);
       }
-      const notes = courseNotes.create(db);
-      if (child === "notes" && method === "POST") {
-        const body = await readJson(req,4096);
-        return sendJson(res,201,{page:await notes.appendPage(user.id,courseId,childId,body.expectedPages)});
-      }
+      if (child === "notes" && method === "POST") return noteWrites.append(req, res, user, courseId, childId);
+
       if (child === "notes" && method === "GET" && url.searchParams.get("all") === "true") return sendJson(res, 200, await notes.readAll(user.id, courseId, childId));
       const page = Number(url.searchParams.get("page"));
       if (!Number.isInteger(page) || page < 1 || page > (document.sourcePageCount || 10000)) return sendError(res, 400, "Invalid page.");
       if (child === "notes" && method === "GET") return sendJson(res, 200, await notes.read(user.id, courseId, childId, page));
-      if (child === "notes" && method === "PUT") return sendJson(res, 200, await notes.save(user.id, courseId, childId, page, await readJson(req, 300000)));
+      if (child === "notes" && method === "PUT") return noteWrites.save(req, res, user, courseId, childId, page);
       return sendError(res, 405, "Method not allowed.");
     }
 

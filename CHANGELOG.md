@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Notebook writes and import recovery (23D)
+
+- Guard edits and page writes, prevent stale creation requests from reviving a deleted notebook, support an explicit draft copy and reconcile interrupted imports against saved originals.
+
 ## Unreleased — Schedule write isolation (23C)
 
 - Keep canceled extractions out of the write queue, deduplicate imports by course and reject retry conflicts that would recreate a removed schedule item.

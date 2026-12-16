@@ -361,6 +361,7 @@
       body:{title:record.title,requestId:record.requestId,orientation:record.blankOrientation,paperTemplate:record.paperTemplate}});
   }
   function confirmBlank(job) {
+    if(job.removed) return Promise.reject(Error(job.removed));
     if(job.promise) return job.promise;
     const {records,key}=job;
     job.promise=postBlank(job.record,job.courseId).then(async result=>{
@@ -378,9 +379,10 @@
       creatingBlank=null;
       if(!dirty) status(t('已保存到云端','Saved to cloud'));
       syncControls();
-    }).catch(()=>{
+    }).catch(error=>{
       job.promise=null;
-      const message=t('云端尚未确认，可继续书写。点「保存」重试。','Cloud creation not confirmed. Keep writing or click Save to retry.');
+      if(error.status===410) job.removed=t('原笔记已删除。点「保存」可将当前页另存为新笔记。','Notebook deleted. Click Save to keep this page as a new notebook.');
+      const message=job.removed || t('云端尚未确认，可继续书写。点「保存」重试。','Cloud creation not confirmed. Keep writing or click Save to retry.');
       if(creatingBlank===job){status(message);syncControls();}
       throw Error(message);
     });
@@ -438,7 +440,7 @@
     await drawPage();
   }
   async function createBlankNote(template=preferredPaper()) {
-    if(creatingBlank && !dirty) { await save(); return; }
+    if(creatingBlank && !dirty && !creatingBlank.removed) { await save(); return; }
     const token=epoch;
     // Resume a request left by the previous editor version before issuing a new one.
     const legacyKey=`studybridge.blank.${owner}.${course}`;
@@ -449,7 +451,10 @@
       blankNote:true,paperTemplate:template,blankOrientation:usesTabletPaper()?'landscape':'portrait',sourcePageCount:1};
     if(oldRequest) {
       await save();
-      const result=await postBlank(record);
+      const result=await postBlank(record).catch(error=>{
+        if(error.status===410) try {sessionStorage.removeItem(legacyKey);} catch {}
+        throw error;
+      });
       if(token!==epoch)return;
       rememberNotebook(result.document);showDocuments(courseDocuments.get(course));
       await openDocument(result.document.id);
@@ -458,9 +463,8 @@
       try {sessionStorage.removeItem(legacyKey);} catch {}
       return;
     }
-    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([owner,course,record.requestId])));
+    record.id=await blankId(record.requestId);
     if(token!==epoch)return;
-    record.id='doc_blank_'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
     if(dirty) {
       // Keep the original page recoverable before detaching its in-flight save.
       try {localStorage.setItem(draftKey(),JSON.stringify({version,items}));}
@@ -469,6 +473,31 @@
       void save().catch(()=>{});
     }
     await showPendingBlank(record,false);
+  }
+  async function blankId(requestId) {
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([owner,course,requestId])));
+    return 'doc_blank_'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }
+  async function saveRemovedCopy(job) {
+    if(job.copying || !confirm(t('原笔记已删除。将当前页另存为新笔记？','The original was deleted. Save this page as a new notebook?'))) return;
+    job.copying=true;
+    try {
+      const record={...job.record,requestId:crypto.randomUUID()};
+      record.id=await blankId(record.requestId);
+      if(creatingBlank!==job || epoch!==job.epoch) return;
+      // Keep the original draft until both new recovery keys are durable.
+      const key=draftKey(), copyKey=`studybridge.notes.${owner}.${course}.${record.id}.1`;
+      localStorage.setItem(copyKey,JSON.stringify({version:0,items}));
+      localStorage.setItem(blankPrefix()+record.id,JSON.stringify(record));
+      const local=JSON.parse(localStorage.getItem(key) || 'null');
+      if(!local || JSON.stringify(local.items)===JSON.stringify(items)) {
+        localStorage.removeItem(job.key);localStorage.removeItem(key);
+        job.records.delete(job.record.id);
+      }
+      pageWrites.delete(key);
+      clearTimeout(timer);
+      await showPendingBlank(record,true);
+    } finally {job.copying=false;}
   }
   async function showPendingBlank(record,restore) {
     localBlankRecords().set(record.id,record);
@@ -866,7 +895,7 @@
         if(action==='sticky-copy' && sticky?.type==='sticky') insertStickyCopy(sticky);
         if(action==='sticky-delete' && sticky?.type==='sticky') {remember();items.splice(selectedSticky,1);selectedSticky=-1;changed();}
         if (action === 'pdf') await exportFullPdf();
-        if (action === 'save') await save();
+        if (action === 'save') await (creatingBlank?.removed ? saveRemovedCopy(creatingBlank) : save());
         if (action === 'new-blank' && course) await createBlankNote();
         if (action === 'add-course') {
           closePickers(); await save();

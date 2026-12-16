@@ -74,7 +74,7 @@ async function run(){
       window.StudyBridgeI18n={getLanguage:()=>'en'};
       const api=async(url,options={})=>{
         const res=await fetch(url,{method:options.method,headers:{'Content-Type':'application/json'},body:JSON.stringify(options.body)});
-        const data=await res.json();if(!res.ok)throw Error(data.error);return data;
+        const data=await res.json();if(!res.ok)throw Object.assign(Error(data.error),{status:res.status});return data;
       };
       await window.StudyBridgeCourseNotes.mount({courseId:course.id,courses:[course,otherCourse],userId:course.userId,api});
     },[first.course,otherCourse]);
@@ -313,6 +313,38 @@ async function run(){
       // Page one has no handwriting. Visible guides must come from its paper.
       return g.getImageData(0,0,canvas.width,canvas.height).data.some((v,i)=>i%4===0 && v<248);
     },encoded));
+    // A stale local draft cannot bring back a deleted notebook. It takes an
+    // explicit confirmation to publish the strokes under a new request ID.
+    const courseBase='/api/courses/'+first.course.id;
+    const requestId=require('node:crypto').randomUUID();
+    const original=await first.r.post(courseBase+'/notes',{data:{requestId,title:'Removed notebook'}});
+    assert.equal(original.status(),201);
+    const removed=(await original.json()).document;
+    assert.equal((await first.r.delete(courseBase+'/documents/'+removed.id)).status(),200);
+    await page.evaluate(({removed,requestId,strokeItems})=>{
+      const key=[removed.userId,removed.courseId,removed.id].join('.');
+      localStorage.setItem('studybridge.pending-blank.'+key,JSON.stringify({...removed,requestId}));
+      localStorage.setItem('studybridge.notes.'+key+'.1',JSON.stringify({version:0,items:strokeItems}));
+    },{removed,requestId,strokeItems:recovered.items});
+    await page.reload();await mountEditor();
+    await page.locator('[data-picker-toggle=document]').click();
+    await page.locator('[data-picker-option=document][data-value="'+removed.id+'"]').click();
+    await page.waitForFunction(()=>document.querySelector('[role=status]').textContent.includes('Notebook deleted'));
+    const clickSave=async accept=>{
+      let prompted=false;
+      page.once('dialog',async dialog=>{prompted=true;await (accept?dialog.accept():dialog.dismiss());});
+      await page.locator('[data-note=save]').click();
+      assert.ok(prompted);
+    };
+    await clickSave(false);
+    assert.equal(await page.locator('[data-document]').inputValue(),removed.id);
+    await clickSave(true);
+    await page.waitForFunction(old=>document.querySelector('[data-document]').value!==old &&
+      document.querySelector('[role=status]').textContent.includes('Saved to cloud'),removed.id);
+    const copyId=await page.locator('[data-document]').inputValue();
+    assert.equal((await first.r.get(courseBase+'/notes/'+removed.id+'?page=1')).status(),404);
+    const copy=await (await first.r.get(courseBase+'/notes/'+copyId+'?page=1')).json();
+    assert.deepEqual(copy.items,recovered.items);
     durations.sort((a,b)=>a-b);
     console.log(JSON.stringify({pptxBytes:deck.length,docxBytes:word.length,pptxPages:80,docxPages:30,selectToWritableMs:firstWritable,
       noteReads:durations.length,noteReadP95Ms:Math.round(durations[Math.ceil(.95*durations.length)-1])}));

@@ -92,6 +92,15 @@ test("course notes HTTP isolates users, persists and guards concurrent saves", {
   assert.equal((await request(blankRoute,{},'')).status,401);
   assert.equal((await request(blankRoute,{},second.cookie)).status,404);
   assert.equal((await request('/api/courses/general/notes',{},cookie)).status,403);
+  const same = { title: "Retry", requestId: "12345678-1234-1234-1234-0123456789ab" };
+  const pair = await Promise.all([request(blankRoute, same, cookie), request(blankRoute, same, cookie)]);
+  assert.deepEqual(pair.map(r => r.status).sort(), [200, 201]);
+  const repeatedId = pair[0].data.document.id;
+  assert.equal(pair[1].data.document.id, repeatedId);
+  assert.equal(pair.find(r => r.status === 200).data.reused, true);
+  assert.equal((await request('/api/courses/'+c+'/documents/'+repeatedId,null,cookie,'DELETE')).status,200);
+  assert.equal((await request(blankRoute,same,cookie)).status,410);
+  assert.equal((await request(blankRoute+'/'+repeatedId+'?page=1',null,cookie,'GET')).status,404);
   const blank=await request(blankRoute,{title:' 课堂白纸 '},cookie);
   assert.equal(blank.status,201);
   const blankDoc=blank.data.document;

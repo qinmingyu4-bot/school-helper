@@ -2,7 +2,7 @@
 
 ## Unreleased — Study navigation
 
-- Stop the previous chat’s progress checks when leaving Study. Check the job on return without restarting it or replaying a retry or stop request.
+- Stop the previous chat’s progress checks when leaving Study. Check the job on return without restarting it or replaying a retry or stop request. Keep manual stop available on the current task card even if history fails to refresh.
 - If reading a file or sending a question fails while another chat is open, remove the unsent placeholders from the original history. Keep its draft and attachments unless the user has edited them since sending.
 - Keep newer conversation selections, focus and title edits when older requests finish. After a deletion, resolve the next chat with one directory read and keep the removed chat out of drafts and history.
 

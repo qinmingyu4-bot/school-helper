@@ -96,10 +96,14 @@
     async function action(id, action) {
       const job = jobs.find((item) => item.id === id);
       const opKey = operationKey(context, id);
-      if (paused || !job || pending.has(opKey) || key(getContext()) !== key(context) || retrying()) return;
+      if (!job || pending.has(opKey) || key(getContext()) !== key(context) || retrying()) return;
+      // A failed history refresh leaves the original task card visible. Its
+      // owner can still stop that running job without resuming automatic reads.
+      if (paused && (action !== "cancel" || !active(job) || !visible())) return;
       const expected = { ...context }, sequence = generation;
       const op = { scope: key(expected), action };
-      const sameChat = () => op.scope === key(getContext()) && op.scope === key(context) && viewing();
+      const sameChat = () => op.scope === key(getContext()) && op.scope === key(context)
+        && visible() && (!paused || generation === sequence);
       pending.set(opKey, op); onChange?.();
       try {
         const response = await request(`/api/courses/${expected.courseId}/study-jobs/${id}`, { method: "POST", body: { action } });
@@ -109,7 +113,7 @@
         // A second visit may already have fetched the pre-retry snapshot.
         // Verify that visit with a GET, without ever replaying the action.
         if (generation !== sequence || !validJob(response?.job, expected) || response.job.id !== id) {
-          if (await sync() === false && sameChat()) onUncertain?.();
+          if (paused || (await sync() === false && sameChat())) onUncertain?.();
           return;
         }
         jobs = jobs.map((item) => item.id === id ? newest(item, response.job) : item); failure = "";

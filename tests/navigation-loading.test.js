@@ -1262,3 +1262,36 @@ test("leaving Study releases temporary scroll listeners before fonts settle", as
   await fonts.promise;
   assert.equal(list.scrollTop,10);
 });
+
+test("the cached task can still be stopped once if history fails on return", async t => {
+  const history = "/api/courses/general/messages?conversationId=default";
+  const h = harness([history]), { state, context } = h;
+  const scope = { userId:"alice",courseId:"general",conversationId:"default" };
+  const job = { id:"job",messageId:"q",assistantId:"a",status:"running",revision:2,content:"2/20" };
+  const posts = [], response = Promise.withResolvers();
+  Object.assign(state,{ page:"study", messages:[{id:"q"}], docs:[], studyHistoryKey:context.studyReplyKey() });
+  const ctl = context.studyTasks = require("../public/study-tasks").create({
+    getContext:()=>scope, visible:()=>state.page === "study" && state.mode === "student",
+    onChange:()=>{ state.messages = ctl.mergeMessages(state.messages); },
+    request(path,options) { posts.push([path,options?.method,options?.body?.action]); return response.promise; }
+  });
+  t.after(()=>ctl.clear());
+  await ctl.load(scope,Promise.resolve({jobs:[job]}));
+  await context.loadPage("profile");
+  const back = context.loadPage("study");
+  await new Promise(resolve=>setImmediate(resolve));
+  h.requests.find(r=>r.path===history).reject(Error("history unavailable"));
+  await back;
+  assert.ok(state.studyHistoryError && context.studySendBlocked());
+  assert.match(ctl.html(state.messages[1].studyTask),/study-task-cancel/);
+  const first = ctl.action(job.id,"cancel");
+  await ctl.action(job.id,"cancel");
+  assert.deepEqual(posts,[["/api/courses/general/study-jobs/job","POST","cancel"]]);
+  response.resolve({job:{...job,revision:3,status:"canceled"}});
+  await first;
+  assert.equal(state.messages[1].studyTask.status,"canceled");
+  assert.ok(context.studySendBlocked());
+  await ctl.action(job.id,"retry");
+  await ctl.action(job.id,"cancel");
+  assert.equal(posts.length,1);
+});

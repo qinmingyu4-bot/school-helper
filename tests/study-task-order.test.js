@@ -241,3 +241,42 @@ test("a late acceptance cannot restart a paused poll and a stale callback cannot
   assert.equal(f.timers.size,1);
   assert.equal(f.displayed().revision,4);
 });
+
+test("a paused task only accepts an explicit stop for the visible owner and chat", async t => {
+  let chat = scope, visible = false, posts = 0, uncertain = 0;
+  const stop = deferred();
+  const ctl = require("../public/study-tasks").create({
+    getContext:()=>chat, visible:()=>visible, onUncertain:()=>uncertain++,
+    request:async () => {
+      posts++;
+      if (posts===1) throw new Error("offline");
+      if (posts===2) return {job:{...task("canceled",3),id:"wrong"}};
+      return stop.promise;
+    }
+  });
+  t.after(()=>ctl.clear());
+  visible = true;
+  await ctl.load(scope,Promise.resolve({jobs:[task("running",2)]}));
+  ctl.pause();
+  visible = false;
+  await ctl.action("task_one","cancel");
+  visible = true;
+  for (chat of [{...scope,userId:"bob"},{...scope,courseId:"other"},{...scope,conversationId:"other"}]) {
+    await ctl.action("task_one","cancel");
+  }
+  chat = scope;
+  await ctl.action("task_one","retry");
+  assert.equal(posts,0);
+  await assert.rejects(ctl.action("task_one","cancel"),/offline/);
+  await ctl.action("task_one","cancel");
+  assert.equal(uncertain,2);
+  assert.equal(ctl.active().revision,2);
+  const write = ctl.action("task_one","cancel");
+  chat = {...scope,userId:"bob"};
+  const other = task("running",6);
+  await ctl.load(chat,Promise.resolve({jobs:[other]}));
+  stop.resolve({job:task("canceled",7)});
+  await write;
+  assert.equal(ctl.active().revision,6);
+  assert.equal(posts,3);
+});

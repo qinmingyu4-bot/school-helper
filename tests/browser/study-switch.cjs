@@ -196,6 +196,45 @@ async function run(baseURL, password) {
     assert.equal(histories,2);
     assert.equal(sends,1);
     console.log("SB18C",engine,JSON.stringify({returnReads:reads-2,extraSubmissions:sends-1,completed:20,errors}));
+
+    // The cached card must still send a manual stop if a fresh GET fails.
+    await row(fresh).click();
+    await check(course,fresh,"fresh");
+    const active = {...job,id:"task_stop",messageId:"q2",assistantId:"a2"};
+    let unavailable = false, stops = 0;
+    await page.route(/\/api\/courses\/general\/(messages|study-jobs)(\?|\/)/, r => {
+      const request = r.request(), url = new URL(request.url());
+      if (url.origin !== baseURL) return r.abort();
+      if (request.method() === "POST" && url.pathname === "/api/courses/general/study-jobs/task_stop"
+          && request.postDataJSON().action === "cancel" && ++stops === 1) {
+        return r.fulfill({json:{job:{...active,revision:3,status:"canceled"}}});
+      }
+      if (request.method() !== "GET") return r.fallback();
+      if (url.pathname.endsWith("/messages")) {
+        if (unavailable) return r.fulfill({status:503,json:{error:"History unavailable"}});
+        return r.fulfill({json:{messages:[{id:"q2",role:"user",content:"Second set"}]}});
+      }
+      return r.fulfill({json:{jobs:[active]}});
+    });
+    await main.click();
+    const card = page.locator('#messages [data-study-job="task_stop"]');
+    const cancel = card.locator('[data-action="study-task-cancel"]:enabled');
+    await cancel.waitFor();
+    await page.locator('[data-action="show-main-menu"]').click();
+    await page.locator("button.profile-card").click();
+    await page.locator('.sidebar[data-sidebar-page="profile"]').waitFor();
+    unavailable = true;
+    await page.locator('.side-nav [data-page="study"]').click();
+    await page.locator('#workspace [data-action="retry-study"]:enabled').waitFor();
+    await cancel.click();
+    await card.locator(".study-task-status").filter({hasText:/任务已停止|Task stopped/}).waitFor();
+    assert.equal(stops,1);
+    assert.equal(sends,1);
+    assert.equal(await page.locator('.compose-row [data-action="send-chat"]').isDisabled(),true);
+    assert.equal(await input.inputValue(),"草稿 main");
+    assert.deepEqual(await files.allTextContents(),["main.txt"]);
+    assert.deepEqual(errors,[]);
+    console.log("SB18C",engine,"stop",JSON.stringify({stops,blocked:true,extraSubmissions:sends-1,errors}));
   } finally { await browser.close(); }
 }
 withServer(path.resolve("tests/browser/entry-baseline.cjs"),run).catch(error=>{console.error(error);process.exitCode=1;});

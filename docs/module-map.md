@@ -85,6 +85,7 @@
 | R13 | 切走后附件读取或发送失败留下空白消息 | `public/app.js` | `tests/study-drafts.test.js` | failed attachment or POST while away removes only the original pending pair |
 | R14 | 快速返回后旧轮询再次查进度或显示落后结果 | `public/study-tasks.js` | `tests/navigation-loading.test.js` | a quick return to Study invalidates both the previous timer and its in-flight poll |
 | R15 | 离开时丢失停止或重试的操作状态 | `public/study-tasks.js` | `tests/study-task-order.test.js` | pausing during a retry or cancel keeps the write unique and refuses a pre-write snapshot |
+| R16 | 返回后历史加载失败，任务卡停止按钮没有发出请求 | `public/study-tasks.js` | `tests/navigation-loading.test.js` | the cached task can still be stopped once if history fails on return |
 
 ## 修改时怎么检查
 

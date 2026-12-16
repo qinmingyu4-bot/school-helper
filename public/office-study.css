@@ -1,0 +1,108 @@
+/* Keep the Office host mounted. The open pane is a sibling, outside the editor
+   event handlers, document serialization, export and shared content. */
+:root .workspace .office-view-switch .ds-toggle {
+  margin-inline-start:auto; padding:6px 12px; border:1px solid var(--line);
+  border-radius:8px; color:var(--green); font-weight:500;
+}
+:root .workspace .office-view-switch .ds-toggle[aria-expanded=true] {
+  background:var(--sb-tint, var(--soft)); border-color:transparent;
+}
+.docs-study, .docs-study * { box-sizing:border-box; }
+.docs-study [hidden], .docs-study[hidden] { display:none !important; }
+.docs-study {
+  display:flex; flex-direction:column; min-width:0; min-height:0; position:sticky;
+  color:var(--ink); background:var(--panel); font:14px/1.65 var(--font-ui);
+  z-index:2; overflow-wrap:anywhere; isolation:isolate;
+}
+@media (min-width: 1000px) {
+  :root .app-shell > .workspace.ds-open {
+    display:grid; grid-template-columns:minmax(0,1fr) var(--ds-width, 33%);
+    grid-template-rows:auto auto auto 1fr; align-items:start;
+  }
+  .ds-open > .page-header, .ds-open > .tools-tabs { grid-column:1/-1; }
+  .ds-open > .office-view-switch { grid-column:1; grid-row:3; }
+  .ds-open > .office-shell { grid-column:1; grid-row:4; min-width:0; }
+  .docs-study {
+    top:10px; grid-column:2; grid-row:3/5; border-left:1px solid var(--line);
+    height:calc(100dvh - 114px); min-height:355px;
+  }
+  .ds-resize {
+    position:absolute; inset:0 auto 0 -5px; width:10px; touch-action:none;
+    cursor:col-resize; display:grid; place-items:center;
+  }
+  .ds-resize::after { content:""; width:4px; height:32px; border-radius:4px; background:var(--line); }
+  .ds-resize:is(:focus-visible,:hover)::after { background:var(--green); }
+  :root .workspace.ds-open .office-shell .office-toolbar {
+    flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin;
+  }
+  :root .workspace.ds-open .office-toolbar > * { flex-shrink:0; }
+  :root .workspace.ds-open .office-toolbar:has(.office-menu[open]) { overflow:visible; flex-wrap:wrap; }
+  :root .workspace.ds-open .office-paper { max-width:100%; box-sizing:border-box; }
+}
+@media (max-width:999px) {
+  .docs-study {
+    bottom:0; flex:none; height:clamp(240px,45dvh,450px);
+    border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom);
+  }
+  .ds-resize { display:none; }
+  .ds-open > .office-shell { flex:none; }
+}
+:root .workspace .docs-study :is(button, textarea, select) {
+  width:auto; min-width:0; min-height:32px; border:0; box-shadow:none; margin:0;
+  background-color:transparent; color:inherit; font:inherit; font-size:13px;
+  padding:5px 8px; border-radius:7px;
+}
+:root .workspace .docs-study :is(button,select) { cursor:pointer; }
+:root .workspace .docs-study :is(button,select):hover { background-color:var(--soft); }
+:root .workspace .docs-study :disabled { cursor:default; opacity:.5; }
+:root .workspace .docs-study :focus-visible { outline:2px solid var(--green); outline-offset:1px; }
+.docs-study header { flex:none; display:flex; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
+.ds-pickers { flex:1; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); }
+:root .workspace .docs-study select { max-width:100%; text-overflow:ellipsis; }
+:root .workspace .docs-study option { background:var(--panel); color:var(--ink); }
+:root .workspace .docs-study option:disabled { color:var(--muted); }
+:root .workspace .docs-study .ds-course:not(:only-child) { color:var(--muted); font-size:12px; }
+:root .workspace .docs-study :is(.ds-thread,.ds-course:has(+ [hidden])) { font-size:16px; font-weight:550; color:var(--ink); }
+:root .workspace .docs-study header button { font-size:19px; width:34px; color:var(--muted); }
+.ds-history { flex:1; overflow:auto; overscroll-behavior:contain; padding:20px; }
+.ds-question { padding:11px 15px; background:var(--soft); white-space:pre-wrap; margin-left:auto;
+  width:fit-content; max-width:94%; border-radius:15px 15px 4px 15px; }
+.ds-answer { margin:18px 0 26px; }
+.ds-answer > b { color:var(--green); font-size:13px; }
+.ds-answer .reply-content { line-height:1.8; margin:8px 0; }
+.ds-answer .reply-content :is(pre,table,img,svg) { max-width:100%; overflow:auto; }
+.ds-answer .reply-content pre { white-space:pre-wrap; }
+.ds-answer .reply-content p { margin:0 0 .7em; }
+.ds-actions { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
+:root .workspace .docs-study .ds-answer button { font-size:12px; border:1px solid var(--line); }
+:root .workspace .docs-study :is(.ds-cite,.ds-answer button:first-child) { color:var(--green); background:var(--sb-tint,var(--soft)); }
+.ds-notice { color:var(--muted); font-size:12px; padding:6px 18px; max-height:5em; overflow:auto; }
+.ds-notice:empty { display:none; }
+.docs-study form {
+  margin:8px 14px 16px; flex:none; border-radius:16px; border:1px solid var(--line);
+  padding:9px 10px; background:var(--panel);
+}
+.docs-study form:focus-within { border-color:var(--green); }
+:root .workspace .docs-study textarea { display:block; padding:6px; width:100%; resize:vertical; max-height:26dvh; }
+:root .workspace .docs-study form textarea:focus { outline:0; }
+:root .workspace .docs-study .ds-send, :root .workspace .docs-study .ds-apply {
+  background:var(--green); color:var(--panel); margin-left:auto;
+}
+:root .workspace .docs-study .ds-send { font:20px/1 var(--font-ui); width:34px; height:34px; border-radius:50%; }
+.ds-quote { display:flex; align-items:center; gap:8px; color:var(--green); background:var(--soft); padding-left:8px; border-radius:8px; }
+.ds-quote span { flex:1; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.docs-study dialog { width:min(500px,93vw); color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; }
+.docs-study dialog::backdrop { background:#0005; }
+.docs-study dialog p { white-space:pre-wrap; max-height:22dvh; overflow:auto; }
+:root .workspace .docs-study dialog textarea { margin:8px 0 16px; background:var(--soft); }
+@media(max-width:999px) {
+  .docs-study header { padding:3px 9px; }
+  .ds-pickers { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .docs-study form { margin:4px 10px 8px; padding:4px 8px; }
+  :root .workspace .docs-study form textarea { height:40px; font-size:16px; resize:none; }
+  .ds-history { padding:10px 14px; }
+}
+@media print {
+  :root .app-shell > .workspace.ds-open { display:block; }
+  .docs-study, .ds-toggle { display:none !important; }
+}

@@ -587,6 +587,7 @@ async function main() {
     const guest = await browser.newContext({ viewport: { width: 1360, height: 1000 } });
     const ownerUser = await signUp(owner, base, "Owner");
     await signUp(guest, base, "Guest");
+    await require("./office-study.cjs")(browser, base, signUp);
     await checkColdSignIn(browser, base);
     await checkColdSignIn(browser, base, { legacyTimeout: true });
     await guest.clearCookies();

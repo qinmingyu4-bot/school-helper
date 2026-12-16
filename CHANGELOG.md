@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — SB Docs study split (2026-12-16)
+
+- Open Study chat beside an editable paper, or choose SB Docs from Study and open a file with the same conversation. Resize the pane or collapse it without closing the editor. Narrow windows use a stacked layout.
+- Quote selected text explicitly, copy or insert answers, and review a single-block replacement before applying it. A document change invalidates the replacement. Conversation history uses the signed-in student’s existing Study account and quotas. No new storage format or server routes.
+
 ## Private beta candidate — 2026-12-14 — Co-admin Plus grants and sign-in (sb-fix-03-role)
 
 - Share the three monthly grants per Co-admin across single-use invitations and direct upgrades. Preserve the creator controls, pending release review and previously issued invitations.

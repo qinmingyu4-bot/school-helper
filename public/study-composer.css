@@ -12,6 +12,8 @@
 }
 
 /* Compact Study composer. All surfaces and controls use account theme tokens. */
+.study-workspace .composer { position: relative; bottom: auto; }
+.study-workspace .attach { font-size: 20px; }
 :root .study-workspace .composer-light { --composer-secondary:color-mix(in srgb, var(--muted) 85%, var(--ink)); gap:10px; padding:14px 28px 16px; border-top:0; background:var(--panel); color:var(--ink); }
 :root .study-workspace .composer-light .study-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; }
 :root .study-workspace .composer-light .study-mode-control { display:flex; align-items:center; gap:6px; min-width:0; color:var(--green); }

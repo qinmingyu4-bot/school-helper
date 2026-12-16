@@ -447,32 +447,6 @@ section.page-header { height: auto; min-height: 54px; }
   background: #fff;
   scrollbar-gutter: stable;
 }
-.study-workspace .composer {
-  position: relative;
-  bottom: auto;
-  gap: 6px;
-  padding: 8px 28px 10px;
-}
-.study-workspace .compose-row {
-  gap: 8px;
-}
-.study-workspace .compose-row textarea {
-  height: 44px;
-  min-height: 44px;
-  max-height: 120px;
-  padding: 10px 12px;
-  line-height: 22px;
-}
-.study-workspace .attach {
-  width: 44px;
-  height: 44px;
-  font-size: 20px;
-}
-.study-workspace .send {
-  min-width: 72px;
-  height: 44px;
-  padding: 8px 12px;
-}
 .study-workspace .study-toolbar {
   display: grid;
   grid-template-columns: 148px minmax(0, 1fr);

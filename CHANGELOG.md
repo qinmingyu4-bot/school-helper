@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Chat delivery and study tasks (23B)
+
+- Commit guarded messages and files together, reconcile lost acknowledgments by ID, validate active task attempts and limit deletion to their own materials.
+
 ## Unreleased — Course and material writes (23A)
 
 - Move course and document writes behind one dispatch, publish guarded references with document metadata and defer destructive file cleanup until deletion is durable.

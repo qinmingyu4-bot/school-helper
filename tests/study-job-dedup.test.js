@@ -124,6 +124,10 @@ test("conflicting submissions never borrow a reply or overwrite another staged i
   const service = createStudyJobs({ db, saveQuestion: async q => ({ content: q.message }) });
   await service.stop(); // Leave dispatch disabled while exercising admission.
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await assert.rejects(service.create(context, detected, "shared-001"), { statusCode: 404 });
+  assert.equal((await db.pendingStudyJobs()).length, 0);
+  assert.deepEqual(await db.local.read(state => Object.keys(state.materials || {})), []);
+  await db.createCourse({ id: context.course.id, userId: context.user.id, name: "Economics" });
   const requests = [context, { ...context, message: "Solve all questions with examples" }];
   const outcomes = await Promise.allSettled(requests.map(input => service.create(input, detected, "shared-001")));
   const winner = outcomes.findIndex(result => result.status === "fulfilled");

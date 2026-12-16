@@ -42,8 +42,6 @@ const { createGradePlanner } = require("./lib/grade-planner-service");
 const { createBillingService } = require("./lib/billing-service");
 const { createAlipayService } = require("./lib/alipay-service");
 const studyModes = require("./public/study-modes");
-const practiceExam = require("./lib/practice-exam");
-const activePracticeRequests = new Set();
 const learningStyle = require("./public/learning-style");
 const appearance = require("./public/appearance");
 const chatSpaces = require("./public/chat-spaces");
@@ -295,6 +293,11 @@ function studyProvider(model) {
     return request.finally(() => pendingStudyProviderRequests.delete(request));
   };
 }
+const { saveChatQuestion, streamCourseChat, saveReply } = require("./lib/chat-delivery").createChatDelivery({
+  db, storageQuota, alipay, usage, getChatCourse, chatAttachmentLabel, chatAttachmentMetadata,
+  complexAiModel, studyAnswerContext, callAi, callAiWithChatCompletions
+});
+
 const studyTransition = require("./lib/study-transition");
 const studyJobs = createStudyJobs({ db, admission: studyTransition.admission(__dirname), index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
@@ -307,7 +310,7 @@ const studyJobs = createStudyJobs({ db, admission: studyTransition.admission(__d
   learningInstruction: (preferences) => learningStyle.buildInstruction(preferences),
   modeInstruction: (mode) => studyModes.buildInstruction(mode),
   finalize: (job, content, interrupted) => db.saveStudyMessage({ id: job.assistantId, userId: job.userId, courseId: job.courseId, conversationId: job.conversationId,
-    role: "assistant", content, interrupted, studyJobId: job.id, createdAt: new Date(Date.parse(job.createdAt) + 1).toISOString() })
+    role: "assistant", content, interrupted, studyJobId: job.id, createdAt: new Date(Date.parse(job.createdAt) + 1).toISOString() }, { jobGuard: job })
 });
 
 function notifyClassmates(userIds, chatId, message) {
@@ -1811,102 +1814,6 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
   return { model, prompt: buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, answerDetail: email ? "" : studyAnswerDetail(thinkingEffort), attachments: savedAttachments, currentAttachments: attachments, documentVisuals, searchQueries, materialContext }) };
 }
 
-async function saveChatQuestion({ user, course, conversationId, message, mode, attachments, messageId = createId("msg"), studyJobId, createdAt, practice }) {
-  const reference = studyJobId ? ["CHAT", createdAt, messageId].join("#") : undefined;
-  const owner = studyJobId && attachments.length
-    ? { ...await db.getUser(user.id, { consistent: true }), id: user.id, paidMembershipExpiresAt: await alipay.entitlement(user.id) } : user;
-  return storageQuota.withUpload(owner, attachments.length ? storedBytes(attachments) : 0, async () => {
-    const attachmentRef = await db.saveChatAttachments(user.id, course.id, messageId, attachments, reference);
-    try {
-      const record = { id: messageId, userId: user.id, courseId: course.id, conversationId, role: "user", content: `${message}${chatAttachmentLabel(attachments)}`, displayText: message, ...(attachmentRef ? { attachments: chatAttachmentMetadata(course.id, attachmentRef, attachments), attachmentRef } : {}), mode,
-        ...(studyJobId ? { studyJobId, createdAt } : {}), ...(practice?.attempt ? { practiceAttempt: practice.attempt } : {}) };
-      return await (studyJobId ? db.saveStudyMessage(record) : db.createMessage(record));
-    } catch (error) {
-      if (attachmentRef) await db.deleteMaterials(user.id, course.id, `${attachmentRef}#`);
-      if (attachmentRef) await db.deleteMaterials(user.id, course.id, `STUDYSOURCE#${attachmentRef}#`);
-      throw error;
-    }
-  }, reference ? { courseId: course.id, id: reference } : undefined);
-}
-
-async function streamCourseChat(req, res, context, acceptedMessage) {
-  const { user, course, conversationId, message, mode, attachments } = context;
-  const controller = new AbortController();
-  let partial = "";
-  let userMessage;
-  let assistantMessage;
-  const send = (event, data) => {
-    if (!res.destroyed && !res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-  };
-  const close = () => controller.abort();
-  res.on("close", close);
-  res.on("error", close);
-  res.writeHead(200, {
-    "content-type": "text/event-stream; charset=utf-8",
-    "cache-control": "no-cache, no-transform",
-    "connection": "keep-alive",
-    "x-accel-buffering": "no"
-  });
-  send("status", { phase: "preparing" });
-  const heartbeat = setInterval(() => {
-    if (!res.destroyed && !res.writableEnded) res.write(": heartbeat\n\n");
-  }, 10000);
-  const timeout = setTimeout(() => controller.abort(new Error("AI reply timed out.")), 180000);
-  try {
-    userMessage = acceptedMessage || await saveChatQuestion(context);
-    if (course.chatType !== "general") usage.reached("question");
-    send("start", { message: userMessage });
-    controller.signal.throwIfAborted();
-    const { prompt, model } = context.practice
-      ? { prompt: context.practice.prompt, model: complexAiModel }
-      : await studyAnswerContext({ ...context, signal: controller.signal });
-    controller.signal.throwIfAborted();
-    send("status", { phase: "thinking" });
-    const stream = {
-      signal: controller.signal,
-      onStatus: (phase) => send("status", { phase }),
-      onDelta: async (text) => {
-        controller.signal.throwIfAborted();
-        if (partial.length + text.length > 1024 * 1024 || res.writableLength > 1024 * 1024) throw new Error("AI stream exceeded the reply buffer limit.");
-        partial += text;
-        send("delta", { text });
-      }
-    };
-    const content = context.practice
-      ? await callAiWithChatCompletions(prompt, model, stream, { thinkingEffort: context.thinkingEffort })
-      : await callAi(prompt, model, stream, context.thinkingEffort);
-    controller.signal.throwIfAborted();
-    // Unconfigured AI uses the existing local fallback, still as stream events.
-    if (!partial) send("delta", { text: content });
-    send("status", { phase: "saving" });
-    if (!(await getChatCourse(user.id, course.id))) throw new Error("Course was deleted during the reply.");
-    assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId: course.id, conversationId, role: "assistant", content, mode,
-      ...practiceExam.resultMetadata(context.practice, userMessage.id) });
-    usage.outcome(!process.env.OPENAI_API_KEY ? 204 : 200);
-    if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
-    send("done", { messages: [userMessage, assistantMessage], model });
-  } catch (error) {
-    const status = controller.signal.aborted ? (controller.signal.reason?.name === "AbortError" ? 499 : 504) : error.statusCode || 502;
-    usage.outcome(status);
-    usage.failureKind(error);
-    if (!controller.signal.aborted) console.error("StudyBridge streaming reply failed:", error);
-    if (userMessage && !assistantMessage && await getChatCourse(user.id, course.id)) {
-      try {
-        assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId: course.id, conversationId, role: "assistant", content: partial, mode, interrupted: true });
-      } catch (saveError) {
-        console.error("StudyBridge interrupted reply could not be saved:", saveError);
-      }
-    }
-    send("error", { diagnosticStatus: status, error: error.usageError ? error.message : "回复已中断，请重新提问。", messages: [userMessage, assistantMessage].filter(Boolean) });
-  } finally {
-    clearInterval(heartbeat);
-    clearTimeout(timeout);
-    res.off("close", close);
-    res.off("error", close);
-    res.end();
-  }
-}
-
 async function validateInviteForRegistration(inviteCode, email) {
   const normalized = normalizeInviteCode(inviteCode);
   if (!normalized) return { type: "open", label: "Standard registration" };
@@ -2332,6 +2239,12 @@ const courseWrites = require("./lib/course-writes").createCourseWrites({
   scheduleCourseName, normalizeUploadBody, uploadedDocumentType, readStudyPdf, decodeBase64Data,
   cleanAttachmentName, officeKind, hasUploadedFile, extractOfficeText, compactDocumentText,
   extractUploadedText, uploadedFilePlaceholder
+});
+
+const chatWrites = require("./lib/study-chat-writes").createStudyChatWrites({
+  db, studyJobs, studyIndex, usage, readJson, sendJson, sendError, summarizeStudyChat,
+  canUseAdvancedStudyThinking, streamCourseChat, normalizeChatAttachments, studySources,
+  storageQuota, saveChatQuestion, studyAnswerContext, callAi, saveReply
 });
 
 async function routeApi(req, res) {
@@ -4162,40 +4075,11 @@ if (directMessageMatch && method === "POST") {
     if (child === "conversations") {
       if (course.chatType === "general") return sendError(res, 400, "主聊天不属于课程对话目录。");
       if (method === "GET" && !childId) return sendJson(res, 200, { conversations: await db.listConversations(user.id, courseId) });
-      if (method === "POST" && !childId) {
-        const body = await readJson(req, 4096);
-        let title;
-        try { title = courseConversations.title(body.title ?? "新对话"); } catch (error) { return sendError(res, 400, error.message); }
-        return sendJson(res, 201, { conversation: await db.createConversation(user.id, courseId, title) });
-      }
-      if (method === "DELETE" && childId) {
-        await studyJobs.cancelConversation(user.id, courseId, childId);
-        const deleted = await db.deleteConversation(user.id, courseId, childId);
-        studyIndex.invalidate(user.id, courseId);
-        if (deleted) await db.deleteMaterials(user.id, courseId, "STUDYINDEX#");
-        return deleted ? sendJson(res, 200, { ok: true }) : sendError(res, 404, "Conversation not found.");
-      }
-      if (method === "PATCH" && childId) {
-        const body = await readJson(req, 4096);
-        let title;
-        try { title = courseConversations.title(body.title); } catch (error) { return sendError(res, 400, error.message); }
-        const conversation = await db.renameConversation(user.id, courseId, childId, title);
-        return conversation ? sendJson(res, 200, { conversation }) : sendError(res, 404, "Conversation not found.");
-      }
+      if (method === "POST" && !childId) return chatWrites.createConversation(req, res, user, courseId, course);
+      if (method === "DELETE" && childId) return chatWrites.deleteConversation(res, user, courseId, childId);
+      if (method === "PATCH" && childId) return chatWrites.renameConversation(req, res, user, courseId, course, childId);
     }
-    if (child === "chat-summary" && !childId && method === "POST") {
-      res.setHeader("Cache-Control", "private, no-store");
-      const body = await readJson(req, 4096);
-      if (body?.ownerId !== user.id) return sendError(res, 403, "登录账号已变更，请重新打开学习区。");
-      const { conversationId } = body;
-      if (typeof conversationId !== "string" || !conversationId || conversationId.length > 100 ||
-          course.chatType === "general" && conversationId !== courseConversations.DEFAULT_ID)
-        return sendError(res, 400, "对话无效。");
-      const conversation = await db.getConversation(user.id, courseId, conversationId);
-      if (!conversation) return sendError(res, 404, "对话不存在。");
-      const project = await summarizeStudyChat({ userId: user.id, course, conversation, language: body.language === "en" ? "en" : "zh-CN" });
-      return sendJson(res, 200, { project });
-    }
+    if (child === "chat-summary" && !childId && method === "POST") return chatWrites.summarize(req, res, user, courseId, course);
     if (child === "file-library" && method === "GET") {
       const conversationId = url.searchParams.get("conversationId") || courseConversations.DEFAULT_ID;
       if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");
@@ -4232,12 +4116,7 @@ if (directMessageMatch && method === "POST") {
         const job = await studyJobs.get(user.id, courseId, childId);
         if (!job || !await db.getConversation(user.id, courseId, job.conversationId)) return sendError(res, 404, "任务不存在。");
         if (method === "GET") return sendJson(res, 200, { job: await studyJobs.publicJob(job) });
-        if (method === "POST") {
-          const body = await readJson(req, 4096);
-          if (!["cancel", "retry"].includes(body.action)) return sendError(res, 400, "任务操作无效。");
-          const updated = await studyJobs[body.action](job);
-          return sendJson(res, 200, { job: await studyJobs.publicJob(updated) });
-        }
+        if (method === "POST") return chatWrites.taskAction(req, res, job);
       } else if (method === "GET") {
         const conversationId = url.searchParams.get("conversationId") || "default";
         if (!await db.getConversation(user.id, courseId, conversationId)) return sendError(res, 404, "Conversation not found.");
@@ -4265,74 +4144,7 @@ if (directMessageMatch && method === "POST") {
       });
       return res.end(bytes);
     }
-    if (child === "chat" && method === "POST") {
-      const body = await readJson(req);
-      const email = course.chatType === "general" && body.mode === "email";
-      if (email) usage.feature("mailbox");
-      const requestedEffort = body.thinkingEffort ?? "auto";
-      const thinkingEffort = email || requestedEffort === "auto" ? undefined : requestedEffort;
-      if (thinkingEffort !== undefined) {
-        if (typeof thinkingEffort !== "string" || !Object.hasOwn(studyThinking.levels, thinkingEffort)) return sendError(res, 400, "无效的思考强度。");
-        if (studyThinking.levels[thinkingEffort].plusOnly && !canUseAdvancedStudyThinking(user)) return sendError(res, 403, "深度和极限思考仅限 Plus、Pro、Co-admin 和开发者使用。");
-      }
-      const conversationId = body.conversationId ?? courseConversations.DEFAULT_ID;
-      if (typeof conversationId !== "string" || conversationId.length > 100 || course.chatType === "general" && conversationId !== courseConversations.DEFAULT_ID) return sendError(res, 400, "Invalid conversation.");
-      if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");
-      if (body.practice !== undefined) {
-        const request = practiceExam.parseRequest(body.practice, user.id);
-        const key = JSON.stringify([user.id, courseId, conversationId, request.paperId]);
-        if (activePracticeRequests.has(key)) return sendError(res, 409, "这份试卷已在批改，请稍后查看。");
-        activePracticeRequests.add(key);
-        try {
-          const messages = await db.listMessages(user.id, courseId, Infinity, conversationId);
-          const practice = practiceExam.prepare(messages, request);
-          if (practice.reuse) return sendJson(res, 200, { messages: practice.reuse });
-          if (!process.env.OPENAI_API_KEY) return sendError(res, 503, "AI 批改暂不可用，请稍后重试。");
-          usage.mode("exam");
-          return await streamCourseChat(req, res, {
-            user, course, conversationId, mode: "exam", attachments: [], message: practice.message, thinkingEffort, practice
-          });
-        } finally {
-          activePracticeRequests.delete(key);
-        }
-      }
-      const rawMessage = String(body.message || "").trim().slice(0, 4000);
-      const mode = course.chatType === "general" ? "general" : String(body.mode || "guided").slice(0, 40);
-      if (!email) usage.mode(mode);
-      const attachments = await normalizeChatAttachments(body.attachments);
-      const message = rawMessage || (attachments.length ? "Please analyze the attached file(s)." : "");
-      if (!message) return sendError(res, 400, "Message is required.");
-      const effectiveUser = body.learningStyle && typeof body.learningStyle === "object" && !Array.isArray(body.learningStyle)
-        ? { ...user, preferences: learningStyle.normalize(body.learningStyle) } : user;
-      const referencedFiles = await chatFileLibrary.resolve(db, user.id, courseId, conversationId, message, course);
-      const context = { user: effectiveUser, course, conversationId, message, mode, attachments, email, referencedFiles, thinkingEffort };
-      if (body.background === true && course.chatType !== "general" && process.env.OPENAI_API_KEY) {
-        let sources = [...attachments.map((item, index) => ({ ...item, id: `upload:${index}` })), ...referencedFiles];
-        if (!sources.length && require("./lib/problem-set").wantsWholeSet(message, mode)) {
-          const available = await studySources({ userId: user.id, courseId, conversationId });
-          const retained = available.filter((source) => source.id.startsWith("attachment:"));
-          const latestGroup = retained.at(-1)?.materialId;
-          sources = require("./lib/problem-set").selectProblemSources(available, message, retained.filter((source) => source.materialId === latestGroup));
-        }
-        const detected = studyJobs.detectSet({ message, mode, sources });
-        if (detected) {
-          const create = () => studyJobs.create(context, detected, body.requestId);
-          const job = attachments.length ? await storageQuota.serialize(user.id, create) : await create();
-          usage.reached("question");
-          const question = (await db.listMessages(user.id, courseId, Infinity, conversationId)).find((item) => item.id === job.messageId);
-          return sendJson(res, 202, { job: await studyJobs.publicJob(job), message: question });
-        }
-      }
-      if (body.stream === true) return streamCourseChat(req, res, context, attachments.length ? await saveChatQuestion(context) : undefined);
-      const userMessage = await saveChatQuestion(context);
-      if (course.chatType !== "general") usage.reached("question");
-      const { prompt, model: selectedModel } = await studyAnswerContext(context);
-      const aiContent = await callAi(prompt, selectedModel, null, thinkingEffort);
-      const assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId, conversationId, role: "assistant", content: aiContent, mode });
-      if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
-      else if (!process.env.OPENAI_API_KEY) usage.outcome(204);
-      return sendJson(res, 201, { messages: [userMessage, assistantMessage], model: selectedModel });
-    }
+    if (child === "chat" && method === "POST") return chatWrites.send(req, res, user, courseId, course);
   }
 
   return sendError(res, 404, "API route not found.");

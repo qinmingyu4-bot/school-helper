@@ -158,3 +158,22 @@ test("cancel after dispatch but before a controller exists never starts the prov
   assert.equal(saved.planToken,undefined);
   assert.equal(saved.leaseUntil,undefined);
 });
+
+test("an old worker cannot publish even a transient review draft after cancellation", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "study-draft-guard-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const db = new StudyBridgeDatabase();
+  db.dynamo = null;
+  db.local.file = path.join(dir, "db.json");
+  await db.createCourse({ id: scope.courseId, userId: scope.userId });
+  const batch = { id: "b", status: "running", token: "before", questionIds: ["q1"] };
+  const active = await db.saveStudyJob({ ...scope, id: "task", status: "running", batches: [batch] });
+  await db.saveStudyJob({ ...active, status: "canceled" }, active.revision);
+  const write = db.writeMaterial.bind(db);
+  let writes = 0;
+  db.writeMaterial = async (...args) => { const result = await write(...args); writes++; return result; };
+  const drafts = require("../lib/study-review-draft");
+  await assert.rejects(drafts.save(db, active, batch, [], "key", "draft", new AbortController().signal),
+    { code: "StudyClaimLost" });
+  assert.equal(writes, 0);
+});

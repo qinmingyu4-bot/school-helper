@@ -6,6 +6,8 @@
   background: var(--panel);
 }
 :root .workspace .tools-tabs {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px 24px;
   margin: 12px 28px 0;
   padding: 0;
@@ -13,6 +15,7 @@
 }
 :root .workspace .tools-tabs button,
 :root .workspace .community-tabs button {
+  flex: 0 0 auto;
   min-height: 44px;
   padding: 10px 0;
   border: 0;
@@ -98,7 +101,6 @@
 :root .workspace .community-intro h2 { font-size: 22px; font-weight: 550; }
 :root .workspace .community-intro p { font-size: 13px; }
 :root .workspace .community-tabs { gap: 24px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; flex-wrap: wrap; }
-:root .workspace .community-tabs button { flex: 0 0 auto; }
 :root .workspace .community-feed { gap: 0; }
 :root .workspace .community-layout :is(.community-post, .community-empty, .community-feed-status) {
   border: 0; border-bottom: 1px solid var(--line); border-radius: 0;

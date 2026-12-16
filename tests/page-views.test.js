@@ -55,3 +55,24 @@ test("classmates reads the current request form and keeps pending messages in th
   assert.doesNotMatch(classmatesPage(), /pending-a|preview-a|draft-a/);
   assert.match(classmatesPage(), /draft-b/);
 });
+
+test("tools route keeps the file library, editor, generation and notes mounts separate", () => {
+  const state = { tool: "notes" };
+  const { toolsPage, toolsWorkspaceHtml } = require("../public/tools-page")({
+    ...common, state, officeLibrary: { html: () => "library-view" },
+    officeTools: { supports: tool => tool === "docs", html: tool => "editor-" + tool },
+    creativeContext: () => state.tool, creativeTools: { videoEnabled: () => false, html: tool => "generate-" + tool }
+  });
+  assert.match(toolsPage(), /id="courseNotesSlot"/);
+  assert.doesNotMatch(toolsPage(), /data-tool="video"/);
+  state.tool = "docs";
+  state.toolView = "library";
+  assert.match(toolsWorkspaceHtml(), /library-view/);
+  assert.doesNotMatch(toolsWorkspaceHtml(), /editor-docs/);
+  state.toolView = "edit";
+  assert.match(toolsWorkspaceHtml(), /office-view-library[\s\S]+editor-docs/);
+  state.toolView = "generate";
+  assert.match(toolsWorkspaceHtml(), /generate-docs/);
+  state.tool = "cheatsheet";
+  assert.match(toolsPage(), /generate-cheatsheet/);
+});

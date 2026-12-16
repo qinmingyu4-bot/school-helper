@@ -702,19 +702,13 @@ section.page-header { height: auto; min-height: 54px; }
   gap: 12px;
   padding: 18px 28px 32px;
 }
-.tabs, .tools-tabs {
+.tabs {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
 }
-.tabs .active, .tools-tabs .active {
+.tabs .active {
   border-color: var(--green);
-}
-.tools-tabs {
-  margin: 16px 28px 0;
-}
-.tools-tabs button {
-  flex: 0 0 auto;
 }
 .inline-fields {
   display: grid;

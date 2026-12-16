@@ -10,6 +10,14 @@ const identities = [
   ["creator", "admin", "standard"]
 ];
 
+const directory = [
+  { id: "sample", updatedAt: "2026-05-04", sampleDocumentIds: [] },
+  { id: "archived", updatedAt: "2026-05-03", archivedAt: "2026-05-05" },
+  { id: "z", name: "Schedule & Deadlines", updatedAt: "2026-05-02", archivedAt: null, term: "Spring" },
+  { id: "a", name: "物理 / Physics", updatedAt: "2026-05-02", extra: { keep: true } },
+  { id: "old", name: "Past", updatedAt: "2025-05-02", archivedAt: "" }
+].map(course => ({ userId: "pro", ...course }));
+
 async function start() {
   // Only copy the entry script into the disposable directory. No repository .env is loaded.
   const path = require("node:path");
@@ -23,7 +31,8 @@ async function start() {
   for (const name of ["lib", "public", "node_modules"]) await fs.symlink(path.join(root, name), path.join(dir, name), "junction");
   process.chdir(dir);
   process.env.ADMIN_EMAILS = "creator@example.test";
-  await serve({}, ({ users, emailIndex, sessions }) => {
+  await serve({}, ({ users, emailIndex, sessions, courses }) => {
+    for (const course of directory) courses[course.id] = course;
     for (const [id, role, membershipTier] of identities) {
       const email = id + "@example.test";
       // The creator is identified by the server allowlist, not a stored admin role.
@@ -63,6 +72,7 @@ async function replay(t, base, password) {
 
   await t.test("anonymous and expired sessions keep the expected error and do not create a course", async () => {
     for (const id of [null, "expired"]) {
+      assert.deepEqual(await call(id, "courses?archived=true", 401), { error: "Please log in first." });
       assert.deepEqual(await call(id, "courses", 401, { name: "refused" }), { error: "Please log in first." });
       assert.deepEqual(await call(id, "me?view=workspace", 401), { error: "Please log in first." });
       assert.deepEqual(await call(id, "grade-planner", 401), { error: "登录已过期，请重新登录。" });
@@ -102,6 +112,18 @@ async function replay(t, base, password) {
       }
     });
   }
+  await t.test("directory keeps all fields and relative order, honors only the first archived flag and uses the session owner", async () => {
+    const [sample, archived, z, a, old] = directory;
+    for (const suffix of ["", "?archived=True", "?archived=1", "?archived=false&archived=true", "?limit=1&cursor=a&userId=student"]) {
+      assert.deepEqual(await call("pro", "courses" + suffix, 200), { courses: [z, a, old, sample] });
+    }
+    assert.deepEqual(await call("pro", "courses?archived=true&archived=false", 200), { courses: [archived] });
+    assert.deepEqual(await call("pro", "courses", 200), { courses: [z, a, old, sample] });
+    for (const actor of ["student", "plus", "delegate", "creator"]) {
+      assert.deepEqual(await call(actor, "courses?userId=pro", 200), { courses: [] });
+      assert.deepEqual(await call(actor, "courses?archived=true&userId=pro", 200), { courses: [] });
+    }
+  });
   await t.test("empty collections stay arrays, invalid writes leave them empty and courses remain scoped", async () => {
     const list = id => call(id, "courses", 200);
     const empty = { courses: [] };

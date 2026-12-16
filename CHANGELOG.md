@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Course directory query (22)
+
+- Extract only the authenticated course list read. Keep existing sorting, archive filtering, account isolation and one-time sample setup in private beta.
+
 ## Unreleased — Protect creator accounts (21-F2)
 
 - Prevent legacy tier updates to a different creator. Preserve documented self-service tier changes and keep role changes separate.

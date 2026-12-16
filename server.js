@@ -144,6 +144,11 @@ const inspectReleaseQueue = releaseInventory.createReleaseQueue({
   betaCatalogPath: process.env.BETA_RELEASE_CATALOG_FILE || undefined
 });
 const db = new StudyBridgeDatabase();
+const getCourseDirectory = require("./lib/course-directory").createCourseDirectoryHandler({
+  requireUser, sendJson,
+  listCourses: userId => db.listCourses(userId),
+  ensureSamples: privateBeta ? userId => require("./lib/sample-courses").ensureSampleCourses(db, userId) : null
+});
 const aiCosts = createAiCosts({ db });
 const loginAttempts = createLoginAttempts();
 const resetEmailRequests = createLoginAttempts();
@@ -3951,15 +3956,7 @@ if (directMessageMatch && method === "POST") {
     }
   }
 
-  if (url.pathname === "/api/courses" && method === "GET") {
-    const user = await requireUser(req, res);
-    if (!user) return;
-    const archived = url.searchParams.get("archived") === "true";
-    if (privateBeta && !archived) await require("./lib/sample-courses").ensureSampleCourses(db, user.id);
-    const courses = (await db.listCourses(user.id)).filter((course) => Boolean(course.archivedAt) === archived);
-    courses.sort((a, b) => Number(Boolean(a.sampleDocumentIds)) - Number(Boolean(b.sampleDocumentIds)));
-    return sendJson(res, 200, { courses });
-  }
+  if (url.pathname === "/api/courses" && method === "GET") return getCourseDirectory(req, res, url);
 
   if (url.pathname === "/api/courses" && method === "POST") {
     const user = await requireUser(req, res);

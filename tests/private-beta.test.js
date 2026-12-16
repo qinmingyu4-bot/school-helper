@@ -147,6 +147,35 @@ test("private beta protects the complete site and revokes existing access across
   const signedIn = cookie + "; " + appSession;
   assert.equal((await get("/app", signedIn)).status, 200);
   assert.equal((await api("/api/courses", { name: "Beta course" }, signedIn)).status, 201);
+  await t.test("beta archives do not seed samples and concurrent active reads seed only once", async () => {
+    const readBeta = async () => JSON.parse(await fs.readFile(path.join(dir, "beta.json"), "utf8"));
+    const archive = await get("/api/courses?archived=true", signedIn);
+    assert.equal(archive.status, 200);
+    assert.deepEqual(await archive.json(), { courses: [] });
+    assert.equal((await readBeta()).sampleCourseSeeds?.[registered.id], undefined);
+    const active = async () => {
+      const response = await get("/api/courses", signedIn);
+      assert.equal(response.status, 200);
+      return (await response.json()).courses;
+    };
+    const [first, parallel] = await Promise.all([active(), active()]);
+    assert.deepEqual(parallel, first);
+    assert.deepEqual(await active(), first);
+    assert.equal(first.length, 3);
+    assert.equal(first[0].name, "Beta course");
+    const data = await readBeta();
+    assert.equal(data.sampleCourseSeeds[registered.id], true);
+    const ids = new Set();
+    for (const course of first.slice(1)) {
+      assert.equal(course.sampleDocumentIds.length, 3);
+      for (const id of course.sampleDocumentIds) {
+        ids.add(id);
+        assert.equal(data.documents[id].courseId, course.id);
+        assert.equal(data.documents[id].userId, registered.id);
+      }
+    }
+    assert.equal(ids.size, 6);
+  });
   const readQueue = async (base, session) => {
     const response = await fetch(base + queueRoute, { headers: { cookie: session } });
     assert.equal(response.status, 200);

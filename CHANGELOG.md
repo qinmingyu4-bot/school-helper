@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Classmate write integrity (23E)
+
+- Keep classmate requests and message retries tied to the original participants. Commit attachments with their messages, reject stale read receipts and preserve same-ID sync events for reconnecting clients.
+
 ## Unreleased — Notebook writes and import recovery (23D)
 
 - Guard edits and page writes, prevent stale creation requests from reviving a deleted notebook, support an explicit draft copy and reconcile interrupted imports against saved originals.

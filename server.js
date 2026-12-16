@@ -46,7 +46,6 @@ const learningStyle = require("./public/learning-style");
 const appearance = require("./public/appearance");
 const chatSpaces = require("./public/chat-spaces");
 const uploadLimits = require("./public/upload-limits");
-const directAttachments = require("./lib/direct-message-attachments");
 
 async function getChatCourse(userId, courseId) {
   // A virtual, account-scoped space reuses durable chat storage without creating a course.
@@ -2260,6 +2259,11 @@ const noteWrites = require("./lib/note-writes").createNoteWrites({
   scheduleCourseName
 });
 
+const classmateWrites = require("./lib/classmate-writes").createClassmateWrites({
+  db, requireUser, readJson, sendJson, sendError, normalizeSbId, isValidSbId, normalizeEmail,
+  notifyClassmates, publicClassmate
+});
+
 async function routeApi(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
   const gradeUrl = new URL(req.url, "http://localhost");
@@ -3561,45 +3565,10 @@ async function routeApi(req, res) {
   return sendJson(res, 200, { classmates, candidates, school, requests });
 }
 
-if (url.pathname === "/api/classmates" && method === "POST") {
-  const user = await requireUser(req, res);
-  if (!user) return;
-  const body = await readJson(req);
-  const sbId = normalizeSbId(body.sbId ?? body.studentId);
-  const email = normalizeEmail(body.email);
-  if (sbId && !isValidSbId(sbId)) return sendError(res, 400, "Please enter a valid SB ID.");
-  if (!sbId && !email.includes("@")) return sendError(res, 400, "Please enter your classmate's SB ID.");
-  const peer = sbId ? await db.findUserBySbId(sbId) : await db.findUserByEmail(email);
-  if (!peer) return sendError(res, 404, sbId ? "No StudyBridge account was found for that SB ID." : "No StudyBridge account was found for that email.");
-  if (peer.id === user.id) return sendError(res, 400, "You cannot add yourself.");
-  const result = await db.requestClassmate(user.id, peer.id);
-  notifyClassmates([user.id, peer.id], result.connection?.id || "");
-  if (result.connection) return sendJson(res, result.request ? 201 : 200, {
-    status: "connected", request: result.request, classmate: await publicClassmate(result.connection, user.id)
-  });
-  const { request } = result;
-  return sendJson(res, result.created ? 201 : 200, {
-    status: "pending",
-    request: {
-      id: request.id,
-      status: request.status || "pending",
-      createdAt: request.createdAt
-    }
-  });
-}
+  if (url.pathname === "/api/classmates" && method === "POST") return classmateWrites.request(req, res);
 
 const classmateRequestMatch = url.pathname.match(/^\/api\/classmate-requests\/([^/]+)$/);
-if (classmateRequestMatch && method === "PATCH") {
-  const user = await requireUser(req, res);
-  if (!user) return;
-  const body = await readJson(req);
-  const action = String(body.action || "").toLowerCase();
-  if (action !== "accept" && action !== "ignore") return sendError(res, 400, "Please choose accept or ignore.");
-  const result = await db.respondClassmateRequest(user.id, classmateRequestMatch[1], action);
-  notifyClassmates([result.request.fromUserId, result.request.toUserId], result.connection?.id || "");
-  return sendJson(res, 200, { status: result.status, request: result.request,
-    ...(result.connection ? { classmate: await publicClassmate(result.connection, user.id) } : {}) });
-}
+  if (classmateRequestMatch && method === "PATCH") return classmateWrites.respond(req, res, classmateRequestMatch);
 
 const directAttachmentMatch = url.pathname.match(/^\/api\/classmates\/([^/]+)\/attachments\/([^/]+)$/);
 if (directAttachmentMatch && method === "GET") {
@@ -3612,7 +3581,7 @@ if (directAttachmentMatch && method === "GET") {
   const message = await db.getDirectMessage(connection.id, directAttachmentMatch[2]);
   if (!message?.attachments?.[Number(index)]) return sendError(res, 404, "Attachment not found.");
   let file;
-  try { file = await db.readDirectMessageAttachment(connection.id, message, Number(index)); } catch { return sendError(res, 404, "Attachment not found."); }
+  try { file = await db.readDirectMessageAttachment(connection.id, message, Number(index), { connection, userId: user.id }); } catch { return sendError(res, 404, "Attachment not found."); }
   if (!file?.base64) return sendError(res, 404, "Attachment not found.");
   const bytes = Buffer.from(file.base64, "base64");
   const inline = file.kind === "image" && url.searchParams.get("download") !== "1";
@@ -3644,37 +3613,9 @@ if (directMessageMatch && method === "GET") {
 }
 
 const directMessageReadMatch = url.pathname.match(/^\/api\/classmates\/([^/]+)\/read$/);
-if (directMessageReadMatch && method === "POST") {
-  const user = await requireUser(req, res);
-  if (!user) return;
-  const connection = await db.getClassmate(user.id, directMessageReadMatch[1]);
-  if (!connection) return sendError(res, 404, "Classmate chat not found.");
-  const body = await readJson(req);
-  if (!Array.isArray(body.messageIds) || body.messageIds.length > 10000 || body.messageIds.some((id) => typeof id !== "string" || id.length > 100)) {
-    return sendError(res, 400, "Please provide valid message IDs.");
-  }
-  const markedCount = await db.markDirectMessagesRead(connection.id, user.id, body.messageIds);
-  const messages = await db.listDirectMessages(connection.id, Infinity);
-  const unreadCount = messages.filter((message) => message.senderId !== user.id && !message.readAt).length;
-  if (markedCount) notifyClassmates([user.id], connection.id);
-  return sendJson(res, 200, { markedCount, unreadCount });
-}
+  if (directMessageReadMatch && method === "POST") return classmateWrites.markRead(req, res, directMessageReadMatch);
 
-if (directMessageMatch && method === "POST") {
-  const user = await requireUser(req, res);
-  if (!user) return;
-  const connection = await db.getClassmate(user.id, directMessageMatch[1]);
-  if (!connection) return sendError(res, 404, "Classmate chat not found.");
-  const body = await readJson(req, directAttachments.requestBytes);
-  const content = String(body.content || "").trim().slice(0, 1200);
-  const attachments = directAttachments.normalize(body.attachments);
-  if (!content && !attachments.length) return sendError(res, 400, "请填写消息或选择图片、文件。");
-  if (body.clientId !== undefined && (typeof body.clientId !== "string" || !/^[A-Za-z0-9_-]{8,100}$/.test(body.clientId))) return sendError(res, 400, "Invalid message identity.");
-  const message = await db.sendDirectMessage({ chatId: connection.id, senderId: user.id, content, attachments, clientId: body.clientId });
-  notifyClassmates(connection.userIds, connection.id, message);
-  return sendJson(res, 201, { message: { id: message.id, content: message.content, createdAt: message.createdAt, senderId: message.senderId,
-    ...(message.attachments ? { attachments: message.attachments } : {}), mine: true } });
-}
+  if (directMessageMatch && method === "POST") return classmateWrites.send(req, res, directMessageMatch);
 
   if (url.pathname === "/api/schedule/items" && method === "GET") {
     const user = await requireUser(req, res);

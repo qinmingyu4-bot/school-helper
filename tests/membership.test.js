@@ -76,6 +76,9 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
   const legacyAdmin = { id: "legacy-co-admin", email: "legacy-co-admin@example.test", role: "admin", membershipTier: "plus" };
   const legacyAdminToken = crypto.createHmac("sha256", secret).update("legacy-admin-session").digest("hex");
   const seed = JSON.parse(await fs.readFile(file, "utf8"));
+  const peer = { id: "peer", email: "peer@example.test", role: "student", membershipTier: "plus", profile: { sbId: "Peer0001" } };
+  seed.users[peer.id] = peer;
+  seed.emailIndex[peer.email] = peer.id;
   seed.users[legacyAdmin.id] = legacyAdmin;
   seed.emailIndex[legacyAdmin.email] = legacyAdmin.id;
   seed.sessions[legacyAdminToken] = { tokenHash: legacyAdminToken, userId: legacyAdmin.id, expiresAt: Date.now() + 3600000 };
@@ -86,7 +89,7 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
   await fs.writeFile(releaseCatalog, JSON.stringify([pending]));
   const child = spawn(process.execPath, ["--require", "./tests/fixtures/membership-google.js", "server.js"], {
     cwd: path.resolve(__dirname,".."), env: { ...process.env, BETA_RELEASE_CATALOG_FILE: releaseCatalog, NODE_ENV:"test",PORT:"0",STUDYBRIDGE_DB:"local",LOCAL_DB_FILE:file,LOCAL_DB_BACKUP_DISABLED:"true",
-      REQUIRE_INVITE_CODE:"true", REQUIRE_EMAIL_VERIFICATION:"false",ADMIN_EMAILS:"admin@example.test",OWNER_INVITE_CODE:"bootstrap-plus-owner", SESSION_SECRET:secret,
+      REQUIRE_INVITE_CODE:"true", REQUIRE_EMAIL_VERIFICATION:"false",ADMIN_EMAILS:"admin@example.test,PEER@example.test",OWNER_INVITE_CODE:"bootstrap-plus-owner", SESSION_SECRET:secret,
       GOOGLE_CLIENT_ID:"fixture-client",GOOGLE_CLIENT_SECRET:"fixture-secret",GOOGLE_REDIRECT_URI:"http://localhost/api/auth/google/callback",APP_BASE_URL:"http://localhost",
       OPENAI_API_KEY:"",SMTP_HOST:"",SMTP_USER:"",SMTP_PASS:"" },stdio:["ignore","pipe","pipe"]
   });
@@ -294,6 +297,24 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     const reused=await request("/api/me/membership/redeem",{userId:other.data.user.id,inviteCode:invite.code},other.cookie,"POST",{"x-csrf-token":otherStatus.data.membership.csrfToken});assert.equal(reused.status,400);
     const signedIn=await google("login-then-upgrade",{mode:"login"});const after=(await request("/api/me",undefined,signedIn.cookie)).data.user;assert.equal(after.id,account.id);assert.equal(after.membershipTier,"plus");
   });
+  await t.test("both update formats protect other creators, even on retries and mixed requests", async () => {
+    const overview = await request("/api/admin/overview", undefined, admin.cookie);
+    const headers = { "x-csrf-token": overview.data.membershipCsrfToken };
+    const actorId = admin.data.user.id;
+    const update = (id, values) => request(`/api/admin/users/${id}/membership`, { actorId, ...values }, admin.cookie, "PATCH", headers);
+    const before = JSON.parse(await fs.readFile(file, "utf8")).users[peer.id];
+    const legacy = { membershipTier: "standard", expectedTier: "plus" };
+    const current = { accessLevel: "standard", expectedLevel: "plus" };
+    for (const values of [current, legacy, { ...legacy, membershipTier: "plus" }, { ...legacy, ...current }]) {
+      const denied = await update(peer.id, values);
+      assert.equal(denied.status, 403);
+      assert.equal(denied.data.error, "管理员身份受保护。");
+    }
+    assert.equal((await update(peer.id, { ...legacy, actorId: peer.id })).status, 409);
+    assert.equal((await update(actorId, current)).status, 403);
+    assert.equal((await update(actorId, { ...legacy, ...current })).status, 403);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, "utf8")).users[peer.id], before);
+  });
   await t.test("only admins can adjust memberships; downgrades override historical invitations while preserving sessions, roles and learning data",async()=>{
     const route=`/api/admin/users/${oldId}/membership`;
     const before=JSON.parse(await fs.readFile(file,"utf8")).users[oldId];
@@ -323,6 +344,8 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     assert.equal((await modify()).data.changed,false,"Repeat admin downgrade is idempotent");
     const restored=await modify({membershipTier:"plus",expectedTier:"standard"});assert.equal(restored.status,200);assert.equal(restored.data.user.membershipTier,"plus");
     const self=await request(`/api/admin/users/${admin.data.user.id}/membership`,{...body,membershipTier:"standard",expectedTier:"plus"},admin.cookie,"PATCH",{"x-csrf-token":token});assert.equal(self.status,200);assert.equal(self.data.user.role,"admin");
+    assert.equal(self.data.changed, true);
+    assert.equal(self.data.user.membershipTier, "standard");
     assert.equal((await request("/api/admin/overview",undefined,admin.cookie)).status,200,"Changing own membership never removes administrator access");
   });
   await t.test("only the creator can assign or remove Pro and Plus invites cannot replace it", async () => {
@@ -423,16 +446,16 @@ for (const mode of ["local","dynamodb"]) test(`${mode}: admin membership adjustm
   if(cloud) await cloud.store.put("USER#invited","PROFILE","user",original);
   else await db.local.write(state=>{state.users.invited=original;state.emailIndex[original.email]=original.id;});
   assert.equal(membershipTier(await db.getUser(original.id)),"plus");
-  await Promise.all([db.setUserMembership(original.id,"standard","creator","plus"),db.updateUser(original.id,{name:"Concurrent name"})]);
+  await Promise.all([db.setUserMembership(original.id,"standard","creator","plus",[]),db.updateUser(original.id,{name:"Concurrent name"})]);
   const saved=await db.getUser(original.id);assert.equal(membershipTier(saved),"standard");assert.equal(saved.name,"Concurrent name");
   for(const key of ["role","passwordHash","passwordVersion","googleSub","profile","preferences","inviteCode","legacy"]) assert.deepEqual(saved[key],original[key]);
   assert.equal(saved.membershipUpdatedBy,"creator");assert.equal(saved.membershipSource,"admin");
   if(mode==="local"){db.local.state=null;assert.equal(membershipTier(await db.getUser(original.id)),"standard");}
-  const repeat=await db.setUserMembership(original.id,"standard","another-admin","plus");assert.equal(repeat.changed,false);assert.equal(repeat.user.membershipUpdatedBy,"creator");
-  await assert.rejects(db.setUserMembership(original.id,"plus","creator","plus"),{statusCode:409});
-  await assert.rejects(db.setUserMembership(original.id,"invalid","creator","standard"),{statusCode:400});
-  const raised=await db.setUserMembership(original.id,"plus","creator","standard");assert.equal(raised.user.membershipTier,"plus");
-  await db.setUserMembership(original.id,"standard","creator","plus");
+  const repeat=await db.setUserMembership(original.id,"standard","another-admin","plus",[]);assert.equal(repeat.changed,false);assert.equal(repeat.user.membershipUpdatedBy,"creator");
+  await assert.rejects(db.setUserMembership(original.id,"plus","creator","plus",[]),{statusCode:409});
+  await assert.rejects(db.setUserMembership(original.id,"invalid","creator","standard",[]),{statusCode:400});
+  const raised=await db.setUserMembership(original.id,"plus","creator","standard",[]);assert.equal(raised.user.membershipTier,"plus");
+  await db.setUserMembership(original.id,"standard","creator","plus",[]);
   const coAdmin = await db.setUserAccess(original.id, "co-admin", "creator", "standard", []);
   assert.equal(coAdmin.user.role, "co-admin");
   assert.equal(coAdmin.user.membershipTier, "plus");
@@ -453,10 +476,52 @@ for (const mode of ["local","dynamodb"]) test(`${mode}: admin membership adjustm
   assert.equal((await db.setUserAccess(original.id, "standard", "creator", "pro", [])).changed, true);
   const invite=await db.createInvite({id:"new-valid",code:"NEW-VALID",active:true,uses:0});
   const redeemed=await db.redeemMembershipInvite(original.id,invite);assert.equal(redeemed.user.membershipTier,"plus");assert.equal(redeemed.user.membershipSource,"invitation");
-  await db.setUserMembership(original.id,"standard","creator","plus");
+  await db.setUserMembership(original.id,"standard","creator","plus",[]);
   if(mode==="local"){
     const before=await fs.readFile(db.local.file,"utf8");db.local.save=async()=>{throw new Error("disk full");};
-    await assert.rejects(db.setUserMembership(original.id,"plus","creator","standard"),/disk full/);
+    await assert.rejects(db.setUserMembership(original.id,"plus","creator","standard",[]),/disk full/);
     assert.equal(membershipTier(await db.getUser(original.id)),"standard");assert.equal(await fs.readFile(db.local.file,"utf8"),before);
   }
+});
+
+for (const mode of ["local", "dynamodb"]) test(mode + ": membership changes guard the effective creator before any write", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sb-tier-target-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const db = new StudyBridgeDatabase();
+  db.local.file = path.join(dir, "db.json");
+  const cloud = mode === "dynamodb" ? memoryDynamo() : null;
+  db.dynamo = cloud?.store || null;
+  const target = { id: "peer", email: "PEER@example.test", role: "student", membershipTier: "plus", betaRoleVersion: "keep" };
+  const creators = ["peer@example.test"];
+  if (cloud) await db.dynamo.put("USER#peer", "PROFILE", "user", target);
+  else await db.local.write(state => { state.users.peer = target; });
+  const save = cloud ? t.mock.method(db.dynamo, "transactPut") : t.mock.method(db.local, "save");
+  for (const tier of ["standard", "plus"]) {
+    await assert.rejects(db.setUserMembership("peer", tier, "actor", "plus", creators), { statusCode: 403 });
+    await assert.rejects(db.setUserAccess("peer", tier, "actor", "plus", creators), { statusCode: 403 });
+  }
+  assert.equal(save.mock.callCount(), 0);
+  assert.deepEqual(await db.getUser("peer"), target);
+  const self = await db.setUserMembership("peer", "standard", "peer", "plus", creators);
+  assert.equal(self.changed, true);
+  assert.equal(self.user.role, "student");
+  assert.equal(self.user.betaRoleVersion, "keep");
+  assert.equal(save.mock.callCount(), 1);
+});
+
+test("DynamoDB retry checks the newly read target before attempting another tier write", async () => {
+  const db = new StudyBridgeDatabase();
+  const { store, calls } = memoryDynamo();
+  db.dynamo = store;
+  const original = { id: "target", email: "old@example.test", role: "student", membershipTier: "plus" };
+  const concurrent = { ...original, email: "creator@example.test" };
+  await store.put("USER#target", "PROFILE", "user", original);
+  const commit = store.transactPut.bind(store);
+  store.transactPut = async items => {
+    await store.put("USER#target", "PROFILE", "user", concurrent);
+    return commit(items);
+  };
+  await assert.rejects(db.setUserMembership("target", "standard", "actor", "plus", [concurrent.email]), { statusCode: 403 });
+  assert.equal(calls.filter(c => c.target === "TransactWriteItems").length, 1);
+  assert.deepEqual(await db.getUser("target"), concurrent);
 });

@@ -3426,7 +3426,7 @@ async function routeApi(req, res) {
     }
     const result = Object.hasOwn(body, "accessLevel")
       ? await db.setUserAccess(membershipMatch[1], body.accessLevel, auth.user.id, body.expectedLevel, adminEmails())
-      : await db.setUserMembership(membershipMatch[1], body.membershipTier, auth.user.id, body.expectedTier);
+      : await db.setUserMembership(membershipMatch[1], body.membershipTier, auth.user.id, body.expectedTier, adminEmails());
     return sendJson(res, 200, { user: publicUser(withEffectiveRole(result.user)), changed: result.changed }, { "cache-control": "private, no-store" });
   }
 

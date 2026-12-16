@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Protect creator accounts (21-F2)
+
+- Prevent legacy tier updates to a different creator. Preserve documented self-service tier changes and keep role changes separate.
+
 ## Unreleased — Password consistency (21-F1)
 
 - Apply the same 8–128 limit to new passwords at signup, reset and in settings. Reject long pasted passwords without silently shortening them. Preserve existing login and verified email recovery.

@@ -980,14 +980,19 @@ Plus membership with standard user permissions. Co-admins themselves have no
 weekly AI allowance cap, and their provider usage still appears in creator cost
 reports. Permission roles remain independent of membership tier.
 
-In **开发者端 → 用户**, show ordinary/Plus badges and counts, with a per-user
-**设为 Plus / 设为普通用户** button. `PATCH /api/admin/users/:id/membership`
-requires an administrator session, the admin-overview CSRF token, current actor ID,
-a valid target tier and expected current tier. Atomic local/DynamoDB updates retain
-credentials, Google bindings, roles, SB IDs, invitation history and learning data;
-stale decisions return a conflict instead of overwriting a newer classification.
-Record the last membership change source/time/actor privately. Administrators can
-change their own membership without changing their administrator permission.
+In **开发者端 → 用户**, the current console uses `accessLevel` and
+`expectedLevel` to manage Standard, Plus, Pro and Co-admin. Creator accounts
+are protected, including the actor. The legacy `membershipTier` and
+`expectedTier` pair only changes Standard/Plus membership. Creators may
+still change their own tier this way, never another creator's. It cannot
+change a role. If both formats are supplied, the current format takes priority.
+
+`PATCH /api/admin/users/:id/membership` requires an administrator session,
+the admin-overview CSRF token, matching actor ID and expected classification.
+On every atomic write attempt the latest account is checked against the
+creator list. Preserve credentials, Google bindings, SB IDs, invitation history
+and learning data. Reject stale decisions, and record the last change
+source, time and actor privately.
 A downgraded user may still redeem a new valid code; historical codes remain spent.
 
 User-side badges and open Settings update when membership is read or the existing

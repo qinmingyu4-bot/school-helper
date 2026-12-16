@@ -73,7 +73,7 @@ test("HTTP allowance is private, meters both chat transports, blocks exhausted a
   const blockedStream = await req(chat, alice.cookie, { message: "Explain limits", mode: "guided", stream: true }, { accept: "text/event-stream" });
   assert.match(await blockedStream.text(), /暂时无法开始新的 AI 请求/);
   assert.equal((await (await req("/api/me/ai-usage", bob.cookie)).json()).usage.usedUsd, 0);
-  await stop(); await db.setUserMembership(alice.user.id, "plus", "owner", "standard"); await start();
+  await stop(); await db.setUserMembership(alice.user.id, "plus", "owner", "standard", ["owner@example.test"]); await start();
   const upgraded = (await (await req("/api/me/ai-usage", alice.cookie)).json()).usage;
   assert.equal(upgraded.limitUsd, 2); assert.equal(upgraded.usedUsd, 0.5); assert.equal(upgraded.remainingUsd, 1.5);
   assert.equal(upgraded.resetsAt, usage.resetsAt);

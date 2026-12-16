@@ -298,6 +298,9 @@
     find(".ds-cite").onclick = () => {
       const value = selection(editorOf(host));
       if (!value) return notice(t("先选中论文里的文字。", "Select text in the paper first."));
+      // Store the source independently from the live selection. Returning to
+      // the editor and typing must not overwrite the quoted paragraph.
+      value.editor.commands.setTextSelection(value.to);
       showQuote(value);
       notice(t("发送后，选文将保存在当前对话中。", "Sending saves this excerpt in the selected chat."));
       input.focus();

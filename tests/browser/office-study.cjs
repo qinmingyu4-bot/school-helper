@@ -50,6 +50,7 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
       await editor.press("Control+a");
       await page.locator(".ds-cite").click();
       await page.locator(".ds-quote").waitFor();
+      assert.equal(await editor.evaluate(el => el.editor.state.selection.empty), true);
       await input.fill(question);
       await send.click();
       await page.waitForFunction(() => document.querySelector(".docs-study form textarea").value === "");
@@ -62,8 +63,9 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     await page.locator('[data-office="undo"]').click();
     assert.equal(await editor.textContent(), "Original statement.");
     await ask("Check evidence");
-    await editor.press("Control+End");
+    await editor.focus();
     await editor.pressSequentially(" Extra");
+    assert.equal(await editor.textContent(), "Original statement. Extra");
     await page.locator(".ds-answer").last().locator("button").first().click();
     assert.equal(await page.locator(".docs-study dialog").isVisible(), false);
     assert.equal(await editor.textContent(), "Original statement. Extra");

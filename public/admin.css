@@ -1,3 +1,24 @@
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.status-grid div {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  background: #fff;
+}
+.status-grid span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+@media (max-width: 900px) {
+  .status-grid { grid-template-columns: 1fr; }
+}
 .status-panel .status-grid > div { min-width: 0; overflow-wrap: anywhere; }
 /* Health colors convey status, independently of the user's decorative theme. */
 .status-panel .status-grid > div > span.green { background: #2c8067; }
@@ -38,8 +59,10 @@
 .admin-invite-form label { min-width: 0; font-size: 13px; }
 .admin-invite-form input, .admin-invite-form select { min-width: 0; height: 44px; }
 .admin-invite-form button { min-height: 44px; white-space: nowrap; }
+.user-row > *, .invite-row > * { min-width: 0; }
 .admin-management .invite-row, .admin-management .user-row {
   display: grid;
+  overflow-wrap: anywhere;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px;

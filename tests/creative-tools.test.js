@@ -144,7 +144,7 @@ test("cheatsheet cannot submit without an available course", async () => {
 test("remembered tools course takes priority over study course and falls back after course deletion", () => {
   const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
   const start = source.indexOf("  function creativeContext() {");
-  const end = source.indexOf("  function adminPage()", start);
+  const end = source.indexOf("  const { adminPage,", start);
   const saved = new Map([["studybridge.cheatsheetCourse.alice", "econ"]]);
   const state = { user: { id: "alice" }, tool: "cheatsheet", activeCourseId: "math", courses: [{ id: "math" }, { id: "econ" }] };
   const context = vm.createContext({ ui: require("../public/i18n"), state, localStorage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },

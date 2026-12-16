@@ -810,43 +810,10 @@ section.page-header { height: auto; min-height: 54px; }
   padding: 8px;
 }
 .slide-body { min-height: 170px; margin-top: 10px; }
-.status-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-.status-grid div {
-  display: grid;
-  gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px;
-  background: #fff;
-}
-.status-grid span {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
 .green { background: var(--green); }
 .orange { background: var(--warn); }
 .red { background: var(--danger); }
-.invite-row, .user-row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 8px;
-  align-items: center;
-  padding: 12px;
-  margin-top: 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-}
-.user-row {
-  grid-template-columns: 1fr auto auto auto;
-}
-.card, .user-row > *, .invite-row > * { min-width: 0; }
-.user-row, .invite-row { overflow-wrap: anywhere; }
+.card { min-width: 0; }
 .busy, .toast {
   position: fixed;
   right: 18px;
@@ -864,9 +831,7 @@ section.page-header { height: auto; min-height: 54px; }
   .app-shell { grid-template-columns: 1fr; }
   .sidebar { position: relative; height: auto; }
   .two-col { grid-template-columns: 1fr; }
-  .status-grid { grid-template-columns: 1fr; }
   .composer { position: static; }
-  .user-row, .invite-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .study-workspace .chat-area { padding: 16px 16px 0; }
   .message.user > div { max-width: calc(100% - 38px); }
 }

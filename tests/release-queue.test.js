@@ -34,7 +34,7 @@ test("read live deployments on subsequent checks and distinguish missing evidenc
 
 test("Co-admin console renders the pending report and rechecks it independently of Plus grants", async () => {
   const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
-  const section = source.slice(source.indexOf("  function adminInvitesHtml("), source.indexOf("  function confirmInviteDeletion("));
+  const section = source.slice(source.indexOf("  let releaseQueueView ="), source.indexOf("  function confirmInviteDeletion("));
   const state = { user: { id: "delegate", role: "co-admin" }, mode: "admin", admin: { quota: { remaining: 0, limit: 3 } } };
   let pending = [catalog[0]];
   const context = require("node:vm").createContext({
@@ -46,6 +46,7 @@ test("Co-admin console renders the pending report and rechecks it independently 
     }
   });
   require("node:vm").runInContext(section, context);
+  context.adminPage = require("../public/admin-page")(context).adminPage;
   await context.refreshReleaseQueue();
   const html = context.adminPage();
   assert.ok(html.includes(catalog[0].title[0]));
@@ -59,7 +60,7 @@ test("Co-admin console renders the pending report and rechecks it independently 
 
 test("open review panels refresh quietly and ignore a read started before a local change", async () => {
   const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
-  const section = source.slice(source.indexOf("  let releaseQueueView ="), source.indexOf("  function adminPage("));
+  const section = source.slice(source.indexOf("  let releaseQueueView ="), source.indexOf("  function confirmInviteDeletion("));
   const state = { user: { id: "reviewer" }, mode: "admin" };
   const document = { hidden: false, activeElement: null };
   let rendered = "";

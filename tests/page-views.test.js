@@ -76,3 +76,18 @@ test("tools route keeps the file library, editor, generation and notes mounts se
   state.tool = "cheatsheet";
   assert.match(toolsPage(), /generate-cheatsheet/);
 });
+
+test("the same console view rechecks access on each render without losing the release queue", () => {
+  const state = { user: { role: "co-admin" }, admin: { quota: { remaining: 1, limit: 3 } } };
+  const { adminPage } = require("../public/admin-page")({
+    ...common, state, isAdmin: () => state.user.role === "admin",
+    adminUsage: { html: () => "usage-view" }, feedbackView: { html: () => "feedback-view" },
+    releaseQueueHtml: () => "queue-view"
+  });
+  assert.match(adminPage(), /queue-view/);
+  assert.doesNotMatch(adminPage(), /usage-view|id="inviteRole"|id="adminUsersTitle"/);
+  state.user.role = "admin";
+  assert.match(adminPage(), /id="adminUsersTitle"/);
+  assert.match(adminPage(), /id="inviteRole"/);
+  assert.match(adminPage(), /queue-view[\s\S]+usage-view/);
+});

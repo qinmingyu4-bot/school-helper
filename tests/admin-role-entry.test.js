@@ -1,15 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const vm = require("node:vm");
 const ui = require("../public/i18n");
+const createAdminPage = require("../public/admin-page");
 
-const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
-const control = source.slice(source.indexOf("  const managedLevel ="), source.indexOf("  function adminInvitesHtml"));
 function renderControl(user, accountManagementUrl) {
-  return vm.runInNewContext(control + "\nuserLevelControl(user)", {
-    user, state: { admin: { accountManagementUrl } }, ui, esc: String
-  });
+  return createAdminPage({ state: { admin: { accountManagementUrl } }, ui, esc: String }).userLevelControl(user);
 }
 
 test("main user rows expose all account levels and protect the creator", () => {

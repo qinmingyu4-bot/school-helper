@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Bilingual course selection (23F-8)
+
+- Read English lecture and chapter lists with a final comma and ranges using “through”. Keep question and page counts separate from the requested units in chat and PDF CheatSheets.
+
 ## Unreleased — Chinese lecture and chapter ranges (23F-7)
 
 - Include middle units in full and abbreviated Chinese ranges for Study chat and PDF CheatSheets. Keep chapters separate from lectures, distinguish lists from ranges, and identify missing units.

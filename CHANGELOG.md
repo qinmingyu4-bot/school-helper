@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Schedule write isolation (23C)
+
+- Keep canceled extractions out of the write queue, deduplicate imports by course and reject retry conflicts that would recreate a removed schedule item.
+
 ## Unreleased — Chat delivery and study tasks (23B)
 
 - Commit guarded messages and files together, reconcile lost acknowledgments by ID, validate active task attempts and limit deletion to their own materials.

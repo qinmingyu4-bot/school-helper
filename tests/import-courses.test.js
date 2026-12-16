@@ -81,3 +81,40 @@ test("Dynamo extracted courses use bounded atomic transactions and guard concurr
   assert.ok(sizes.every((size) => size <= 81));
   assert.equal((await db.ensureImportedCourses("alice", names)).createdCourses.length, 0);
 });
+
+test("closing extraction while the local writer is queued prevents new courses", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "schedule-queue-"));
+  t.after(() => fs.rm(dir, { force: true, recursive: true }));
+  const db = new StudyBridgeDatabase(), controller = new AbortController();
+  db.dynamo = null;
+  db.local.file = path.join(dir, "db.json");
+  let unlock;
+  const block = new Promise(resolve => { unlock = resolve; });
+  const earlier = db.local.write(() => block, { skipSave: () => true });
+  const pending = db.ensureImportedCourses("student", ["MAT137Y1"], "Fall", { signal: controller.signal });
+  controller.abort();
+  unlock();
+  await earlier;
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.deepEqual(await db.listCourses("student"), []);
+});
+
+test("cancellation before a cloud commit or between batches stops new writes without undoing a saved batch", async () => {
+  for (const when of ["ready", "committed"]) {
+    const db = new StudyBridgeDatabase(), controller = new AbortController(), saved = [];
+    db.dynamo = {
+      get: async () => null,
+      query: async () => { if (when === "ready") controller.abort(); return saved; },
+      transactPut: async writes => {
+        saved.push(...writes.filter(w => w.type === "course").map(w => w.data));
+        if (when === "committed") controller.abort();
+      }
+    };
+    const names = Array.from({ length: 81 }, (_, i) => "BIO" + (100 + i));
+    await assert.rejects(db.ensureImportedCourses("student", names, "Fall", { signal: controller.signal }), { name: "AbortError" });
+    assert.equal(saved.length, when === "ready" ? 0 : 80);
+    const retry = await db.ensureImportedCourses("student", names, "Fall");
+    assert.equal(retry.createdCourses.length, when === "ready" ? 81 : 1);
+    assert.equal(new Set(saved.map(row => row.name)).size, 81);
+  }
+});

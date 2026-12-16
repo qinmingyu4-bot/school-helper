@@ -101,8 +101,15 @@ for (const mode of ["local", "dynamodb"]) test(`${mode}: batches change only own
   assert.equal((await db.listMessages("alice", "stats")).length, 1);
   if (mode === "dynamodb") {
     const deletion = memory.calls.filter((call) => call.target === "TransactWriteItems").at(-1);
-    assert.equal(deletion.body.TransactItems.length, 2);
-    assert.ok(deletion.body.TransactItems.every((item) => item.Delete.ConditionExpression === "#data = :expected"));
+    const operations = deletion.body.TransactItems;
+    assert.equal(operations.length, 3);
+    const removed = operations.filter(item => item.Delete).map(item => item.Delete);
+    assert.deepEqual(removed.map(op => op.Key.sk.S).sort(), ["COURSE#planner#DOC#b", "COURSE#stats#DOC#a"]);
+    assert.ok(removed.every(op => op.Key.pk.S === "USER#alice" && op.ConditionExpression === "#data = :expected"));
+    const version = operations.find(item => item.Put).Put.Item;
+    assert.equal(version.pk.S, "USER#alice");
+    assert.equal(version.sk.S, "SCHEDULE#IMPORT");
+    assert.ok(JSON.parse(version.data.S).version);
   }
 });
 

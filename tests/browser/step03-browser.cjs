@@ -9,7 +9,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 
-async function serve(messages = {}) {
+async function serve(messages = {}, seed) {
   const root = process.cwd();
   await assert.rejects(fs.lstat(path.join(root, ".env")), {code:"ENOENT"});
   // Keep the real HTTP stack. Block outbound connections and only bind loopback.
@@ -29,7 +29,9 @@ async function serve(messages = {}) {
       profile:{sbId:id.padEnd(8,"0")}, membershipTier:"standard"};
     emailIndex[email] = id;
   }
-  await fs.writeFile(process.env.LOCAL_DB_FILE, JSON.stringify({users,emailIndex,sessions:{},courses:{},documents:{},messages}),
+  const data = { users, emailIndex, sessions:{}, courses:{}, documents:{}, messages };
+  if (seed) seed(data);
+  await fs.writeFile(process.env.LOCAL_DB_FILE, JSON.stringify(data),
     {flag:"wx",mode:0o600});
   require(path.join(root, "server.js"));
 }

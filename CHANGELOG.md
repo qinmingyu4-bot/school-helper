@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — API compatibility checks
+
+- Record existing route behavior and add isolated HTTP regression tests for roles, expired sessions, empty results, rejected changes, concurrent grants and partial schedule imports. No runtime changes.
+
 ## Unreleased — Grade planner loading
 
 - Open the embedded planner on demand in a single versioned request. Show progress immediately and allow retry without reloading the workspace. Keep the standalone grade page unchanged.

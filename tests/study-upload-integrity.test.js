@@ -178,3 +178,90 @@ test("file picker keeps distinct files with matching metadata and leaves the dra
   assert.equal(state.uploadFiles.length, 2);
   assert.equal(state.uploadFiles[1], files[1]);
 });
+
+test("an explicit request for all attachments keeps an earlier upload when a new one arrives", { timeout: 30000 }, async t => {
+  const { chat } = await fixture(t);
+  const old = "opportunity cost ".repeat(4200) + "EVIDENCE_END_OLD";
+  const next = "opportunity cost details ".repeat(900) + "EVIDENCE_END_NEW";
+  await chat({ message: "阅读", attachments: [file("old.txt", old)] });
+  const sources = await chat({ message: "请总结所有附件", attachments: [file("new.txt", next)] });
+  assert.ok(sources.includes(old) && sources.includes(next));
+  assert.ok(!sources.includes("Selection only"));
+});
+
+test("when search has no hits, references stay unique across same-name uploads and course records", async () => {
+  const first = { name: "same.txt", text: "first ".repeat(7300) };
+  const second = { name: first.name, text: "next ".repeat(5000) };
+  for (const input of [
+    { attachments: [first, second, first], currentAttachments: [first], message: "读读" },
+    { documents: [{ id: "a", title: "a.txt", text: first.text }, { id: "b", title: "b.txt", text: second.text }], message: "a.txt" }
+  ]) {
+    for (const retrieve of [async () => [], async () => { throw Error("offline"); }]) {
+      const { materialContext } = await prepareStudyInput({ ...input, retrieve });
+      assert.ok(materialContext.includes(first.text) && materialContext.includes(second.text));
+      const ids = [...materialContext.matchAll(/source reference: (\w+)/g)].map(m => m[1]);
+      assert.deepEqual(ids, input.documents ? ["C1", "C2"] : ["A1", "A2"]);
+    }
+  }
+});
+
+test("ten saved attachments that fit in eight passes are read completely without extra calls", async () => {
+  const files = Array.from({ length: 10 }, (_, i) => ({ name: i + ".txt", text: String(i).repeat(62000) }));
+  const received = [];
+  const result = await prepareStudyInput({
+    attachments: files, message: "review all attachments", retrieve: async () => [],
+    read: async ([, user]) => {
+      received.push(JSON.parse(user.content).source.split("\n").filter(line => /^\d+$/.test(line)).join(""));
+      return "read";
+    }
+  });
+  assert.match(result.notice, /processed.*sections/);
+  assert.equal(received.length, 6);
+  assert.ok(received.join("") === files.map(file => file.text).join(""));
+});
+
+test("follow-ups keep the original PDF and disclose omitted figures in both the model request and reply", { timeout: 30000 }, async t => {
+  const { post, course } = await fixture(t);
+  const pdf = file("paper.pdf", await fs.readFile(path.join(__dirname, "fixtures/schedule-full.pdf")));
+  const slides = new (require("pptxgenjs"))();
+  const data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5X8AAAAASUVORK5CYII=";
+  for (let i = 0; i < 10; i++) {
+    const slide = slides.addSlide();
+    slide.addImage({ data, x: 0, y: 0, w: 1, h: 1 });
+    slide.addText("Example " + i, { x: 0, y: 1, w: 3, h: 1 });
+  }
+  const deck = file("slides.pptx", await slides.write({ outputType: "nodebuffer" }));
+  for (const body of [
+    { message: "请看两份文件", attachments: [pdf, deck] },
+    { message: "继续总结刚才上传的资料" }, { message: "总结所有附件" },
+    { message: "结合 paper.pdf 讲解最新课件", attachments: [deck] }
+  ]) {
+    const { messages } = await post(course + "/chat", body);
+    const answer = messages[1].content;
+    assert.match(answer, /^部分附件或原图未能完整读取/);
+    const parts = JSON.parse(answer.slice(answer.indexOf("{"))).messages.at(-1).content;
+    assert.ok(parts.some(p => p.type === "file" && p.file.file_data === pdf.fileData.replace("application/octet-stream", "application/pdf")));
+    assert.match(parts[0].text, /originals unavailable in this request:\n\["slides.pptx \(some embedded images unavailable\)"\]/);
+  }
+});
+
+test("an unreadable upload remains flagged on follow-up and explicit selection", { timeout: 30000 }, async t => {
+  const { post, course } = await fixture(t);
+  for (const body of [
+    { message: "请读文件", attachments: [file("missing.pdf", "invalid")] },
+    { message: "请总结刚才的附件" }, { message: "请读 missing.pdf" }
+  ]) {
+    const { messages } = await post(course + "/chat", body);
+    assert.match(messages[1].content, /^部分附件或原图未能完整读取/);
+  }
+});
+
+test("same-name slides cannot use a different version's figures as proof of coverage", () => {
+  const { missingStudyVisuals } = require("../lib/study-grounding");
+  const deck = dataUrl => ({ name: "same.pptx", figureCount: 7,
+    figures: Array.from({ length: 7 }, (_, i) => ({ label: "slide " + i, dataUrl })) });
+  const attachments = [deck("data:image/png;base64,YQ=="), deck("data:image/png;base64,Yg==")];
+  const visuals = selectStudyVisuals(attachments, "总结", attachments);
+  assert.equal(visuals.length, 8);
+  assert.deepEqual(missingStudyVisuals({ currentAttachments: attachments, visuals }), ["same.pptx (some embedded images unavailable)"]);
+});

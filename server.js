@@ -53,6 +53,7 @@ async function getChatCourse(userId, courseId) {
 }
 const chatFileLibrary = require("./lib/chat-file-library");
 const { buildMaterialContext, selectStudyVisuals } = require("./lib/study-context");
+const { requestedStudySources, prepareStudyInput } = require("./lib/study-input");
 const { groundingInstruction, missingStudyVisuals } = require("./lib/study-grounding");
 const { citationInstruction, extractPdfLocations } = require("./lib/study-citations");
 const { officeFigures } = require("./lib/study-figures");
@@ -1536,13 +1537,11 @@ async function getWeatherContextForQuestion(message, user) {
   }
 }
 
-function buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, answerDetail = "", attachments = [], currentAttachments = [], documentVisuals = [], searchQueries = [], materialContext }) {
+function buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, answerDetail = "", attachments = [], currentAttachments = [], visuals, missingOriginals, materialContext }) {
   const general = course.chatType === "general";
   const preferenceInstruction = buildPreferenceInstruction(user.preferences || {});
-  const docContext = materialContext ?? buildMaterialContext({ documents, attachments, currentAttachments, history, message, searchQueries });
+  const docContext = materialContext ?? buildMaterialContext({ documents, attachments, currentAttachments, history, message });
   const inventory = buildExerciseCoverage({ documents, attachments, currentAttachments, message });
-  const visuals = selectStudyVisuals([...documentVisuals, ...attachments], message, currentAttachments);
-  const missingOriginals = missingStudyVisuals({ message, currentAttachments, attachments, documents, visuals });
   const recent = require("./lib/study-history").buildRecentStudyHistory(history, message);
   return [
     {
@@ -1784,37 +1783,38 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
   ]);
   const savedAttachments = groups.flatMap(group => group.attachments);
   if (referencedFiles.length) attachments = savedAttachments;
+  const requested = requestedStudySources({
+    documents, attachments: savedAttachments, currentAttachments: attachments, latest: groups.at(-1)?.attachments, message
+  });
   // Select by file priority before loading more private originals into memory.
   const named = doc => message.toLowerCase().includes(doc.title.toLowerCase());
   const visualDocs = documents.filter(doc => doc.hasSourcePdf || doc.figureCount)
     .sort((a, b) => Number(named(b)) - Number(named(a)) || String(b.createdAt).localeCompare(String(a.createdAt)));
-  let selected = selectStudyVisuals(savedAttachments, message, attachments);
+  let selected = selectStudyVisuals(savedAttachments, message, requested.attachments);
   for (const doc of visualDocs) {
     if (selected.length >= 8 && !named(doc)) break;
     try {
       const file = await db.readMaterial(user.id, course.id, `DOCFILE#${doc.id}#${doc.hasSourcePdf ? "PDF" : "FIGURES"}`);
-      if (file) selected = selectStudyVisuals([{ ...file, documentId: doc.id, sourceName: doc.title }, ...selected], message, attachments);
+      if (file) selected = selectStudyVisuals([{ ...file, documentId: doc.id, sourceName: doc.title }, ...selected], message, requested.attachments);
     } catch { /* Keep readable course text if a private original is missing. */ }
   }
   const documentVisuals = selected.filter(file => file.documentId);
   const model = chooseAiModel({ email, history, mode, message, attachments, documents, savedAttachments: course.chatType === "general" ? [] : [...documentVisuals, ...savedAttachments] });
-  const { materialContext, notice } = await require("./lib/study-input").prepareStudyInput({
-    documents, attachments: savedAttachments, currentAttachments: attachments,
-    latest: groups.at(-1)?.attachments, history, message, signal,
+  const { materialContext, notice } = await prepareStudyInput({
+    documents, attachments: savedAttachments, currentAttachments: attachments, requested, history, message, signal,
     retrieve: (sources, query, alternatives) => studyIndex.retrieve(user.id, course.id, sources, query, alternatives, { limit: 22 }),
     expand: process.env.OPENAI_API_KEY ? (messages, options) => callAiWithChatCompletions(messages, simpleAiModel, null, { ...options, store: false }) : null,
     read: process.env.OPENAI_API_KEY ? (messages, options) => callAiWithChatCompletions(messages, model, null, { ...options, store: false, requireContent: true }) : null
   });
   console.log(`StudyBridge AI route: ${model} | mode=${mode} | docs=${documents.length} | schedule=${scheduleItems.length} | attachments=${attachments.length}`);
-  const missing = missingStudyVisuals({ message, currentAttachments: attachments, attachments: savedAttachments, documents, visuals: selected });
-  const unreadable = attachments.some(item => item.kind === "file" || (!item.text && !item.dataUrl && !item.figureCount));
-  const warning = missing.length || unreadable
+  const missing = missingStudyVisuals({ requested, visuals: selected });
+  const warning = missing.length
     ? (/[\u3400-\u9fff]/.test(message) ? "部分附件或原图未能完整读取，请补充相关页面或文字。" : "Some files or original visuals were unavailable. Please supply the relevant pages or text.")
     : "";
   return { model, notice: [notice, warning].filter(Boolean).join("\n\n"), prompt: buildStudyPrompt({
     user, course, documents, history, scheduleItems, weatherContext, mode, message,
     answerDetail: email ? "" : studyAnswerDetail(thinkingEffort), attachments: savedAttachments,
-    currentAttachments: attachments, documentVisuals, materialContext
+    currentAttachments: attachments, visuals: selected, missingOriginals: missing, materialContext
   }) };
 }
 

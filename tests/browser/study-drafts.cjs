@@ -114,6 +114,19 @@ async function run(baseURL,password) {
       assert.notEqual(await page.inputValue(input),other);
     });
 
+    await scenario("23F keep same-name files and draft when a batch would exceed eight",async page=>{
+      const file = n => ({name:"lecture.txt", mimeType:"text/plain", buffer:Buffer.from(String(n))});
+      const picker = page.locator("#chatFile");
+      await picker.setInputFiles([file(1), file(2)]);
+      const pills = page.locator(".upload-pill");
+      await pills.nth(1).waitFor({state:"attached"});
+      await picker.setInputFiles(Array.from({ length: 7 }, (_, i) => file(i + 3)));
+      await page.locator(".toast").filter({hasText:/8/}).waitFor({state:"attached"});
+      assert.equal(await pills.count(), 2);
+      assert.equal(await page.inputValue(input), initial);
+      assert.equal(await picker.evaluate(el => el.files.length), 0);
+    });
+
     await scenario("attachment must be selected again",async page=>{
       const file = {name:"synthetic-worksheet.txt",mimeType:"text/plain",buffer:Buffer.from("synthetic attachment body")};
       await page.locator("#chatFile").setInputFiles(file);

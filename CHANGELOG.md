@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Integrate study upload coverage (23F)
+
+- Include earlier uploads when a student requests all attachments while adding new files. Keep original citation IDs when search falls back and repack long files before falling back to excerpts.
+- Keep requested originals available on follow-up questions and identify incomplete or unreadable material in both the model request and the student reply, including same-name slide decks.
+- Exercise upload continuity, interruption, isolated accounts and rollback in the standard test suite. Retain browser coverage for draft preservation when the file limit is exceeded.
+
 ## Unreleased — Study upload coverage
 
 - Keep newly attached and explicitly selected text ahead of historical search hits in general and course chat. Read longer selections in sections with coverage notices. Prioritize original images and PDFs over embedded figures.

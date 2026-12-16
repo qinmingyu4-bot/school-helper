@@ -31,7 +31,7 @@ const { createPushService } = require("./lib/push-service");
 const mailboxProviders = require("./lib/mailbox-providers");
 const { createMailboxService } = require("./lib/mailbox-service");
 const { MEMBERSHIP_TIERS, membershipTier } = require("./lib/membership");
-const { createStorageQuota, bytes: storedBytes, documentBytes } = require("./lib/storage-quota");
+const { createStorageQuota, bytes: storedBytes } = require("./lib/storage-quota");
 const { createAiUsage } = require("./lib/ai-usage");
 const coAdminPlus = require("./lib/coadmin-plus");
 const { effectiveRole, inviteRole } = require("./lib/account-roles");
@@ -59,7 +59,7 @@ const { buildMaterialContext, selectStudyVisuals } = require("./lib/study-contex
 const { groundingInstruction, missingStudyVisuals } = require("./lib/study-grounding");
 const { expandStudySearch } = require("./lib/study-search");
 const { citationInstruction, extractPdfLocations } = require("./lib/study-citations");
-const { officeFigures, imageData } = require("./lib/study-figures");
+const { officeFigures } = require("./lib/study-figures");
 const { pptxSourceParts } = require("./lib/study-office-locations");
 const { createStudyIndex } = require("./lib/study-index");
 const { createStudyJobs } = require("./lib/study-jobs");
@@ -2327,6 +2327,13 @@ function ownUserView(url, user) {
   return url.searchParams.get("view") === "workspace" ? workspaceUser(user) : publicUser(user);
 }
 
+const courseWrites = require("./lib/course-writes").createCourseWrites({
+  db, usage, studyIndex, studyJobs, storageQuota, requireUser, readJson, sendJson, sendError,
+  scheduleCourseName, normalizeUploadBody, uploadedDocumentType, readStudyPdf, decodeBase64Data,
+  cleanAttachmentName, officeKind, hasUploadedFile, extractOfficeText, compactDocumentText,
+  extractUploadedText, uploadedFilePlaceholder
+});
+
 async function routeApi(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
   const gradeUrl = new URL(req.url, "http://localhost");
@@ -3958,22 +3965,7 @@ if (directMessageMatch && method === "POST") {
 
   if (url.pathname === "/api/courses" && method === "GET") return getCourseDirectory(req, res, url);
 
-  if (url.pathname === "/api/courses" && method === "POST") {
-    const user = await requireUser(req, res);
-    if (!user) return;
-    const body = await readJson(req);
-    const name = String(body.name || "").trim().slice(0, 120);
-    if (!name) return sendError(res, 400, "Course name is required.");
-    const course = await db.createCourse({
-      id: createId("course"),
-      userId: user.id,
-      name,
-      term: String(body.term || "Current term").slice(0, 80)
-    });
-    if (name === scheduleCourseName) usage.feature("schedule");
-    else usage.reached("course");
-    return sendJson(res, 201, { course });
-  }
+  if (url.pathname === "/api/courses" && method === "POST") return courseWrites.create(req, res);
 
   if (url.pathname==="/api/note-imports" && method==="GET") {
     const user=await requireUser(req,res); if(!user)return;
@@ -4012,20 +4004,9 @@ if (directMessageMatch && method === "POST") {
   let courseMatch = url.pathname.match(/^\/api\/courses\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?$/);
   let routedMaterial = null;
   if (url.pathname === "/api/course-materials" && method === "POST") {
-    const user = await requireUser(req, res);
-    if (!user) return;
-    const body = normalizeUploadBody(await readJson(req, uploadLimits.courseRequestBytes));
-    if (!body.fileData || uploadedDocumentType(body) !== "PDF") return sendError(res, 400, "Please upload a PDF.");
-    let sourcePdf;
-    try { sourcePdf = await readStudyPdf(decodeBase64Data(body.fileData), cleanAttachmentName(body.fileName || "Course PDF"), uploadLimits.courseFileBytes); }
-    catch (error) { return sendError(res, /too large/i.test(error.message) ? 413 : 400, error.message); }
-    const courses = (await db.listCourses(user.id)).filter(c => c.chatType !== "general" && c.name !== "Schedule & Deadlines");
-    const match = require("./lib/course-material-routing").resolve(courses, body.fileName, sourcePdf.text);
-    const selected = body.courseId ? courses.find(c => c.id === body.courseId) : courses.find(c => c.id === match.courseId);
-    if (body.courseId && !selected) return sendError(res, 404, "Course not found.");
-    if (!selected) return sendJson(res, 200, { needsCourse: true, ...match });
-    routedMaterial = { body, sourcePdf };
-    courseMatch = [url.pathname, selected.id, "documents"];
+    routedMaterial = await courseWrites.routePdf(req, res);
+    if (!routedMaterial) return;
+    courseMatch = [url.pathname, routedMaterial.courseId, "documents"];
   }
 
   if (courseMatch) {
@@ -4055,7 +4036,7 @@ if (directMessageMatch && method === "POST") {
         text: "", type: "Note", blankNote: true, sourcePageCount: 1, paperTemplate,
         ...(body?.orientation === "landscape" ? { blankOrientation: "landscape" } : {}) };
       try {
-        const document = await db.createDocument(record, requestId ? {courseGuard:course} : undefined);
+        const document = await db.createDocument(record, {courseGuard:course});
         return sendJson(res, 201, { document });
       } catch (error) {
         if (!requestId || !["DocumentExists", "TransactionCanceledException"].includes(error.code)) throw error;
@@ -4112,13 +4093,7 @@ if (directMessageMatch && method === "POST") {
       return sendError(res, 405, "Method not allowed.");
     }
 
-    if (child === "archive" && !childId && method === "PUT") {
-      if (course.chatType === "general" || course.name === scheduleCourseName) return sendError(res, 400, "请先选择一门课程。");
-      const body = await readJson(req, 4096);
-      if (!body || typeof body.archived !== "boolean") return sendError(res, 400, "课程存档状态无效。");
-      const updated = await db.setCourseArchived(user.id, courseId, body.archived);
-      return updated ? sendJson(res, 200, { course: updated }) : sendError(res, 404, "Course not found.");
-    }
+    if (child === "archive" && !childId && method === "PUT") return courseWrites.archive(req, res, user, courseId, course);
 
     if (child === "history" && !childId && method === "GET") {
       if (!course.archivedAt) return sendError(res, 409, "这门课程尚未存档。");
@@ -4167,12 +4142,7 @@ if (directMessageMatch && method === "POST") {
       return sendError(res, 405, "Method not allowed.");
     }
 
-    if (!child && method === "DELETE") {
-      for (const conversation of await db.listConversations(user.id, courseId)) await studyJobs.cancelConversation(user.id, courseId, conversation.id);
-      studyIndex.invalidate(user.id, courseId);
-      await db.deleteCourse(user.id, courseId);
-      return sendJson(res, 200, { ok: true });
-    }
+    if (!child && method === "DELETE") return courseWrites.removeCourse(res, user, courseId);
 
     if (child === "documents" && method === "GET") {
       if (childId) {
@@ -4183,114 +4153,11 @@ if (directMessageMatch && method === "POST") {
       const summary = url.searchParams.get("summary") === "1";
       return sendJson(res, 200, { documents: await db.listDocuments(user.id, courseId, { summary }) });
     }
-    if (child === "documents" && method === "POST") {
-      const body = routedMaterial?.body || normalizeUploadBody(await readJson(req, uploadLimits.courseRequestBytes));
-      if (body.fileData) {
-        const size = decodeBase64Data(body.fileData).length;
-        if (!size) return sendError(res, 400, "上传文件为空，请重新选择文件。");
-        if (size > uploadLimits.courseFileBytes) return sendError(res, 413, "课程资料单文件最大支持 50 MB，请拆分后上传。");
-      }
-      const title = String(body.title || body.fileName || "Course note").trim().slice(0, 160);
-      let text, sourcePdf, unreadable = false;
-      const media = {};
-      const office = officeKind(body.fileName, body.fileType);
-      const uploadedFile = hasUploadedFile(body);
-      if (course.name === scheduleCourseName || body.type === "Schedule") usage.feature("schedule");
-      try {
-        if (body.fileData && uploadedDocumentType(body) === "PDF") {
-          sourcePdf = routedMaterial?.sourcePdf || await readStudyPdf(decodeBase64Data(body.fileData), cleanAttachmentName(body.fileName || title), uploadLimits.courseFileBytes);
-          text = sourcePdf.text;
-        } else if (body.fileData && office) {
-          text = extractOfficeText(decodeBase64Data(body.fileData), office, compactDocumentText, uploadLimits.courseFileBytes, media);
-        } else if (body.fileData && uploadedDocumentType(body) === "Image") {
-          text = compactDocumentText(body.text || body.fileText || "");
-          const dataUrl = imageData(decodeBase64Data(body.fileData));
-          if (dataUrl) Object.assign(media, { figures: [{ label: "Original image", dataUrl }], figureCount: 1 });
-        } else text = body.fileData ? await extractUploadedText(body, compactDocumentText, uploadLimits.courseFileBytes) : compactDocumentText(body.text);
-      } catch (error) {
-        if (uploadedFile && !/too large|empty|support is still installing/i.test(error.message || "")) {
-          unreadable = true;
-          text = uploadedFilePlaceholder(body, error.message);
-        } else {
-          return sendError(res, 400, error.message);
-        }
-      }
-      if (!text && media.figureCount) text = `This material contains ${media.figureCount} embedded image(s) and no extracted text.`;
-      if (!text && uploadedFile) {
-        unreadable = true;
-        text = uploadedFilePlaceholder(body);
-      }
-      if (!text) {
-        return sendError(res, 400, "Document text is required.");
-      }
-      const documentId = createId("doc");
-      const original = sourcePdf || (media.figureCount ? { name: cleanAttachmentName(body.fileName || title), ...media } : null);
-      const originalId = ["DOCFILE", documentId, sourcePdf ? "PDF" : "FIGURES"].join("#");
-      const record = {
-        id: documentId,
-        userId: user.id,
-        courseId,
-        title,
-        text,
-        uploadedMaterial: uploadedFile,
-        ...(media.figureCount ? { figureCount: media.figureCount } : {}),
-        ...(media.omittedFigures ? { omittedFigures: media.omittedFigures } : {}),
-        ...(sourcePdf ? { hasSourcePdf: true, sourcePageCount: sourcePdf.pages || null, sourcePages: sourcePdf.sourcePages || [] } : {}),
-        type: uploadedFile ? uploadedDocumentType(body) : String(body.type || "Note").slice(0, 60)
-      };
-      const document = await storageQuota.withUpload(user, (original ? storedBytes(original) : 0) + documentBytes(record), async () => {
-        if (original) await db.writeMaterial(user.id, courseId, originalId, original);
-        try { return await db.createDocument(record); }
-        catch (error) {
-          if (original) await db.deleteMaterials(user.id, courseId, originalId).catch(() => {});
-          throw error;
-        }
-      });
-      setImmediate(() => void studyIndex.prepare(user.id, courseId, { id: `doc:${document.id}`, name: document.title, text: document.text, sourcePages: document.sourcePages }).catch(() => {}));
-      if (uploadedFile && course.name !== scheduleCourseName && body.type !== "Schedule") usage.reached("material");
-      if (unreadable) usage.outcome(422, "UPLOAD_PARSE");
-      return sendJson(res, 201, { document, ...(routedMaterial ? { courseId, courseName: course.name } : {}) });
-    }
-    if (child === "documents" && childId && (method === "PUT" || method === "PATCH")) {
-      const body = await readJson(req);
-      const title = String(body.title || "Course note").trim().slice(0, 160);
-      let text;
-      try {
-        text = compactDocumentText(body.text);
-      } catch (error) {
-        return sendError(res, 400, error.message);
-      }
-      if (!title || !text) return sendError(res, 400, "Document title and text are required.");
-      const previous = (await db.listDocuments(user.id, courseId)).find((item) => item.id === childId);
-      if (!previous) return sendError(res, 404, "Document not found.");
-      const changedText = previous.text !== text;
-      const discardOriginal = changedText && !previous.originalFileName &&
-        (previous.hasSourcePdf || previous.figureCount || previous.omittedFigures);
-      const patch = {
-        title,
-        text,
-        ...(changedText && previous.originalFileName ? { sourcePages: [] } : {}),
-        ...(discardOriginal ? { hasSourcePdf: false, sourcePages: [], figureCount: 0, omittedFigures: 0 } : {}),
-        uploadedMaterial: previous.uploadedMaterial ?? (previous.hasSourcePdf || documentBytes(previous) > 0),
-        type: String(body.type || "Note").slice(0, 60)
-      };
-      const originalId = ["DOCFILE", childId, previous.hasSourcePdf ? "PDF" : "FIGURES"].join("#");
-      const document = await storageQuota.withUpload(user, documentBytes({ ...previous, ...patch }), async () => {
-        const updated = await db.updateDocument(user.id, courseId, childId, patch, previous.updatedAt);
-        if (updated && discardOriginal) await db.deleteMaterials(user.id, courseId, originalId);
-        return updated;
-      }, { courseId, documentId: childId, ...(discardOriginal ? { id: originalId } : {}) });
-      if (!document) return sendError(res, 404, "Document not found.");
-      studyIndex.invalidate(user.id, courseId);
-      setImmediate(() => void studyIndex.prepare(user.id, courseId, { id: `doc:${document.id}`, name: document.title, text: document.text, sourcePages: document.sourcePages }).catch(() => {}));
-      return sendJson(res, 200, { document });
-    }
-    if (child === "documents" && childId && method === "DELETE") {
-      studyIndex.invalidate(user.id, courseId);
-      await db.deleteMaterials(user.id, courseId, `STUDYINDEX#${require("./lib/material-files").hash(JSON.stringify(`doc:${childId}`))}#`);
-      await db.deleteDocument(user.id, courseId, childId);
-      return sendJson(res, 200, { ok: true });
-    }
+    if (child === "documents" && method === "POST") return courseWrites.upload(req, res, user, courseId, course, routedMaterial);
+
+    if (child === "documents" && childId && (method === "PUT" || method === "PATCH")) return courseWrites.edit(req, res, user, courseId, childId);
+
+    if (child === "documents" && childId && method === "DELETE") return courseWrites.removeDocument(res, user, courseId, childId);
 
     if (child === "conversations") {
       if (course.chatType === "general") return sendError(res, 400, "主聊天不属于课程对话目录。");

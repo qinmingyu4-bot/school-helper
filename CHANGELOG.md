@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Course and material writes (23A)
+
+- Move course and document writes behind one dispatch, publish guarded references with document metadata and defer destructive file cleanup until deletion is durable.
+
 ## Unreleased — Course directory query (22)
 
 - Extract only the authenticated course list read. Keep existing sorting, archive filtering, account isolation and one-time sample setup in private beta.

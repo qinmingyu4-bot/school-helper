@@ -1774,6 +1774,7 @@
       user: { role: "user", content: text || ui.text("请分析我上传的文件。"), clientReplyId: `question-${nextStudyReplyId + 1}`, attachments: previews },
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
     };
+    const viewingReply = () => state.page === "study" && state.mode === "student" && studyReplyKey() === reply.key;
     const submission = !practice && studyDrafts.begin(reply.key, text, files);
     function markAccepted() {
       reply.started = true;
@@ -1865,18 +1866,16 @@
       const restoreDraft = studyDrafts.finish(reply.key, submission, reply.started);
       if (reply.started) {
         reply.assistant.interrupted = true;
-      } else if (studyReplyKey() === reply.key) {
-        state.messages = state.messages.filter((message) => message !== reply.user && message !== reply.assistant);
-        // The ticket already contains its references. Never mix a failed submission
-        // into a newer draft, even if the new text is identical or already cleared.
-        if (restoreDraft) {
+      } else {
+        discardUnsentStudyRows(reply);
+        // Only an unchanged ticket can restore the original draft and its files.
+        if (restoreDraft && studyReplyKey() === reply.key) {
           state.uploadFiles = [...files];
-          if ($("chatInput")) $("chatInput").value = text;
+          const field = viewingReply() && $("chatInput");
+          if (field?.dataset?.draftKey === reply.key) field.value = text;
         }
-        render();
-        studyComposer.resize();
       }
-      if (!reply.controller.signal.aborted && studyReplyKey() === reply.key) {
+      if (!reply.controller.signal.aborted && viewingReply()) {
         if (attempt && error.code !== "UPLOAD_STORAGE_LIMIT") feedbackView.remember({ ...attempt, status: error.status || 0 });
         setToast(error.message);
         root.querySelector(".toast")?.remove();
@@ -1894,15 +1893,15 @@
       updateStudyReply(reply);
       previewUrls.forEach((url) => URL.revokeObjectURL(url));
       // Before the server accepts a request there may be no reply bubble to patch.
-      if (!reply.started && studyReplyKey() === reply.key) render();
+      if (!reply.started && viewingReply()) render();
       if (reply.courseId !== chatSpaces.general.id && state.user?.id === reply.userId) {
         await refreshCourseConversations(reply.courseId).catch(() => {});
         if (state.user?.id === reply.userId && state.page === "study") {
-          if (!reply.assistant.studyJobId && studyReplyKey() === reply.key) render();
+          if (reply.started && !reply.assistant.studyJobId && viewingReply()) render();
           else updateStudyCourseDirectory(reply.courseId);
         }
-        if (!practice && !reply.assistant.interrupted && ["guided", "review", "preview", "cram"].includes(reply.mode) && studyReplyKey() === reply.key) learningLoop.offer("lesson");
-      } else if (practice && state.page === "study" && studyReplyKey() === reply.key) render();
+        if (reply.started && !practice && !reply.assistant.interrupted && ["guided", "review", "preview", "cram"].includes(reply.mode) && viewingReply()) learningLoop.offer("lesson");
+      } else if (practice && reply.started && viewingReply()) render();
     }
   }
 
@@ -3320,6 +3319,16 @@
     studyHistoryCache.set(key, { messages: [...state.messages], docs: [...state.docs] });
     if (studyHistoryCache.size > 20) studyHistoryCache.delete(studyHistoryCache.keys().next().value);
   }
+  // A switch may have cached these same two objects. Never match by text:
+  // an identical question may already have been saved by the server.
+  function discardUnsentStudyRows(reply) {
+    if (state.user?.id !== reply.userId) return;
+    const keep = row => row !== reply.user && row !== reply.assistant;
+    const saved = studyHistoryCache.get(reply.key);
+    if (saved) saved.messages = saved.messages.filter(keep);
+    if (studyReplyKey() === reply.key) state.messages = state.messages.filter(keep);
+  }
+
   function restoreStudyHistory() {
     const key = studyReplyKey(), saved = studyHistoryCache.get(key);
     state.messages = saved ? [...saved.messages] : [];
@@ -3613,6 +3622,22 @@
     updateCourseFolder(courseId);
   }
 
+  async function loadStudyHistory(reads, isCurrent, replyAtLoad) {
+    const { courseId, conversationId } = reads;
+    const historyResult = await reads.history;
+    if (!isCurrent() || courseId !== state.activeCourseId || conversationId !== state.activeConversationId) return;
+    if (historyResult.error) throw historyResult.error;
+    const messagesData = historyResult.data;
+    if (!Array.isArray(messagesData.messages)) throw new Error(ui.text("聊天记录暂时无法刷新，已显示的记录会保留。"));
+    state.messages = mergeStudyReply(messagesData.messages, activeStudyReply() || replyAtLoad);
+    state.studyHistoryKey = studyReplyKey();
+    state.studyHistoryLoading = false;
+    rememberStudyHistory();
+    render();
+    if (studyTasks) await confirmStudyStatus(reads.tasks, reads.taskRevision);
+    else state.studyStatus = "unavailable";
+  }
+
   async function loadStudy(isCurrent = () => true, reuseCourses = false, preview = null) {
     if (!reuseCourses || !state.courses.some(course => course.id === state.activeCourseId)) {
       const coursesData = await studyRead("/api/courses");
@@ -3652,18 +3677,7 @@
       }).catch(() => {});
       const reads = prefetched?.courseId === courseId && prefetched.conversationId === conversationId
         ? prefetched : prefetchStudyChat(courseId, conversationId);
-      const historyResult = await reads.history;
-      if (!isCurrent() || courseId !== state.activeCourseId || conversationId !== state.activeConversationId) return;
-      if (historyResult.error) throw historyResult.error;
-      const messagesData = historyResult.data;
-      if (!Array.isArray(messagesData.messages)) throw new Error(ui.text("聊天记录暂时无法刷新，已显示的记录会保留。"));
-      state.messages = mergeStudyReply(messagesData.messages, activeStudyReply() || replyAtLoad);
-      state.studyHistoryKey = studyReplyKey();
-      state.studyHistoryLoading = false;
-      rememberStudyHistory();
-      render();
-      if (studyTasks) await confirmStudyStatus(reads.tasks, reads.taskRevision);
-      else state.studyStatus = "unavailable";
+      await loadStudyHistory(reads, isCurrent, replyAtLoad);
     } else {
       state.docs = [];
       state.messages = [];

@@ -62,3 +62,86 @@ test("malformed and unavailable storage do not block editing or retain stale tex
   assert.equal(d.get(a).text,"draft");
   d.clear();
 });
+
+// Exercise the actual send, cache and switch paths with controlled file and HTTP failures.
+async function pendingSend(network = false) {
+  const vm = require("node:vm");
+  const source = require("node:fs").readFileSync(require.resolve("../public/app"),"utf8");
+  const section = (from, to) => source.slice(source.indexOf("  "+from),source.indexOf("  "+to,source.indexOf("  "+from)));
+  const file = {name:"draft.txt",type:"text/plain"};
+  const saved = {id:"saved",role:"user",content:"same"};
+  const state = {user:{id:"student"},page:"study",mode:"student",activeCourseId:"general",activeConversationId:"default",
+    studyHistoryKey:a, messages:[saved],docs:[],uploadFiles:[file]};
+  const studyReplyKey = () => key(state.user.id,state.activeCourseId,state.activeConversationId);
+  const drafts = fixture().open(), cache = new Map();
+  const send = Promise.withResolvers(), posted = Promise.withResolvers();
+  const noop = () => {};
+  let input = {value:"same",dataset:{draftKey:a}}, posts = 0, renders = 0;
+  const ctx = vm.createContext({
+    state, studyReplyKey, studyDrafts:drafts, studyHistoryCache:cache, studyReplies:new Map(), nextStudyReplyId:0,
+    chatSpaces:{general:{id:"general"}}, isGeneralChat:()=>state.activeCourseId==="general",
+    $:()=>input, root:{querySelector:()=>null,insertAdjacentHTML:noop}, dictation:{cancel:noop},
+    studySubmissionBlocked:()=>false, studyThinkingEffort:noop, studyComposer:{resize:noop}, setToast:noop, esc:String,
+    captureLearningStyle:()=>({saver:{flush:noop,snapshot:()=>({draft:{}})}}), learningStyleTimer:0,
+    readFiles:files=>network ? files : send.promise, fetch:()=>{posts++; posted.resolve(); return send.promise;},
+    crypto, AbortController, clearTimeout, cancelAnimationFrame:noop, studyTasks:null, usageView:{refresh:noop},
+    storageView:{refresh:noop}, updateStudyReply:noop, scheduleStudyReply:noop,
+    render(){renders++; ctx.rememberComposer();}
+  });
+  vm.runInContext(section("function rememberComposer(", 'document.addEventListener("input"')+
+    section("function rememberStudyHistory(", "function createEmptyCourseChat(")+
+    section("function switchStudyChat(", "async function selectConversation(")+
+    section("async function sendStudyChat(", "function profileAvatarHtml("),ctx);
+  ctx.rememberComposer(true);
+  const done = ctx.sendStudyChat();
+  if (network) await posted.promise;
+  assert.equal(state.messages.length,3);
+  return {state, drafts, file, saved, cache,
+    switchTo(course, chat, text) {
+      ctx.switchStudyChat(course,chat);
+      input = {value:text,dataset:{draftKey:studyReplyKey()}};
+      if (text) ctx.rememberComposer(true);
+    },
+    async fail() {
+      send.reject(new Error("interrupted"));
+      await done;
+      assert.equal(posts,network ? 1 : 0);
+      assert.equal(ctx.studyReplies.size,0);
+      return {renders,text:input.value};
+    }
+  };
+}
+
+test("failed attachment or POST while away removes only the original pending pair", async () => {
+  for (const network of [false,true]) {
+    const f = await pendingSend(network);
+    f.switchTo("math","one","other");
+    assert.deepEqual(await f.fail(),{renders:1,text:"other"});
+    assert.equal(f.state.messages.length,0);
+    assert.equal(f.state.uploadFiles.length,0);
+    f.switchTo("general","default");
+    assert.deepEqual(Array.from(f.state.messages),[f.saved]);
+    assert.equal(f.drafts.get(b).text,"other");
+    assert.equal(f.drafts.get(a).text,"same");
+    assert.equal(f.state.uploadFiles[0],f.file);
+  }
+});
+
+test("returning before attachment failure preserves the newer draft and saved identical question", async () => {
+  const f = await pendingSend();
+  f.switchTo("math","one","other");
+  f.switchTo("general","default","new draft");
+  assert.equal((await f.fail()).text,"new draft");
+  assert.equal(f.state.uploadFiles.length,0);
+  assert.equal(f.drafts.get(a).text,"new draft");
+  for (const history of [f.state,f.cache.get(a)]) assert.deepEqual(Array.from(history.messages),[f.saved]);
+});
+
+test("attachment failure from the menu restores the files without repainting the menu", async () => {
+  const f = await pendingSend();
+  f.state.page = "menu";
+  assert.equal((await f.fail()).renders,1);
+  assert.equal(f.state.uploadFiles[0],f.file);
+  assert.equal(f.drafts.get(a).text,"same");
+  assert.deepEqual(Array.from(f.state.messages),[f.saved]);
+});

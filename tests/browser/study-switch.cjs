@@ -20,12 +20,19 @@ async function run(baseURL, password) {
     const course = (await created.json()).course.id;
     const endpoint = "/api/courses/" + course + "/conversations";
     const page = await context.newPage(), events = new EventEmitter(), errors = [];
-    let writes = 0;
+    let writes = 0, sends = 0, testingFailure = false, failHistory = false;
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.name));
     await context.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
       if (url.origin !== baseURL) return route.abort();
+      if (testingFailure && req.method() === "POST" && url.pathname === "/api/courses/general/chat" && ++sends === 1) {
+        events.emit("question",route);
+        return;
+      }
+      if (failHistory && req.method() === "GET" && url.pathname === "/api/courses/general/messages") {
+        return route.fulfill({status:503,json:{error:"History unavailable"}});
+      }
       if (req.method() === "POST" && url.pathname === endpoint) {
         if (++writes === 1) {
           const response = await route.fetch({maxRedirects:0});
@@ -116,6 +123,34 @@ async function run(baseURL, password) {
     assert.deepEqual(list.map(item => item.id).sort(),["default",late,fresh].sort());
     assert.equal(writes,2);
     console.log("SB18A",engine,JSON.stringify({writes,defaultAndCreated:list.length,draftsAndAttachments:4,errors}));
+
+    // Step 18B. Intercept the only submission. Deny the history refresh too,
+    // so a successful GET cannot hide stale placeholders from the cached chat.
+    testingFailure = true;
+    const captured = once(events,"question",{signal:AbortSignal.timeout(15000)});
+    await page.locator('.compose-row [data-action="send-chat"]').click();
+    const [pending] = await captured;
+    assert.equal(pending.request().postDataJSON().attachments.length,1);
+    await row(fresh).click();
+    await check(course,fresh,"fresh");
+    await pending.fulfill({status:503,json:{error:"Synthetic interruption"}});
+    await page.waitForFunction(() => Object.keys(sessionStorage).some(key => {
+      if (!key.startsWith("studybridge.studyDraft.v1.")) return false;
+      const draft = JSON.parse(sessionStorage.getItem(key));
+      return draft.text === "草稿 main" && draft.files && draft.sending === false;
+    }));
+    await check(course,fresh,"fresh");
+    failHistory = true;
+    await main.click();
+    await page.locator('#workspace [data-action="retry-study"]').waitFor();
+    assert.equal(await page.locator("#messages [data-reply-id]").count(),0);
+    assert.equal(await input.inputValue(),"草稿 main");
+    assert.deepEqual(await files.allTextContents(),["main.txt"]);
+    failHistory = false;
+    await page.locator('#workspace [data-action="retry-study"]').click();
+    await check("general","default","main");
+    assert.equal(sends,1);
+    console.log("SB18B",engine,JSON.stringify({sends,retainedDraft:true,retainedFiles:1,placeholders:0,errors}));
   } finally { await browser.close(); }
 }
 withServer(path.resolve("tests/browser/entry-baseline.cjs"),run).catch(error=>{console.error(error);process.exitCode=1;});

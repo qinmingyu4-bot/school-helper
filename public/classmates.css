@@ -64,6 +64,7 @@
 .classmates-sidebar .mini-row { display: flex; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
 .classmates-sidebar .friend-row {
   display: grid;
+  margin-top: 8px;
   grid-template-columns: 36px minmax(0, 1fr) 32px;
   gap: 10px;
   align-items: center;
@@ -163,7 +164,7 @@
   border-radius: 8px;
   background: #fff;
 }
-.classmates-workspace .dm.mine { align-self: flex-end; background: #eaf3ff; border-color: #cadcf5; }
+.classmates-workspace .dm.mine { justify-self: end; align-self: flex-end; background: #eaf3ff; border-color: #cadcf5; }
 .dm-row {
   display: flex;
   align-items: flex-start;
@@ -238,7 +239,7 @@ button.dm-image { cursor: zoom-in; }
 .peer-profile-facts dd { margin: 0; overflow-wrap: anywhere; }
 
 @container (max-width: 760px) {
-  .classmates-workspace .classmates-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 20px; }
+  .classmates-workspace .classmates-layout { padding: 20px; }
   .classmates-sidebar .friend-row { max-width: 100%; }
   .classmates-sidebar .request-box { margin-bottom: 18px; }
   .classmates-workspace .chat-panel { height: clamp(420px, 65dvh, 680px); }

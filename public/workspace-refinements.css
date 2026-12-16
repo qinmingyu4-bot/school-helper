@@ -75,7 +75,6 @@
   background: transparent;
 }
 :root .classmates-sidebar .request-box summary { font-weight: 450; font-size: 13px; }
-:root .classmates-sidebar .mini-row { flex-wrap: wrap; gap: 8px; }
 :root .classmates-sidebar .friend-list { display: grid; gap: 0; }
 :root .classmates-sidebar .friend-row {
   width: 100%; max-width: none;

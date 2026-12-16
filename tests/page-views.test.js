@@ -30,3 +30,28 @@ test("calendar and checklist share current drafts and live cancellation state", 
   assert.match(schedulePage(), /checklist-only/);
   assert.equal(state.scheduleQuickText, "meeting");
 });
+
+test("classmates reads the current request form and keeps pending messages in their own chat", () => {
+  const state = {
+    user: { id: "me" }, activeClassmateId: "a", directMessages: [],
+    directMessageDrafts: { a: "draft-a", b: "draft-b" },
+    classmates: { classmates: ["a", "b"].map(id => ({ id, peer: { name: id } })) }
+  };
+  const deps = {
+    ...common, state, initials: String, listDraft: "", profile: () => ({}),
+    dmAttachments: { files: () => [] },
+    classmatePendingMessages: new Map([[JSON.stringify(["me", "a"]),
+      { content: "pending-a", mine: true, pending: true, attachmentPreview: "preview-a" }]])
+  };
+  const { classmatesPage } = require("../public/classmates-page")(deps);
+  assert.doesNotMatch(classmatesPage(), /class="request-box" open/);
+  deps.requestsOpen = true;
+  deps.listDraft = "TestID";
+  assert.match(classmatesPage(), /value="TestID"/);
+  assert.match(classmatesPage(), /class="request-box" open/);
+  state.classmateChatOpen = true;
+  assert.match(classmatesPage(), /pending-a.*preview-a[\s\S]+draft-a/);
+  state.activeClassmateId = "b";
+  assert.doesNotMatch(classmatesPage(), /pending-a|preview-a|draft-a/);
+  assert.match(classmatesPage(), /draft-b/);
+});

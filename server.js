@@ -53,6 +53,7 @@ async function getChatCourse(userId, courseId) {
 }
 const chatFileLibrary = require("./lib/chat-file-library");
 const { buildMaterialContext, selectStudyVisuals } = require("./lib/study-context");
+const { coveragePolicy } = require("./lib/study-scope");
 const { requestedStudySources, prepareStudyInput } = require("./lib/study-input");
 const { groundingInstruction, missingStudyVisuals } = require("./lib/study-grounding");
 const { citationInstruction, extractPdfLocations } = require("./lib/study-citations");
@@ -238,7 +239,7 @@ const creative = createCreativeService({
   },
   reportOutcome: usage.outcome,
   documentModel: () => upgradeSolModel(process.env.OPENAI_DOCUMENT_MODEL?.trim() || complexAiModel),
-  contextFor: (userId, courseId, message, cheatsheet) => courseContext(db, userId, courseId, message, cheatsheet)
+  contextFor: (userId, courseId, message, cheatsheet) => courseContext(db, userId, courseId, message, cheatsheet, true)
 });
 const studyIndex = createStudyIndex({ db });
 const learningLoop = createLearningLoop({ db,
@@ -1555,7 +1556,7 @@ function buildStudyPrompt({ user, course, documents, history, scheduleItems, wea
         preferenceInstruction +
         (general ? "\n\nThis is a standalone general-purpose conversation, not attached to any course. Answer everyday questions directly without academic study workflows or redirecting the user to create a course. Actual academic questions here still follow the academic Learning Style contract. Ask for the city when a weather question lacks a location. Saved materials and history belong only to this conversation." : studyModes.buildInstruction(mode)) +
         buildCheatSheetInstruction(mode, message) + (inventory.length || visuals.some((item) => item.kind === "pdf") ? coverageInstruction : "") +
-        studyModes.practiceExamInstruction + learningStyle.applicabilityInstruction
+        (documents.length || attachments.length ? coveragePolicy : "") + studyModes.practiceExamInstruction + learningStyle.applicabilityInstruction
     },
     {
       role: "user",
@@ -1784,10 +1785,11 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
   const savedAttachments = groups.flatMap(group => group.attachments);
   if (referencedFiles.length) attachments = savedAttachments;
   const requested = requestedStudySources({
-    documents, attachments: savedAttachments, currentAttachments: attachments, latest: groups.at(-1)?.attachments, message
+    documents, attachments: savedAttachments, currentAttachments: attachments, latest: groups.at(-1)?.attachments, message, mode
   });
   // Select by file priority before loading more private originals into memory.
-  const named = doc => message.toLowerCase().includes(doc.title.toLowerCase());
+  const priority = new Set(requested.named);
+  const named = doc => priority.has(doc);
   const visualDocs = documents.filter(doc => doc.hasSourcePdf || doc.figureCount)
     .sort((a, b) => Number(named(b)) - Number(named(a)) || String(b.createdAt).localeCompare(String(a.createdAt)));
   let selected = selectStudyVisuals(savedAttachments, message, requested.attachments);
@@ -1795,7 +1797,11 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
     if (selected.length >= 8 && !named(doc)) break;
     try {
       const file = await db.readMaterial(user.id, course.id, `DOCFILE#${doc.id}#${doc.hasSourcePdf ? "PDF" : "FIGURES"}`);
-      if (file) selected = selectStudyVisuals([{ ...file, documentId: doc.id, sourceName: doc.title }, ...selected], message, requested.attachments);
+      if (file) {
+        const original = { ...file, documentId: doc.id, sourceName: doc.title };
+        const preferred = named(doc) ? [original, ...requested.attachments] : requested.attachments;
+        selected = selectStudyVisuals([original, ...selected], message, preferred);
+      }
     } catch { /* Keep readable course text if a private original is missing. */ }
   }
   const documentVisuals = selected.filter(file => file.documentId);

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Workspace pages
+
+- Split calendar, classmates, tools and console views from the application shell. Keep pending requests and drafts with their current owners. Consolidate page styles and compare control geometry against the previous build.
+
 ## Unreleased — Study navigation
 
 - Stop the previous chat’s progress checks when leaving Study. Check the job on return without restarting it or replaying a retry or stop request. Keep manual stop available on the current task card even if history fails to refresh.

@@ -15,7 +15,7 @@
 | 验证邮件、密码与 Google 登录 | 账号绑定、验证记录和会话有效性 | `lib/email-verification.js` 与 `lib/google-oauth.js` 分开验证，`lib/security.js` 处理凭据 | `tests/email-verification-http.test.js`、`tests/account-security.test.js` |
 | 工作区 /app 与 `public/index.html` | 当前会话、页面参数、最新导航请求 | `public/app.js` 拒绝过期响应，`public/mobile-navigation.js` 保留移动导航行为 | `tests/auth-continuity.test.js`、`tests/navigation-loading.test.js`、`tests/mobile-navigation.test.js` |
 | 个人资料、语言与外观 | 资料和外观随账号保存，语言为浏览器偏好 | `public/settings.js`、`public/appearance.js` 与 `public/i18n.js` 分开维护 | `tests/settings.test.js`、`tests/appearance.test.js`、`tests/i18n.test.js` |
-| 开发者、协管、会员与邀请码 | 有效角色、会员时效和协管共享月度名额 | `lib/account-roles.js`、`lib/membership.js`、`lib/coadmin-plus.js` 分别决定角色、权益和授予额度 | `tests/regression-login-roles.test.js`、`tests/regression-role-quota.test.js` |
+| 开发者、协管、会员与邀请码 | 有效角色、会员时效和协管共享月度名额 | `public/admin-page.js` 负责页面，`lib/account-roles.js`、`lib/membership.js`、`lib/coadmin-plus.js` 分别决定角色、权益和授予额度 | `tests/page-views.test.js`、`tests/regression-login-roles.test.js`、`tests/regression-role-quota.test.js` |
 | 主站进入测试站 /testing_server | 主站签发的一次性凭据、有效角色及两站独立会话 | `lib/beta-entry.js`、`lib/beta-sign-in.js` 与 `lib/private-beta.js` 处理跳转、兑换和准入。isBetaStaffRole 仅比较角色 | `tests/private-beta.test.js`、`tests/regression-hosted-roles.test.js` |
 
 ## 学习区与 AI 任务
@@ -36,14 +36,14 @@
 
 | 场景与入口 | 状态依据 | 维护位置与边界 | 回归测试 |
 | --- | --- | --- | --- |
-| 日程导入、修改和今日清单 | 已确认的日程项、完成时间和所属时区 | `lib/schedule-management.js` 维护变更，`public/schedule-calendar.js` 与 `public/daily-checklist.js` 展示同一批记录 | `tests/regression-schedule.test.js`、`tests/daily-checklist.test.js`、`tests/schedule-floating-time.test.js` |
+| 日程导入、修改和今日清单 | 已确认的日程项、完成时间和所属时区 | `public/schedule-page.js` 负责页面，`lib/schedule-management.js` 维护变更，`public/schedule-calendar.js` 与 `public/daily-checklist.js` 展示同一批记录 | `tests/page-views.test.js`、`tests/regression-schedule.test.js`、`tests/daily-checklist.test.js`、`tests/schedule-floating-time.test.js` |
 | 成绩页 `public/grades.html` 和工作区成绩规划 | 账号的成绩计划、课程规则及原文依据 | `public/grade-planner.js` 展示，`lib/grade-planner-service.js` 处理规则，`lib/grade-planner-store.js` 持久化 | `tests/grade-opening.test.js`、`tests/grade-planner-http.test.js` |
 | 成绩预览 `public/grade-planner-preview.html` | 预览浏览器的本地数据，识别结果待确认 | `scripts/grade-planner-preview.js` 仅供回环预览，`public/grade-planner-preview.js` 独立保存预览状态 | `tests/grade-preview-http.test.js` |
 | 课堂笔记、文件导入与批注 | 课程文档、原文件、页码、批注版本和导入任务 | `public/course-notes.js` 编辑，`lib/course-notes.js` 保存，`lib/class-note-imports.js` 处理导入 | `tests/course-notes-http.test.js`、`tests/regression-learning-flow.test.js`、`tests/backup-imports.test.js` |
 | 文档、表格、演示与协作 | 项目权限、文档修订和未提交草稿 | `public/office-loader.js` 按需加载，编辑源在 `client/office-editor.mjs`，写入由 `lib/office-service.js` 处理 | `tests/office-startup.test.js`、`tests/office-http.test.js`、`tests/office-collaboration.test.js` |
 | Office 文件和公式 | 文件内容、工作表坐标、公式和样式 | `lib/office-import.js`、`lib/office-formulas.js`、`lib/office-export.js` 分别处理读入、重算和导出 | `tests/office.test.js`、`tests/office-content-revision.test.js` |
-| 创作工具与 CheatSheet | 所选课程、生成任务、文件及印刷参数 | `public/creative-tools.js` 保存输入，`lib/creative-service.js` 管理任务，`lib/cheatsheet-pdf.js` 核验打印结果 | `tests/creative-tools.test.js`、`tests/creative-http.test.js`、`tests/cheatsheet-print.test.js` |
-| 社区、同学和私聊 | 社区范围、关系、会话成员、消息和已读位置 | `lib/community-store.js`、`lib/classmate-store.js` 和 `lib/direct-message-store.js` 分管内容、关系与私信 | `tests/community-store.test.js`、`tests/classmates-store.test.js`、`tests/direct-message-store.test.js` |
+| 创作工具与 CheatSheet | 所选课程、生成任务、文件及印刷参数 | `public/tools-page.js` 负责页面，`public/creative-tools.js` 保存输入，`lib/creative-service.js` 管理任务，`lib/cheatsheet-pdf.js` 核验打印结果 | `tests/page-views.test.js`、`tests/creative-tools.test.js`、`tests/creative-http.test.js`、`tests/cheatsheet-print.test.js` |
+| 社区、同学和私聊 | 社区范围、关系、会话成员、消息和已读位置 | `public/classmates-page.js` 负责页面，`lib/community-store.js`、`lib/classmate-store.js` 和 `lib/direct-message-store.js` 分管内容、关系与私信 | `tests/page-views.test.js`、`tests/community-store.test.js`、`tests/classmates-store.test.js`、`tests/direct-message-store.test.js` |
 | 推送和未读提醒 | 已授权设备订阅、账号时区与未读记录 | `lib/push-service.js` 投递，`public/push-worker.js` 响应通知，`public/classmate-notifications.js` 控制页内提示 | `tests/push-worker.test.js`、`tests/classmate-notifications.test.js` |
 | 邮箱助手、通知与日程确认 | 邮箱授权、提取结果和待确认的变更版本 | `lib/mailbox-service.js` 读取，`lib/mailbox-changes.js` 校验目标，`public/mailbox-assistant.js` 展示确认操作 | `tests/mailbox-http.test.js`、`tests/mailbox-ui.test.js`、`tests/product-completion.test.js` |
 | 帮助与反馈 | 帮助资料、用户提交和投递状态 | `lib/product-help.js` 维护帮助，`lib/feedback-store.js` 保存反馈，`lib/feedback.js` 处理通知 | `tests/product-help-http.test.js`、`tests/feedback.test.js` |
@@ -93,3 +93,19 @@
 2. 安装锁定的开发依赖后运行 `npm run check`。脚本 `scripts/check-entry-assets.js` 从公开目录所有 HTML 查找本地引用和关联样式中的字体、图片。脚本 `scripts/check-module-cycles.js` 使用已有的 esbuild 解析根目录及 lib、public、client、scripts 内的 JS、CJS、MJS。本地循环会列出完整路径。第三方包、打包产物和测试代码不参与模块关系判断。
 3. 运行 `npm test`。目录测试 `tests/module-map.test.js` 检查入口、维护路径和登记的具名测试声明。登记项采用顶层 test 直接声明和固定名称，便于定位误删、改名或停用。功能结果以真实执行的断言为准。资源和模块检查本身的反例见 `tests/entry-assets.test.js` 与 `tests/module-cycles.test.js`。发布规则另由 Python 测试执行。
 4. 运行时拼接的地址、全局变量依赖、加载顺序以及是否允许访问，仍要用接口和浏览器验证。任何一项失败先定位原因，保留既有回归检查。目录仅列已登记的故障和风险，持续补充。
+
+## 工作区样式归属
+
+先看页面自己的样式，再查主题和屏幕宽度。修改单个页面时，优先在该页已有规则中改动。通用按钮、卡片、双栏布局和工作区外框保留在 `public/workspace-base.css`。主题配色仍由 `public/appearance.css` 和 `public/display-modes.css` 处理。
+
+| 页面 | 首选维护文件 | 本次合并的内容 | 容易漏查的场景 |
+| --- | --- | --- | --- |
+| 日程 | `public/schedule-import.css` | 旧列表行、子项和窄屏布局放在一起，标题和说明共用长词换行规则 | 录入长标题，检查时间、按钮和窄屏换行。月历仍由 `public/schedule-calendar.css` 负责 |
+| 同学 | `public/classmates.css` | 沿用联系人列表、聊天面板和消息气泡已有布局，保留联系人上边距与本人消息对齐，移除申请行的重复换行规则 | 好友申请、未读提示、本人和对方消息、图片及滚动。浅深色选中态仍经过工作区主题规则 |
+| 工具 | `public/workspace-refinements.css` | 工具选项卡的排列、换行和间距归在一处，与社区选项卡共用按钮伸缩设置。创作面板不再指定导航换行 | 窄屏笔记页由 `public/course-notes.css` 单独控制横向滚动。检查活动项、焦点和禁用按钮 |
+| 后台 | `public/admin.css` | 状态网格与其窄屏规则一起迁移。用户和邀请码行使用现有管理容器列宽，保留长文本换行与子项最小宽度 | 宽屏和窄屏下的健康状态颜色、长邮箱、邀请码与操作按钮。分别检查管理员和协管视图 |
+| 学习区 | `public/study-composer.css` | 主应用和示例课共用输入区尺寸，保留定位和附件字号。移除旧的 72 和 84 像素发送按钮最小宽度，消息流继续负责等待动画 | 正常发送、等待、停止、附件、软键盘和示例课。触屏控件与平板规则分别查看输入区和 `public/tablet-layout.css` |
+
+`public/index.html` 与 `public/sample-course.html` 沿用原样式清单，`lib/static-assets.js` 按入口顺序打包。不要单独回退基础样式。按页面将来源文件和接收文件一起恢复，再重建并复测受影响的入口。若多批修改共用同一文件，应按提交逆序回退，避免覆盖其他批次。这里仅涉及静态样式，无需恢复数据库。
+
+静态检查覆盖样式解析、入口引用、模块边界和部分窄屏规则。验收时还需在实际浏览器核对上表场景，尤其关注移动端和深色模式。

@@ -190,3 +190,33 @@ test("23F-7 chat and PDF jobs include middle units even when search only finds t
     assert.ok(partial.notice.includes(gap));
   }
 });
+
+test("23F-8 distinguish counts from lecture and chapter numbers in bilingual prompts", () => {
+  for (const [message, ids] of [
+    ["Lecture 1，3 道题", [1]], ["Lecture 1, 3 questions", [1]],
+    ["Lecture 1 and 2, 5 MCQs", [1, 2]], ["Lecture 1, 2-3 practice problems", [1]],
+    ["Chapter 1, 3 pages", [6]], ["Lecture 1, 10 multiple-choice questions", [1]],
+    ["Chapter 1, 2页公式表", [6]], ["Lecture 1, 2 and 3", [1, 2, 3]],
+    ["Lecture 1 and Lecture 3 questions", [1, 3]],
+    ["Lectures 1-3 questions", [1, 2, 3]], ["Chapters 1, 2, and 4", [6, 7, 9]], ["Lectures 1 through 3", [1, 2, 3]],
+    ["Lectures 3 through 1", [1, 2, 3]], ["Lecture 1, 2, and 3, 8题", [1, 2, 3]]
+  ]) {
+    const selected = selectUnits(message);
+    assert.deepEqual(selected.documents.map(doc => Number(doc.id)), ids, message);
+    assert.deepEqual(selected.missing, [], message);
+  }
+});
+
+test("23F-8 chat and PDF requests report a missing lecture, never a question count", async () => {
+  const documents = numberedDocs.filter(doc => doc.id !== "2");
+  const db = {getCourse: async () => ({name:"Math"}), listDocuments: async () => documents,
+    listMessages: async () => [], listChatAttachments: async () => latest};
+  const message = "Lectures 1 through 3, 8 questions";
+  const chat = await request(message, "exam", {documents});
+  const pdf = await courseContext(db, "student", "math", message, {});
+  for (const [text, notice] of [[chat.materialContext, chat.notice], [pdf.text, pdf.notice]]) {
+    for (const i of [0, 2]) assert.ok(text.includes(numberedDocs[i].text));
+    assert.match(notice, /Lecture 2/);
+    assert.doesNotMatch(notice, /Lecture 8/);
+  }
+});

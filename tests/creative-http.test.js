@@ -103,3 +103,23 @@ test("creative HTTP jobs, private downloads, revisions, cancellation and video g
   assert.equal(completed.referenceFiles, undefined);
   assert.equal(completed.learningStyle, undefined);
 });
+
+test("slow image fixture honors cancellation before and after fetch starts", async () => {
+  // Install the mock transport in a child so it never intercepts the HTTP test above.
+  const child = spawn(process.execPath, ["--require", require.resolve("./fixtures/creative-ai"), "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    for (const early of [true, false]) {
+      const controller = new AbortController();
+      if (early) controller.abort();
+      const request = fetch("https://api.openai.com/v1/images/generations", {
+        method: "POST", body: JSON.stringify({ prompt: "SLOW" }), signal: controller.signal
+      });
+      if (!early) controller.abort();
+      await assert.rejects(request, error => error === controller.signal.reason);
+    }
+  `], { env: { ...process.env, NODE_ENV: "test" }, stdio: ["ignore", "ignore", "pipe"] });
+  let diagnostics = "";
+  child.stderr.on("data", chunk => { diagnostics += chunk; });
+  const [code] = await once(child, "close");
+  assert.equal(code, 0, diagnostics);
+});

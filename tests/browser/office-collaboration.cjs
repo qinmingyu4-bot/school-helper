@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { chromium } = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
 const Model = require("../../public/office-model");
+const checkDocsStudy = require("./office-study.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const password = "Office-browser-test-2026!";
@@ -587,7 +588,8 @@ async function main() {
     const guest = await browser.newContext({ viewport: { width: 1360, height: 1000 } });
     const ownerUser = await signUp(owner, base, "Owner");
     await signUp(guest, base, "Guest");
-    await require("./office-study.cjs")(browser, base, signUp);
+    await checkDocsStudy(browser, base, signUp);
+    console.log("SB Docs study chat: selection, revision safeguards, resize and reopen passed");
     await checkColdSignIn(browser, base);
     await checkColdSignIn(browser, base, { legacyTimeout: true });
     await guest.clearCookies();

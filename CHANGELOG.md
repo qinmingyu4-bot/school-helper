@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — Chinese lecture and chapter ranges (23F-7)
+
+- Include middle units in full and abbreviated Chinese ranges for Study chat and PDF CheatSheets. Keep chapters separate from lectures, distinguish lists from ranges, and identify missing units.
+
+## Unreleased — Course material coverage (23F-6)
+
+- Keep requested lectures and course-wide exam, review and CheatSheet inputs available alongside recent uploads. Flag unmatched lecture numbers, unavailable originals and partial readings. Keep single-concept search focused.
+- Pass long readings and PDF originals to the CheatSheet generator. Stop on a truncated reading and preserve interactive exam submission when a coverage notice is present.
+
 ## Unreleased — Integrate study upload coverage (23F)
 
 - Include earlier uploads when a student requests all attachments while adding new files. Keep original citation IDs when search falls back and repack long files before falling back to excerpts.

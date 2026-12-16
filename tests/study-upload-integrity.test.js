@@ -265,3 +265,19 @@ test("same-name slides cannot use a different version's figures as proof of cove
   assert.equal(visuals.length, 8);
   assert.deepEqual(missingStudyVisuals({ currentAttachments: attachments, visuals }), ["same.pptx (some embedded images unavailable)"]);
 });
+
+test("23F exam mode carries the entire course through the actual streaming request", {timeout:30000}, async t => {
+  const { post, course, chat } = await fixture(t);
+  const units = [1, 2, 11, 12].map(n => "BEGIN_" + n + " " + "example ".repeat(2600) + "END_" + n);
+  for (const [i, text] of units.entries()) await post(course + "/documents", {title:"Unit-" + i, text});
+  const input = await chat({mode:"exam", message:"请出八道英文练习题", stream:true, attachments:[file("recent.txt","new unrelated note")]});
+  for (const unit of units) assert.ok(input.includes(unit), "missing unit " + unit.slice(0, 8));
+});
+
+test("23F-7 Chinese ranges keep the middle lecture in streaming course material", {timeout:30000}, async t => {
+  const { post, course, chat } = await fixture(t);
+  const units = [1, 2, 3, 10].map(n => long("topic" + n, 1350));
+  for (const [i, text] of units.entries()) await post(course + "/documents", {title:"Lecture " + [1,2,3,10][i], text});
+  const input = await chat({message:"总结第一讲到第三讲", stream:true});
+  for (const unit of units.slice(0, 3)) assert.ok(input.includes(unit), "missing " + unit.slice(0, 8));
+});

@@ -1173,3 +1173,92 @@ test("automatic selection after a deletion cannot supersede a newer explicit cre
   assert.deepEqual(h.focuses, ["chatInput"]);
   assert.deepEqual(h.notices, []);
 });
+
+test("a quick return to Study invalidates both the previous timer and its in-flight poll", async t => {
+  const context = { userId: "alice", courseId: "general", conversationId: "default" };
+  const status = "/api/courses/general/study-jobs?conversationId=default";
+  const history = "/api/courses/general/messages?conversationId=default";
+  const task = { id: "job", messageId: "q", assistantId: "a", status: "running", revision: 2, content: "2/20" };
+  for (const inFlight of [false, true]) {
+    const h = harness([status, history]), timers = new Set(), events = [];
+    const runtime = {
+      setTimeout(fn) { timers.add(fn); return fn; },
+      clearTimeout(fn) { timers.delete(fn); }
+    };
+    vm.runInNewContext(fs.readFileSync(require.resolve("../public/study-tasks"), "utf8"), runtime);
+    Object.assign(h.state, { page: "study", messages: [{ id: "q" }], docs: [], studyHistoryKey: h.context.studyReplyKey() });
+    const tasks = h.context.studyTasks = runtime.StudyBridgeStudyTasks.create({
+      request: url => h.context.studyRead(url), getContext: () => context,
+      visible: () => h.state.page === "study" && h.state.mode === "student",
+      onChange() { events.push(tasks.active()?.revision); }
+    });
+    t.after(() => tasks.clear());
+    await tasks.load(context, Promise.resolve({ jobs: [task] }));
+    const [scheduled] = timers;
+    assert.equal(typeof scheduled, "function");
+    if (inFlight) { timers.delete(scheduled); scheduled(); }
+    await h.context.loadPage("menu");
+    assert.equal(timers.size, 0, "leaving Study removes its poll timer");
+    const returning = h.context.loadPage("study");
+    await new Promise(resolve => setImmediate(resolve));
+    if (!inFlight) scheduled(); // A callback already queued when the old timer was cleared.
+    const reads = h.requests.filter(r => r.path === status);
+    assert.equal(reads.length, Number(inFlight) + 1, "one new status read");
+    if (inFlight) {
+      reads[0].resolve({ jobs: [{ ...task, revision: 3, content: "old" }] });
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    assert.deepEqual(events, [2], "the previous visit cannot emit progress during re-entry");
+    h.requests.find(r => r.path === history).resolve({ messages: [{ id: "q" }] });
+    reads.at(-1).resolve({ jobs: [{ ...task, status: "completed", revision: 4, content: "20/20" }] });
+    await returning;
+    assert.equal(h.state.messages[1].content, "20/20");
+    assert.equal(h.state.studyStatus, "");
+    assert.equal(timers.size, 0);
+  }
+});
+
+test("leaving Study clears the slow-status notice and old cleanup cannot cancel the next notice", async t => {
+  const h = statusHarness(), notices = new Set(), reads = [], api = h.context.api;
+  t.after(() => h.context.studyTasks.clear());
+  h.context.window.setTimeout = (fn, ms) => { if (ms === 1200) notices.add(fn); return fn; };
+  h.context.window.clearTimeout = fn => notices.delete(fn);
+  h.context.api = (path, options) => path.includes("/study-jobs?")
+    ? new Promise(resolve => reads.push(resolve)) : api(path, options);
+  const first = h.context.loadPage("study");
+  await new Promise(resolve => setImmediate(resolve));
+  const [stale] = notices;
+  assert.equal(typeof stale, "function");
+  await h.context.loadPage("menu");
+  assert.equal(notices.size, 0);
+  const second = h.context.loadPage("study");
+  await new Promise(resolve => setImmediate(resolve));
+  reads[0]({ jobs: [] });
+  await first;
+  stale();
+  assert.equal(h.state.studyStatus, "pending");
+  assert.equal(notices.size, 1);
+  [...notices][0]();
+  assert.equal(h.state.studyStatus, "checking");
+  reads[1]({ jobs: [] });
+  await second;
+  assert.equal(notices.size, 0);
+  assert.equal(h.state.studyStatus, "");
+});
+
+test("leaving Study releases temporary scroll listeners before fonts settle", async () => {
+  const h = harness(), handlers = new Map(), fonts = Promise.withResolvers();
+  h.state.page = "study";
+  h.context.document = { fonts: { status: "loading", ready: fonts.promise } };
+  vm.runInContext(source.slice(source.indexOf("  function keepLatestAfterFontLoad("),source.indexOf("  const syncScheduleTimeZone")),h.context);
+  const list = { scrollHeight: 80, clientHeight: 70, scrollTop: 10, isConnected: true, classList: {contains: () => false},
+    addEventListener(type, fn) { handlers.set(type, fn); },
+    removeEventListener(type, fn) { if (handlers.get(type) === fn) handlers.delete(type); } };
+  h.context.keepLatestAfterFontLoad(list, true);
+  assert.equal(handlers.size,4);
+  await h.context.loadPage("menu");
+  assert.equal(handlers.size,0);
+  fonts.resolve();
+  await fonts.promise;
+  assert.equal(list.scrollTop,10);
+});

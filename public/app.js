@@ -3549,6 +3549,14 @@
     return apiWithTimeout(path, { cache: "no-store" }, 8000);
   }
 
+  let studyStatusNotice = null;
+  let cancelStudyFontWait = null;
+  function releaseStudyView() {
+    if (studyStatusNotice !== null) window.clearTimeout(studyStatusNotice);
+    studyStatusNotice = null;
+    cancelStudyFontWait?.();
+  }
+
   function studySendBlocked() {
     return Boolean(state.activeConversationId === "" || state.busy || state.studyHistoryLoading || state.studyHistoryError || state.studyStatus || studyTasks?.retrying?.());
   }
@@ -3572,6 +3580,7 @@
       state.studyStatus = "checking";
       render();
     }, 1200);
+    studyStatusNotice = notice;
     try {
       const confirmed = await studyTasks.load(context, prefetched, current, atRead);
       if (!current()) return;
@@ -3580,7 +3589,10 @@
     } catch {
       if (current()) state.studyStatus = "retry";
     } finally {
-      if (notice !== null) window.clearTimeout(notice);
+      if (notice !== null && studyStatusNotice === notice) {
+        window.clearTimeout(notice);
+        studyStatusNotice = null;
+      }
       if (retry && current()) render();
     }
   }
@@ -3733,6 +3745,10 @@
     const generation = ++classmatesGeneration;
     if (page === "schedule") state.dailyView = scheduleView;
     const previousPage = state.page;
+    if (previousPage === "study") {
+      releaseStudyView();
+      studyTasks?.pause?.();
+    }
     // Only the very next page may use this optional preview. A manual refresh always reads again.
     const preview = previousPage === "menu" ? state.menuSchedule : null;
     state.menuSchedule = null;
@@ -4387,6 +4403,8 @@
       }
       if (action === "logout") {
         await apiWithTimeout("/api/auth/logout", { method: "POST" });
+        pageLoadGeneration++;
+        releaseStudyView();
         studyDrafts.clear();
         learningLoop.reset();
         classmateNotifications.stop();
@@ -5195,7 +5213,7 @@
     }
   }
 
-  function keepLatestAfterFontLoad(list) {
+  function keepLatestAfterFontLoad(list, study = false) {
     if (!document.fonts || document.fonts.status === "loaded"
       || list.scrollHeight - list.clientHeight - list.scrollTop > 2) return;
     // Intentional history reading takes priority over following a late font swap.
@@ -5203,8 +5221,14 @@
     const interrupt = () => { interrupted = true; };
     const events = ["wheel", "touchmove", "pointerdown", "keydown"];
     for (const event of events) list.addEventListener(event, interrupt, { passive: true });
-    document.fonts.ready.then(() => {
+    const release = () => {
       for (const event of events) list.removeEventListener(event, interrupt);
+      if (cancelStudyFontWait === cancel) cancelStudyFontWait = null;
+    };
+    const cancel = () => { interrupted = true; release(); };
+    if (study) cancelStudyFontWait = cancel;
+    document.fonts.ready.then(() => {
+      release();
       if (list.isConnected && !interrupted) {
         list.scrollTop = list.scrollHeight;
         if (list.classList.contains("dm-list")) acknowledgeClassmateRead();
@@ -5328,6 +5352,7 @@
     const previousChatDraft = previousChatInput?.value || "";
     if (previousChatKey === studyReplyKey()) rememberComposer();
     else if (previousChatKey) studyDrafts.set(previousChatKey, { ...studyDrafts.get(previousChatKey), text: previousChatDraft });
+    cancelStudyFontWait?.();
     studyTaskViews.clear();
     try {
       root.innerHTML = routeHtml();
@@ -5432,7 +5457,7 @@
       if (!state.messages.length) chat.scrollTop = 0;
       else {
         chat.scrollTop = showLatest ? chat.scrollHeight : previousScrollTop;
-        if (!keepSourcePosition) keepLatestAfterFontLoad(chat);
+        if (!keepSourcePosition) keepLatestAfterFontLoad(chat, true);
       }
       if (studyWorkspaceVisible()) studyComposer.resize();
     }

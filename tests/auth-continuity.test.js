@@ -30,7 +30,7 @@ function harness(action, fail = false) {
     studyDrafts: {clear:()=>calls.push("clearStudyDrafts")}, learningLoop: cleanup, classmateNotifications: cleanup, dmAttachments: cleanup, mailboxView: cleanup,
     appearanceController: cleanup, studyHistoryCache: new Map([["kept", "history"]]), emailDraft: { kept: 'draft' }, scheduleQuickRequest: null, scheduleExtractionRequest: null,
     cancelScheduleVoice() {}, uploadPreviewUrls: new Map(), clearTimeout, learningStyleTimer: null,
-    learningStyleEditor: null, studyReplies: new Map(), deferredStudyReply: {}, deferredStudyTasks: true, studyTasks: null, localStorage: cleanup,
+    learningStyleEditor: null, studyReplies: new Map(), deferredStudyReply: {}, deferredStudyTasks: true, pageLoadGeneration: 1, studyTasks: {clear:()=>calls.push("clearTasks")}, releaseStudyView:()=>calls.push("releaseStudyView"), localStorage: cleanup,
     setToast: message => { state.toast = message; }, render: () => calls.push('render'),
     root: { querySelector: () => null, insertAdjacentHTML: () => calls.push('notice') }
   });
@@ -49,6 +49,7 @@ for (const problem of ['network error', 'timeout']) {
     if (problem === 'timeout') h.expire();
     assert.equal(await result, false);
     assert.deepEqual(h.calls, ['request']);
+    assert.equal(h.context.pageLoadGeneration, 1);
     assert.equal(h.context.studyHistoryCache.get('kept'), 'history');
     assert.equal(h.context.emailDraft.kept, 'draft'); assert.ok(!h.calls.includes('clearStudyDrafts'));
     assert.equal(h.context.classmatePendingMessages.size, 1);
@@ -58,6 +59,8 @@ for (const problem of ['network error', 'timeout']) {
 }
 test('successful sign-out confirms invalidation before clearing private client state', async () => {
   const h = harness('logout'); assert.equal(await h.run(), true);
+  assert.equal(h.context.pageLoadGeneration, 2);
+  assert.ok(h.calls.includes('clearTasks') && h.calls.includes('releaseStudyView'));
   assert.equal(h.context.classmatePendingMessages.size, 0);
   assert.equal(h.calls[0], 'request'); assert.equal(h.calls.at(-1), '/login'); assert.ok(h.calls.includes('clearStudyDrafts'));
   assert.equal(h.context.emailDraft.kept, undefined); assert.equal(h.context.studyHistoryCache.size, 0);

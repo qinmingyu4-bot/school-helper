@@ -201,3 +201,43 @@ test("an invalid revision and duplicate IDs cannot replace trusted progress", as
   await f.poll(task("completed", 6));
   assert.equal(f.timers.size, 0);
 });
+
+test("pausing during a retry or cancel keeps the write unique and refuses a pre-write snapshot", async t => {
+  for (const action of ["retry","cancel"]) {
+    const f = fixture(t);
+    const before = task(action === "retry" ? "failed" : "running", 2);
+    const after = task(action === "retry" ? "queued" : "canceled", 3);
+    await f.snapshot(before);
+    const write = f.ctl.action(before.id, action);
+    f.ctl.pause();
+    const atRead = f.ctl.revision();
+    await f.ctl.action(before.id,action);
+    assert.equal(f.writes.length,1);
+    assert.match(f.ctl.html(before), /disabled/);
+    f.writes[0].resolve({ job: after });
+    await write;
+    assert.equal(f.timers.size,0);
+    assert.equal(await f.ctl.load(scope,Promise.resolve({ jobs:[before] }),()=>true,atRead),false);
+    assert.equal(await f.snapshot(after),true);
+    assert.equal(f.displayed().status,after.status);
+    assert.equal(f.writes.length,1);
+    assert.equal(f.timers.size,action === "retry" ? 1 : 0);
+  }
+});
+
+test("a late acceptance cannot restart a paused poll and a stale callback cannot poll a new visit", async t => {
+  const f = fixture(t);
+  await f.snapshot(task("running", 2));
+  const [old] = f.timers;
+  f.ctl.pause();
+  f.ctl.accept(scope, task("running", 3));
+  assert.equal(f.timers.size,0);
+  assert.equal(f.displayed().revision,3);
+  await f.snapshot(task("running", 4));
+  f.reads.push({jobs:[]});
+  old();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.reads.length,1);
+  assert.equal(f.timers.size,1);
+  assert.equal(f.displayed().revision,4);
+});

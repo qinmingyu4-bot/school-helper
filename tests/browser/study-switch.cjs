@@ -151,6 +151,51 @@ async function run(baseURL, password) {
     await check("general","default","main");
     assert.equal(sends,1);
     console.log("SB18B",engine,JSON.stringify({sends,retainedDraft:true,retainedFiles:1,placeholders:0,errors}));
+
+    // Step 18C. Hold a real poll across a round trip through Profile. A stale
+    // response arrives first, while the new visit still has no fresh history.
+    await row(fresh).click();
+    await check(course,fresh,"fresh");
+    const job = { id:"task_visit",conversationId:"default",messageId:"q",assistantId:"a",
+      status:"running",revision:2,completed:2,total:20,content:"Two answers" };
+    const history = {messages:[{id:"q",role:"user",content:"Questions"}]};
+    let reads = 0, histories = 0;
+    await page.route(/\/api\/courses\/general\/(messages|study-jobs)\?/, r => {
+      const url = new URL(r.request().url());
+      if (url.origin !== baseURL || r.request().method() !== "GET") return r.fallback();
+      if (url.pathname.endsWith("/messages")) {
+        if (++histories === 1) return r.fulfill({json:history});
+        events.emit("history",r);
+      } else {
+        if (++reads === 1) return r.fulfill({json:{jobs:[job]}});
+        events.emit(reads === 2 ? "oldPoll" : "returnRead",r);
+      }
+    });
+    const wait = name => once(events,name,{signal:AbortSignal.timeout(15000)});
+    const dispatched = wait("oldPoll");
+    await main.click();
+    const status = page.locator('#messages [data-study-job="task_visit"] .study-task-status');
+    await status.filter({hasText:"2/20"}).waitFor();
+    const [oldPoll] = await dispatched;
+    await page.locator('[data-action="show-main-menu"]').click();
+    await page.locator("button.profile-card").click();
+    await page.locator('.sidebar[data-sidebar-page="profile"]').waitFor();
+    const heldHistory = wait("history"), newRead = wait("returnRead");
+    await page.locator('.side-nav [data-page="study"]').click();
+    const [[historyRoute],[currentRead]] = await Promise.all([heldHistory,newRead]);
+    const obsolete = page.waitForResponse(r => r.request() === oldPoll.request());
+    await oldPoll.fulfill({json:{jobs:[{...job,revision:3,completed:3,content:"Obsolete progress"}]}});
+    await (await obsolete).finished();
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    assert.doesNotMatch(await page.locator("#messages").textContent(),/Obsolete progress|3\/20/);
+    await currentRead.fulfill({json:{jobs:[{...job,revision:4,status:"completed",completed:20,content:"All answers"}]}});
+    await historyRoute.fulfill({json:history});
+    await status.filter({hasText:"20/20"}).waitFor();
+    await check("general","default","main");
+    assert.equal(reads,3);
+    assert.equal(histories,2);
+    assert.equal(sends,1);
+    console.log("SB18C",engine,JSON.stringify({returnReads:reads-2,extraSubmissions:sends-1,completed:20,errors}));
   } finally { await browser.close(); }
 }
 withServer(path.resolve("tests/browser/entry-baseline.cjs"),run).catch(error=>{console.error(error);process.exitCode=1;});

@@ -9,7 +9,7 @@
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   function create({ request, getContext, visible = () => true, onChange, onUncertain, text = (value) => value, progress = (done, total) => `已完成 ${done}/${total} 题`, pollMs = 1500 }) {
     let context = null, jobs = [], generation = 0, timer = null, owner = null, failure = "";
-    let mutation = 0;
+    let mutation = 0, paused = false;
     const pending = new Map();
     const operationKey = (chat, id) => JSON.stringify([key(chat), id]);
     const retrying = () => [...pending.values()].some(op => op.action === "retry" && op.scope === key(getContext()));
@@ -17,7 +17,8 @@
       && (job.revision == null || (Number.isSafeInteger(job.revision) && job.revision >= 0))
       && (job.conversationId == null || job.conversationId === expected.conversationId)
       && (active(job) || ["completed", "partial", "needs_input", "canceled", "failed"].includes(job.status));
-    const current = (expected, sequence) => sequence === generation && key(getContext()) === key(expected) && visible();
+    const viewing = () => !paused && visible();
+    const current = (expected, sequence) => sequence === generation && key(getContext()) === key(expected) && viewing();
     // The server revision belongs to one job. The local mutation counter only
     // guards reads that started before a write, including an empty snapshot.
     function newest(previous, incoming) {
@@ -29,9 +30,22 @@
           && !pending.has(operationKey(context, previous.id))) return previous;
       return incoming;
     }
+    // End only this visit. Jobs and pending writes still belong to the chat.
+    function resetPolling(suspend) {
+      paused = suspend;
+      generation++;
+      clearTimeout(timer);
+      timer = null;
+    }
+    function pause() { resetPolling(true); }
     function schedule() {
       clearTimeout(timer);
-      if (jobs.some(active) && visible()) timer = setTimeout(() => void sync(), pollMs);
+      timer = null;
+      if (!jobs.some(active) || !viewing()) return;
+      const sequence = generation;
+      timer = setTimeout(() => {
+        if (sequence === generation) void sync();
+      }, pollMs);
     }
     async function sync(prefetched, stillCurrent = () => true, atRead = mutation) {
       const expected = context, sequence = generation;
@@ -59,7 +73,7 @@
       } finally { if (valid()) schedule(); }
     }
     async function load(next, prefetched, stillCurrent, atRead) {
-      clearTimeout(timer); generation++;
+      resetPolling(false);
       if (owner !== next.userId || key(context) !== key(next)) jobs = [];
       owner = next.userId; context = { ...next }; failure = "";
       return sync(prefetched, stillCurrent, atRead);
@@ -77,15 +91,15 @@
         jobs = [job, ...jobs.filter(item => item.id !== job.id)];
       }
       // Merge the chosen version into the optimistic reply even for a late acknowledgement.
-      onChange?.(); schedule();
+      if (!paused) { onChange?.(); schedule(); }
     }
     async function action(id, action) {
       const job = jobs.find((item) => item.id === id);
       const opKey = operationKey(context, id);
-      if (!job || pending.has(opKey) || key(getContext()) !== key(context) || retrying()) return;
+      if (paused || !job || pending.has(opKey) || key(getContext()) !== key(context) || retrying()) return;
       const expected = { ...context }, sequence = generation;
       const op = { scope: key(expected), action };
-      const sameChat = () => op.scope === key(getContext()) && op.scope === key(context) && visible();
+      const sameChat = () => op.scope === key(getContext()) && op.scope === key(context) && viewing();
       pending.set(opKey, op); onChange?.();
       try {
         const response = await request(`/api/courses/${expected.courseId}/study-jobs/${id}`, { method: "POST", body: { action } });
@@ -142,8 +156,8 @@
       const source = original ? [original.displayText || original.content || "", ...(original.attachments || []).map((item) => item.name)].join(" · ").slice(0, 1000) : "";
       return (source ? text("原提问：") + source + "\n" : "") + text("请结合这次补充的题图或条件，继续以下未完成题目：") + (numbers || text("上次未能读清的题目")) + "。\n" + text("只处理这些题目；请讲清方法和关键步骤。资料仍不足时，请指出具体缺项，不要猜答案。") + "\n" + text("补充说明：");
     }
-    return { load, accept, action, retrying, revision: () => mutation, mergeMessages, html, supplement, active: () => key(context) === key(getContext()) ? jobs.find(active) : null,
-      clear() { generation++; mutation++; clearTimeout(timer); jobs = []; context = null; owner = null; pending.clear(); } };
+    return { load, pause, accept, action, retrying, revision: () => mutation, mergeMessages, html, supplement, active: () => key(context) === key(getContext()) ? jobs.find(active) : null,
+      clear() { pause(); mutation++; jobs = []; context = null; owner = null; pending.clear(); } };
   }
   return { create, active };
 });

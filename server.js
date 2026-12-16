@@ -54,7 +54,6 @@ async function getChatCourse(userId, courseId) {
 const chatFileLibrary = require("./lib/chat-file-library");
 const { buildMaterialContext, selectStudyVisuals } = require("./lib/study-context");
 const { groundingInstruction, missingStudyVisuals } = require("./lib/study-grounding");
-const { expandStudySearch } = require("./lib/study-search");
 const { citationInstruction, extractPdfLocations } = require("./lib/study-citations");
 const { officeFigures } = require("./lib/study-figures");
 const { pptxSourceParts } = require("./lib/study-office-locations");
@@ -1173,8 +1172,11 @@ async function readStudyPdf(buffer, name, maxBytes = maxPdfBytes) {
 
 async function normalizeChatAttachments(input = []) {
   if (!Array.isArray(input)) return [];
+  if (input.length > uploadLimits.chatFiles) {
+    throw Object.assign(new Error(`每条消息最多上传 ${uploadLimits.chatFiles} 个附件，请分批发送。`), { statusCode: 400 });
+  }
   const normalized = [];
-  for (const raw of input.slice(0, 8)) {
+  for (const raw of input) {
     const name = cleanAttachmentName(raw.name || raw.fileName || raw.title);
     const mime = attachmentMime(raw);
     const size = Math.max(0, Math.min(Number(raw.size || 0), maxJsonBytes));
@@ -1716,7 +1718,7 @@ async function callAiWithResponses(messages, model, toolType = "web_search", str
   return extractResponsesText(payload) || "AI \u6ca1\u6709\u8fd4\u56de\u5185\u5bb9\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
 }
 
-async function callAiWithChatCompletions(messages, model, stream = null, { signal, store, maxCompletionTokens, platformFunded = false, thinkingEffort } = {}) {
+async function callAiWithChatCompletions(messages, model, stream = null, { signal, store, maxCompletionTokens, platformFunded = false, thinkingEffort, requireContent = false } = {}) {
   const level = studyThinking.levels[thinkingEffort];
   const outputLimit = level ? Math.min(maxCompletionTokens ?? Infinity, level.maxOutputTokens) : maxCompletionTokens;
   const response = await (platformFunded ? (url, options) => aiCosts.fetch(url, options, { payer: "platform", source: "product-help", action: "help" }) : aiUsage.fetch)("https://api.openai.com/v1/chat/completions", {
@@ -1750,6 +1752,7 @@ async function callAiWithChatCompletions(messages, model, stream = null, { signa
   const finishReason = payload.choices?.[0]?.finish_reason;
   if (finishReason && finishReason !== "stop") throw Object.assign(new Error("AI answer was incomplete; please continue the unfinished parts."), { finishReason });
   lastAiRequest = { model, api: "Chat Completions", completedAt: new Date().toISOString() };
+  if (requireContent && !payload.choices?.[0]?.message?.content?.trim()) throw new Error("Empty study source reading");
   return payload.choices?.[0]?.message?.content || "AI \u6ca1\u6709\u8fd4\u56de\u5185\u5bb9\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
 }
 
@@ -1772,13 +1775,14 @@ async function callAi(messages, model = simpleAiModel, stream = null, thinkingEf
 }
 
 async function studyAnswerContext({ user, course, conversationId = courseConversations.DEFAULT_ID, message, mode, attachments, referencedFiles = [], signal, email = false, thinkingEffort }) {
-  const [documents, history, scheduleItems, weatherContext, savedAttachments] = await Promise.all([
+  const [documents, history, scheduleItems, weatherContext, groups] = await Promise.all([
     referencedFiles.length || course.chatType === "general" ? [] : db.listDocuments(user.id, course.id).then(items => items.filter(doc => !doc.blankNote)),
     db.listMessages(user.id, course.id, 80, conversationId),
     course.chatType === "general" && !/deadline|\bdue\b|\bddl\b|考试|作业|截止|提醒|日程/i.test(message) ? [] : listUserScheduleItems(user.id),
     getWeatherContextForQuestion(message, user),
-    referencedFiles.length ? [...referencedFiles, ...attachments] : db.listChatAttachments(user.id, course.id, conversationId)
+    referencedFiles.length ? [{ attachments: [...referencedFiles, ...attachments] }] : db.listChatAttachmentGroups(user.id, course.id, conversationId)
   ]);
+  const savedAttachments = groups.flatMap(group => group.attachments);
   if (referencedFiles.length) attachments = savedAttachments;
   // Select by file priority before loading more private originals into memory.
   const named = doc => message.toLowerCase().includes(doc.title.toLowerCase());
@@ -1794,23 +1798,24 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
   }
   const documentVisuals = selected.filter(file => file.documentId);
   const model = chooseAiModel({ email, history, mode, message, attachments, documents, savedAttachments: course.chatType === "general" ? [] : [...documentVisuals, ...savedAttachments] });
-  const searchQueries = await expandStudySearch({ documents, attachments: savedAttachments, history, message, signal,
-    generate: process.env.OPENAI_API_KEY ? (messages, options) => callAiWithChatCompletions(messages, simpleAiModel, null, { ...options, store: false }) : null });
-  let materialContext;
-  if (require("./lib/study-context").materialContextNeedsRetrieval({ documents, attachments: savedAttachments })) {
-    try {
-      const sources = [...documents.map((doc) => ({ id: `doc:${doc.id}`, name: doc.title, text: doc.text, sourcePages: doc.sourcePages })),
-        ...savedAttachments.filter((item) => item.kind !== "image").map((item, index) => ({ ...item, id: `retained:${index}:${item.name}` }))];
-      const query = [message, ...attachments.map((item) => String(item.text || "").slice(0, 4000))].join("\n");
-      const evidence = await studyIndex.retrieve(user.id, course.id, sources, query, searchQueries, { limit: 22 });
-      if (evidence.length) {
-        const fresh = buildMaterialContext({ attachments, currentAttachments: attachments, message, budget: 14000 });
-        materialContext = "Indexed passages from this course/conversation only. Selected passages, not exhaustive coverage.\n" + fresh + "\n\n" + evidence.map((item) => item.context).join("\n\n");
-      }
-    } catch { /* The existing bounded retrieval remains available if an index cannot be read. */ }
-  }
+  const { materialContext, notice } = await require("./lib/study-input").prepareStudyInput({
+    documents, attachments: savedAttachments, currentAttachments: attachments,
+    latest: groups.at(-1)?.attachments, history, message, signal,
+    retrieve: (sources, query, alternatives) => studyIndex.retrieve(user.id, course.id, sources, query, alternatives, { limit: 22 }),
+    expand: process.env.OPENAI_API_KEY ? (messages, options) => callAiWithChatCompletions(messages, simpleAiModel, null, { ...options, store: false }) : null,
+    read: process.env.OPENAI_API_KEY ? (messages, options) => callAiWithChatCompletions(messages, model, null, { ...options, store: false, requireContent: true }) : null
+  });
   console.log(`StudyBridge AI route: ${model} | mode=${mode} | docs=${documents.length} | schedule=${scheduleItems.length} | attachments=${attachments.length}`);
-  return { model, prompt: buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, answerDetail: email ? "" : studyAnswerDetail(thinkingEffort), attachments: savedAttachments, currentAttachments: attachments, documentVisuals, searchQueries, materialContext }) };
+  const missing = missingStudyVisuals({ message, currentAttachments: attachments, attachments: savedAttachments, documents, visuals: selected });
+  const unreadable = attachments.some(item => item.kind === "file" || (!item.text && !item.dataUrl && !item.figureCount));
+  const warning = missing.length || unreadable
+    ? (/[\u3400-\u9fff]/.test(message) ? "部分附件或原图未能完整读取，请补充相关页面或文字。" : "Some files or original visuals were unavailable. Please supply the relevant pages or text.")
+    : "";
+  return { model, notice: [notice, warning].filter(Boolean).join("\n\n"), prompt: buildStudyPrompt({
+    user, course, documents, history, scheduleItems, weatherContext, mode, message,
+    answerDetail: email ? "" : studyAnswerDetail(thinkingEffort), attachments: savedAttachments,
+    currentAttachments: attachments, documentVisuals, materialContext
+  }) };
 }
 
 async function validateInviteForRegistration(inviteCode, email) {

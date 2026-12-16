@@ -1616,6 +1616,7 @@ Google 登录|Google sign-in
 正在发送… 请稍候|Sending… Please wait
 没有读取到文件。|No files could be read.
 文件太大：{0}。单文件最大支持 {1} MB。|File too large: {0}. Maximum {1} MB per file.
+每条消息最多添加 {0} 个附件，请分批发送。本次选择未添加。|Up to {0} attachments per message. Send them in batches. This selection was not added.
 已添加 {0} 个文件，发送问题时会一起上传。|{0} files added. They will upload with your question.
 课程资料正在上传，请等待当前上传完成。|Course files are uploading. Please wait.
 请在对话输入区上传附件，或选择课程后上传课程资料。|Attach files in chat, or select a course to upload materials.

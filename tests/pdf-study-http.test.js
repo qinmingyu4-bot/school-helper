@@ -183,5 +183,7 @@ test("study PDFs retain original private bytes across restart, API transports, s
   await require("../lib/material-files").remove(database, lostRow.userId, lostRow.courseId, lostRow.id);
   const lostReply = await request(missingRoute + "/chat", "POST", { message: "请讲解 lost-original.pdf 第一题" }, cookie);
   assert.equal(lostReply.status, 201); assert.match(lostReply.data.messages[1].content, /lost-original.pdf/);
-  assert.match(JSON.parse(lostReply.data.messages[1].content).input[1].content[0].text, /unavailable in this request:\n\["lost-original.pdf"\]/);
+  const [warning, payload] = lostReply.data.messages[1].content.split("\n\n");
+  assert.match(warning, /部分附件或原图未能完整读取/);
+  assert.match(JSON.parse(payload).input[1].content[0].text, /unavailable in this request:\n\["lost-original.pdf"\]/);
 });

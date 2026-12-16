@@ -3803,15 +3803,12 @@
     const incoming = Array.from(files || []).filter(Boolean);
     if (!incoming.length) return false;
     incoming.forEach((file) => validateUploadFile(file));
-    const seen = new Set(state.uploadFiles.map((file) => `${file.name}:${file.size}:${file.lastModified}`));
-    for (const file of incoming) {
-      const key = `${file.name}:${file.size}:${file.lastModified}`;
-      if (!seen.has(key)) {
-        state.uploadFiles.push(file);
-        seen.add(key);
-      }
-    }
-    setToast(ui.message`已添加 ${incoming.length} 个文件，发送问题时会一起上传。`);
+    const next = [...new Set([...state.uploadFiles, ...incoming])];
+    const limit = window.StudyBridgeUploadLimits.chatFiles;
+    if (next.length > limit) throw new Error(ui.message`每条消息最多添加 ${limit} 个附件，请分批发送。本次选择未添加。`);
+    const added = next.length - state.uploadFiles.length;
+    state.uploadFiles = next;
+    setToast(ui.message`已添加 ${added} 个文件，发送问题时会一起上传。`);
     return true;
   }
 

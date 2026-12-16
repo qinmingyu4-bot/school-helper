@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Study upload coverage
+
+- Keep newly attached and explicitly selected text ahead of historical search hits in general and course chat. Read longer selections in sections with coverage notices. Prioritize original images and PDFs over embedded figures.
+- Reject a selection exceeding eight attachments before sending and retain the current draft. Distinct files with matching metadata are kept.
+
 ## Unreleased — Classmate write integrity (23E)
 
 - Keep classmate requests and message retries tied to the original participants. Commit attachments with their messages, reject stale read receipts and preserve same-ID sync events for reconnecting clients.

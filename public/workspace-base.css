@@ -830,24 +830,6 @@ section.page-header { height: auto; min-height: 54px; }
   background: #edf4ff;
   border-color: #b9cdf8;
 }
-.schedule-item {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 12px;
-  align-items: center;
-  padding: 12px;
-  margin-top: 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-}
-.schedule-item > span {
-  padding: 6px 10px;
-  border-radius: 99px;
-  background: #edf6f2;
-  color: var(--green);
-  font-weight: 600;
-}
 .done { opacity: .68; }
 .output-box, .doc-editor, .slide-preview {
   min-height: 260px;

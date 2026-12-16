@@ -89,9 +89,27 @@
 .schedule-empty b { font-size: 15px; color: #486174; }
 .schedule-empty p { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 8px 0 0; }
 .schedule-list-rows { margin-top: 18px; }
-.schedule-item > div > b, .schedule-item > div > small { display: block; }
-.schedule-item > div > b { font-size: 14px; overflow-wrap: anywhere; }
-.schedule-item > div > small { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.schedule-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.schedule-item > span {
+  padding: 6px 10px;
+  border-radius: 99px;
+  background: #edf6f2;
+  color: var(--green);
+  font-weight: 600;
+}
+.schedule-item > div > b, .schedule-item > div > small { display: block; overflow-wrap: anywhere; }
+.schedule-item > div > b { font-size: 14px; }
+.schedule-item > div > small { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .schedule-item > strong { font-size: 13px; color: var(--green); white-space: nowrap; }
 .schedule-item > button { font-size: 12px; padding: 8px 12px; }
 .schedule-completed { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }

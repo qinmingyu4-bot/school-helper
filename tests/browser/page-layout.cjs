@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { withServer } = require(path.resolve("tests/browser/step03-browser.cjs"));
-const { createStaticAssets } = require(path.resolve("lib/static-assets.js"));
+const { release } = require("./release-files.cjs");
 const pw = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
 const engine = process.argv[2] || "chromium";
 const sizes = [
@@ -18,27 +18,6 @@ const controls = {
   tools: ['.tools-tabs [data-tool="notes"]', '.tools-tabs [data-tool="docs"]'],
   admin: ["#coAdminPlusEmail", '[data-action="coadmin-invite"]', '[data-action="coadmin-upgrade"]']
 };
-
-async function baseline() {
-  assert.ok(process.env.SB_BASE, "SB_BASE must contain the baseline checkout");
-  const assets = createStaticAssets(path.resolve(process.env.SB_BASE,"public"), {
-    ".html":"text/html; charset=utf-8", ".css":"text/css; charset=utf-8", ".js":"application/javascript; charset=utf-8"
-  });
-  await assets.prepare();
-  const files = new Map();
-  async function add(name) {
-    const response = {};
-    await assets.send({method:"GET",headers:{}}, {
-      writeHead(status,headers) { assert.equal(status,200); response.contentType = headers["content-type"]; },
-      end(body) { response.body = body; }
-    }, name, new URL(name, "http://localhost"));
-    files.set(name === "/index.html" ? "/app" : name, response);
-  }
-  await add("/index.html");
-  for (const bundle of files.get("/app").body.toString().match(/\/assets\/app\.[a-f0-9]{24}\.(?:js|css)/g) || []) await add(bundle);
-  assert.equal(files.size,3,"Baseline must contain the HTML and both app bundles");
-  return files;
-}
 
 async function login(api,id,password) {
   const result = await api.post("/api/auth/login?view=workspace", {data:{identifier:id+"@example.test",password}});
@@ -152,7 +131,8 @@ function compare(before,after) {
 
 async function run(baseURL,password) {
   assert.match(baseURL,/^http:\/\/127\.0\.0\.1:\d+$/);
-  const files = await baseline();
+  assert.ok(process.env.SB_BASE);
+  const files = await release(process.env.SB_BASE);
   const student = await pw.request.newContext({baseURL});
   const delegate = await pw.request.newContext({baseURL});
   let browser;

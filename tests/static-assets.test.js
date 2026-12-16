@@ -172,3 +172,25 @@ test("older entry links still return the disabled shims and validate cached copi
     }
   }
 });
+
+test("the grade workspace has a single ordered chunk with a revalidating v1 fallback", async t => {
+  const get = await serve(t, path.resolve(__dirname, "../public"));
+  const page = (await get("/index.html")).body.toString();
+  const app = (await get(page.match(/\/assets\/app\.[a-f0-9]{24}\.js/)[0])).body.toString();
+  const chunk = app.match(/\/assets\/grade-planner\.v1\.js\?asset=([a-f0-9]{24})/);
+  assert.ok(chunk);
+  assert.doesNotMatch(app, /\/\* \/grade-(?:locations|planner-model|planner)\.js \*\//);
+  assert.doesNotMatch(page, /grade-planner\.v1\.js/);
+  const response = await get(chunk[0]);
+  assert.equal(response.status, 200);
+  assert.match(response.headers["cache-control"], /immutable/);
+  assert.equal(require("node:crypto").createHash("sha256").update(response.body).digest("hex").slice(0, 24), chunk[1]);
+  const old = await get(chunk[0].split("?")[0] + "?asset=old");
+  assert.match(old.headers["cache-control"], /must-revalidate/);
+  assert.deepEqual(old.body, response.body);
+  const root = { document: { getElementById: () => null } };
+  root.window = root;
+  vm.runInNewContext(response.body.toString(), root);
+  assert.ok(root.StudyBridgeGradeLocations && root.StudyBridgeGrades);
+  assert.equal(typeof root.StudyBridgeGradePlanner.mount, "function");
+});

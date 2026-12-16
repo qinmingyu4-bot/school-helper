@@ -8,6 +8,9 @@ on:
       - 'scripts/desktop-notes-preview.cjs'
       - 'tests/browser/study-drafts.cjs'
       - 'tests/browser/page-layout.cjs'
+      - 'tests/browser/release-files.cjs'
+      - 'tests/browser/first-open.cjs'
+      - 'tests/browser/grade-recovery.cjs'
       - 'tests/browser/study-switch.cjs'
       - 'tests/browser/study-progress.cjs'
       - 'tests/browser/study-progress-reentry.cjs'
@@ -82,3 +85,33 @@ jobs:
         run: |
           SB_BASE="$GITHUB_WORKSPACE/sb-baseline" OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" \
             node tests/browser/page-layout.cjs ${{ matrix.engine }}
+
+  first-open:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 998d0e57615d32be4ef4ef0c105b9aa3d35d69fc
+          persist-credentials: false
+          path: sb-baseline
+      - name: Verify grade retry, navigation, stale keys and standalone access
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/grade-recovery.cjs ${{ matrix.engine }}
+      - name: Measure cold input and first tool opens against the previous release
+        run: |
+          SB_BASE="$GITHUB_WORKSPACE/sb-baseline" OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" \
+            node tests/browser/first-open.cjs ${{ matrix.engine }}

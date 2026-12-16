@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Grade planner loading
+
+- Open the embedded planner on demand in a single versioned request. Show progress immediately and allow retry without reloading the workspace. Keep the standalone grade page unchanged.
+
 ## Unreleased — Workspace pages
 
 - Split calendar, classmates, tools and console views from the application shell. Keep pending requests and drafts with their current owners. Consolidate page styles and compare control geometry against the previous build.

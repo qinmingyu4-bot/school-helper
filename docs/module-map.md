@@ -37,7 +37,7 @@
 | 场景与入口 | 状态依据 | 维护位置与边界 | 回归测试 |
 | --- | --- | --- | --- |
 | 日程导入、修改和今日清单 | 已确认的日程项、完成时间和所属时区 | `public/schedule-page.js` 负责页面，`lib/schedule-management.js` 维护变更，`public/schedule-calendar.js` 与 `public/daily-checklist.js` 展示同一批记录 | `tests/page-views.test.js`、`tests/regression-schedule.test.js`、`tests/daily-checklist.test.js`、`tests/schedule-floating-time.test.js` |
-| 成绩页 `public/grades.html` 和工作区成绩规划 | 账号的成绩计划、课程规则及原文依据 | `public/grade-planner.js` 展示，`lib/grade-planner-service.js` 处理规则，`lib/grade-planner-store.js` 持久化 | `tests/grade-opening.test.js`、`tests/grade-planner-http.test.js` |
+| 成绩页 `public/grades.html` 和工作区成绩规划 | 账号的成绩计划、课程规则及原文依据 | `public/grade-loader.js` 在工作区按需加载，`public/grade-planner.js` 展示，`lib/grade-planner-service.js` 处理规则，`lib/grade-planner-store.js` 持久化 | `tests/grade-loader.test.js`、`tests/grade-opening.test.js`、`tests/grade-planner-http.test.js` |
 | 成绩预览 `public/grade-planner-preview.html` | 预览浏览器的本地数据，识别结果待确认 | `scripts/grade-planner-preview.js` 仅供回环预览，`public/grade-planner-preview.js` 独立保存预览状态 | `tests/grade-preview-http.test.js` |
 | 课堂笔记、文件导入与批注 | 课程文档、原文件、页码、批注版本和导入任务 | `public/course-notes.js` 编辑，`lib/course-notes.js` 保存，`lib/class-note-imports.js` 处理导入 | `tests/course-notes-http.test.js`、`tests/regression-learning-flow.test.js`、`tests/backup-imports.test.js` |
 | 文档、表格、演示与协作 | 项目权限、文档修订和未提交草稿 | `public/office-loader.js` 按需加载，编辑源在 `client/office-editor.mjs`，写入由 `lib/office-service.js` 处理 | `tests/office-startup.test.js`、`tests/office-http.test.js`、`tests/office-collaboration.test.js` |

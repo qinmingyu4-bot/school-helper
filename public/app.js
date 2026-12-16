@@ -5104,7 +5104,7 @@
       root.querySelector("#grade-module").replaceWith(previousGrades);
       if (gradeDialogOpen) { gradeDialog.close(); gradeDialog.showModal(); }
     }
-    if (state.page === "grades") void window.StudyBridgeGradePlanner.mount(root.querySelector("#grade-module"));
+    if (state.page === "grades") void window.StudyBridgeGradeLoader.mount(root.querySelector("#grade-module"));
     adminUsage.sync();
     feedbackView.sync();
     if (state.page === "schedule") updateSchedulePreviewCount();

@@ -872,13 +872,14 @@ async function requireAdmin(req, res) {
   return (await requireAdminSession(req, res))?.user || null;
 }
 
-function validatePassword(password) {
-  return typeof password === "string" && password.length >= 8;
-}
-
-function validatePasswordPair(password, passwordConfirm) {
-  if (!validatePassword(password)) throw new Error("Password must be at least 8 characters.");
-  if (password !== passwordConfirm) throw new Error("The two passwords do not match.");
+// These limits only apply when setting a password. Existing credentials
+// must continue to use the original verification rules in lib/security.
+function newPasswordError({ password, passwordConfirm }, registering = false) {
+  const tooShort = typeof password !== "string" || password.length < 8;
+  if (registering && tooShort) return "Password must be at least 8 characters.";
+  if (tooShort || password.length > 128) return "新密码需要 8–128 个字符。";
+  if (password !== passwordConfirm) return registering ? "The two passwords do not match." : "两次输入的新密码不一致。";
+  return "";
 }
 
 const accountPasswordAttempts = new Map();
@@ -2695,8 +2696,8 @@ async function routeApi(req, res) {
     const body = await readJson(req, 16 * 1024);
     const email = normalizeEmail(typeof body.email === "string" ? body.email : "");
     if (!validEmail(email)) return sendError(res, 400, "Please enter a valid email address first.");
-    if (!validatePassword(body.password) || body.password.length > 128) return sendError(res, 400, "新密码需要 8–128 个字符。");
-    if (body.password !== body.passwordConfirm) return sendError(res, 400, "两次输入的新密码不一致。");
+    const passwordError = newPasswordError(body);
+    if (passwordError) return sendError(res, 400, passwordError);
 
     const invalidCode = () => sendError(res, 400, "验证码无效或已过期，请检查或重新发送。");
     const user = await db.findUserByEmail(email, { consistent: true });
@@ -2725,11 +2726,8 @@ async function routeApi(req, res) {
     const email = normalizeEmail(body.email);
     if (req.betaEmail && email !== req.betaEmail) return sendError(res, 403, "请使用通过内测验证的邮箱。");
     const name = String(body.name || "").trim().slice(0, 80);
-    try {
-      validatePasswordPair(body.password, body.passwordConfirm);
-    } catch (error) {
-      return sendError(res, 400, error.message);
-    }
+    const passwordError = newPasswordError(body, true);
+    if (passwordError) return sendError(res, 400, passwordError);
     if (!name || !validEmail(email)) {
       return sendError(res, 400, "Please provide name and valid email.");
     }
@@ -2999,8 +2997,8 @@ async function routeApi(req, res) {
     }
     const body = await readJson(req);
     if (body.userId !== auth.user.id) return sendError(res, 409, "登录账号已变更，请重新打开设置。");
-    if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 128) return sendError(res, 400, "新密码需要 8–128 个字符。");
-    if (body.password !== body.passwordConfirm) return sendError(res, 400, "两次输入的新密码不一致。");
+    const passwordError = newPasswordError(body);
+    if (passwordError) return sendError(res, 400, passwordError);
     const time = Date.now();
     for (const [id, record] of accountPasswordAttempts) if (record.expires <= time) accountPasswordAttempts.delete(id);
     const attempts = accountPasswordAttempts.get(auth.user.id) || { count: 0, expires: time + 15 * 60 * 1000 };

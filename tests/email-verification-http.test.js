@@ -10,9 +10,14 @@ const { setTimeout: delay } = require("node:timers/promises");
 test("registration and password reset require delivered mailbox-bound codes", { timeout: 30000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-email-"));
   const mailFile = path.join(directory, "mail.jsonl");
+  const file = path.join(directory, "database.json");
+  const old = { id: "legacy", name: "Legacy", email: "past-limit@example.test", role: "student",
+    passwordHash: await require("../lib/security").hashPassword("a".repeat(1025)), profile: { sbId: "OldLogin" } };
+  await fs.writeFile(file, JSON.stringify({ users: { legacy: old }, emailIndex: { [old.email]: old.id },
+    courses: {}, documents: {}, sessions: {}, messages: {} }));
   const child = spawn(process.execPath, ["--require", "./tests/fixtures/verification-mail.js", "server.js"], {
     cwd: path.resolve(__dirname, ".."), env: { ...process.env, PORT: "0", NODE_ENV: "production", STUDYBRIDGE_DB: "local",
-      LOCAL_DB_FILE: path.join(directory, "database.json"), LOCAL_DB_BACKUP_DISABLED: "true", REQUIRE_EMAIL_VERIFICATION: "true",
+      LOCAL_DB_FILE: file, LOCAL_DB_BACKUP_DISABLED: "true", REQUIRE_EMAIL_VERIFICATION: "true",
       REQUIRE_INVITE_CODE: "true", OWNER_INVITE_CODE: "verification-owner", ADMIN_EMAILS: "verified@example.test",
       ALLOW_EMAIL_CODE_FALLBACK: "true", SESSION_SECRET: "isolated-verification-secret", TEST_VERIFICATION_MAIL_FILE: mailFile,
       SMTP_HOST: "fixture.test", SMTP_USER: "fixture", SMTP_PASS: "fixture", MAIL_FROM: "StudyBridge <sender@example.test>",
@@ -34,7 +39,8 @@ test("registration and password reset require delivered mailbox-bound codes", { 
     return { status: response.status, headers: response.headers, data: await response.json() };
   };
   const details = { email: "verified@example.test", inviteCode: "verification-owner" };
-  const registration = { ...details, name: "Verified student", password: "Verification-Password-2026!", passwordConfirm: "Verification-Password-2026!" };
+  const pair = password => ({ password, passwordConfirm: password });
+  const registration = { ...details, name: "Verified student", ...pair(" 密A".padEnd(126, "x") + "🔐") };
   assert.equal((await request("/api/auth/config")).data.emailVerificationRequired, true);
   assert.equal((await request("/api/auth/register", registration)).status, 403);
   assert.equal((await request("/api/auth/send-verification", { ...details, email: "typo@" })).status, 400);
@@ -54,6 +60,17 @@ test("registration and password reset require delivered mailbox-bound codes", { 
   assert.ok(Number(duplicate.headers.get("retry-after")) > 0);
   assert.equal((await request("/api/auth/register", { ...registration, email: "typo@example.test", emailCode: code })).status, 403);
   assert.equal((await request("/api/auth/register", { ...registration, emailCode: "000000" })).status, 403);
+  await t.test("invalid registrations leave the account, invite, verification code and sessions untouched", async () => {
+    const before = await fs.readFile(file, "utf8");
+    for (const value of ["x".repeat(7), "x".repeat(129), "x".repeat(1025), null, []]) {
+      const refused = await request("/api/auth/register", { ...registration, ...pair(value), emailCode: code });
+      assert.equal(refused.status, 400);
+      assert.equal(refused.headers.get("set-cookie"), null);
+      assert.equal(refused.data.error, typeof value === "string" && value.length > 128
+        ? "新密码需要 8–128 个字符。" : "Password must be at least 8 characters.");
+    }
+    assert.ok(await fs.readFile(file, "utf8") === before);
+  });
   const account = await request("/api/auth/register", { ...registration, emailCode: code });
   assert.equal(account.status, 201);
   assert.match(account.headers.get("set-cookie"), /Secure/);
@@ -86,6 +103,11 @@ test("registration and password reset require delivered mailbox-bound codes", { 
   const resetCode = messages[1].text.match(/\d{6}/)[0];
   const newPassword = "Replacement-Password-2026!";
   const replacement = { email: details.email, password: newPassword, passwordConfirm: newPassword, emailCode: resetCode };
+  for (const size of [7, 129]) {
+    const refused = await request("/api/auth/reset-password", { ...replacement, ...pair("p".repeat(size)) });
+    assert.equal(refused.status, 400);
+    assert.equal(refused.data.error, "新密码需要 8–128 个字符。");
+  }
   const wrongCode = resetCode === "123456" ? "654321" : "123456";
   const wrong = await request("/api/auth/reset-password", { ...replacement, emailCode: wrongCode });
   assert.equal(wrong.status, 400);
@@ -109,7 +131,7 @@ test("registration and password reset require delivered mailbox-bound codes", { 
   assert.ok(!JSON.stringify(failed.data).includes("private transport"));
   assert.ok(!failed.data.emailCode);
   const standardDetails = { email: "open-standard@example.test" };
-  const standardRegistration = { ...registration, ...standardDetails, inviteCode: "", membershipTier: "plus" };
+  const standardRegistration = { ...registration, ...standardDetails, ...pair("short-08"), inviteCode: "", membershipTier: "plus" };
   assert.equal((await request("/api/auth/register", standardRegistration)).status, 403, "Open registration still requires email verification");
   const standardSent = await request("/api/auth/send-verification", standardDetails);
   assert.equal(standardSent.status, 200);
@@ -120,7 +142,26 @@ test("registration and password reset require delivered mailbox-bound codes", { 
   assert.equal(standardAccount.data.user.membershipTier, "standard");
   assert.equal(account.data.user.membershipTier, "plus");
 
-  for (let i = 0; i < 7; i++) assert.equal((await requestReset(`unused-${i}@example.test`)).status, 200);
+  assert.equal((await request("/api/auth/login", standardRegistration)).status, 200);
+  await t.test("a legacy account beyond the login limit can still reset by verified email", async () => {
+    const email = old.email;
+    assert.equal((await request("/api/auth/login", { email, password: "a".repeat(1025) })).status, 401);
+    assert.equal((await requestReset(email)).status, 200);
+    let delivered;
+    for (let i = 0; i < 100 && !delivered; i++) {
+      await delay(20);
+      delivered = (await fs.readFile(mailFile, "utf8")).trim().split("\n").map(JSON.parse).find(m => m.to === email);
+    }
+    assert.ok(delivered);
+    const body = { email, ...pair("Restored") };
+    assert.equal((await request("/api/auth/reset-password", { ...body, emailCode: delivered.text.match(/\d{6}/)[0] })).status, 200);
+    const restored = await request("/api/auth/login", body);
+    assert.equal(restored.status, 200);
+    assert.equal(restored.data.user.profile.sbId, old.profile.sbId);
+    assert.equal(restored.data.user.id, old.id);
+  });
+  // Four preceding requests count towards the same ten-request IP limit.
+  for (let i = 0; i < 6; i++) assert.equal((await requestReset(`unused-${i}@example.test`)).status, 200);
   const limited = await requestReset(details.email);
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers.get("retry-after")) > 0);

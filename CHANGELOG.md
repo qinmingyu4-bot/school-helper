@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Password consistency (21-F1)
+
+- Apply the same 8–128 limit to new passwords at signup, reset and in settings. Reject long pasted passwords without silently shortening them. Preserve existing login and verified email recovery.
+
 ## Unreleased — API compatibility checks
 
 - Record existing route behavior and add isolated HTTP regression tests for roles, expired sessions, empty results, rejected changes, concurrent grants and partial schedule imports. No runtime changes.

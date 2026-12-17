@@ -44,7 +44,12 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
       assert.ok(payload.message.includes("Original statement."));
       const messages = [{ role: "user", id: "q" + requests, content: payload.message },
         { role: "assistant", id: "a" + requests, content: "Revised statement." }];
-      await route.fulfill({ json: { messages } });
+      assert.equal(payload.docsQuestionLength, payload.message.indexOf("\n\n"));
+      assert.ok(payload.stream && payload.background && payload.requestId);
+      if (requests === 2) return route.fulfill({ json: { messages } });
+      const frame = (event, data) => "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n";
+      const body = frame("start", { message: messages[0] }) + frame("delta", { text: "Temporary partial" });
+      await route.fulfill({ contentType: "text/event-stream", body: requests === 1 ? body + frame("done", { messages }) : body });
     });
     async function ask(question) {
       await editor.press("ControlOrMeta+a");
@@ -53,7 +58,7 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
       assert.equal(await editor.evaluate(el => el.editor.state.selection.empty), true);
       await input.fill(question);
       await send.click();
-      await page.waitForFunction(() => document.querySelector(".docs-study form textarea").value === "");
+      await page.waitForFunction(() => document.querySelector(".docs-study form textarea:enabled")?.value === "");
     }
     await ask("Rewrite");
     assert.equal(await editor.textContent(), "Original statement.");
@@ -92,6 +97,83 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     await page.locator(".docs-study form textarea:enabled").waitFor();
     assert.equal(await input.inputValue(), "Keep my draft");
     console.log("23G draft restored after returning to the same document");
+    // Only a start receipt and a transient fragment arrive. A refresh is
+    // required, and the accepted question is no longer an unsent draft.
+    await editor.press("ControlOrMeta+a");
+    await page.locator(".ds-cite").click();
+    await input.fill("Interrupted request");
+    await send.click();
+    await page.locator(".ds-notice").filter({ hasText: /问题已保存|Question saved/ }).waitFor();
+    assert.ok(await send.isDisabled() && await input.isDisabled());
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await page.locator(".ds-answer").count(), 0);
+    assert.equal(await editor.textContent(), "Original statement. Extra");
+    await page.locator(".ds-refresh").click();
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    assert.equal(requests, 3);
+    console.log("23G SSE, JSON, interrupted receipt, failed insertion and refresh passed");
+
+    const created = await context.request.post(base + "/api/courses", { data: { name: "Research" } });
+    const id = (await created.json()).course.id, prefix = "/api/courses/" + id;
+    const added = await context.request.post(base + prefix + "/conversations", { data: { title: "Sources" } });
+    const threadId = (await added.json()).conversation.id;
+    const course = page.locator(".ds-course"), thread = page.locator(".ds-thread");
+    await input.fill("Main only");
+    await page.locator(".ds-refresh").click();
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    let release, started;
+    const delayed = new Promise(resolve => { started = resolve; });
+    const resume = new Promise(resolve => { release = resolve; });
+    await page.route("**" + prefix + "/messages?*", async route => {
+      started();
+      await resume;
+      await route.fulfill({ json: { messages: [{ id: "late", role: "user", content: "Old course" }] } });
+    }, { times: 1 });
+    await course.selectOption(id);
+    await delayed;
+    await course.selectOption("general");
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    const late = page.waitForResponse(r => r.url().includes(prefix + "/messages?"));
+    release();
+    await (await late).finished();
+    assert.equal(await input.inputValue(), "Main only");
+    assert.equal(await page.locator(".ds-question").count(), 0);
+    await course.selectOption(id);
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    if (await thread.inputValue() !== threadId) {
+      await thread.selectOption(threadId);
+      await page.locator(".docs-study form textarea:enabled").waitFor();
+    }
+    assert.equal(await input.inputValue(), "");
+    await input.fill("Course only");
+    const job = { id: "jobDocs", messageId: "courseQ", assistantId: "courseA", status: "running", revision: 1, conversationId: threadId };
+    await page.route("**" + prefix + "/study-jobs?*", r => r.fulfill({ json: { jobs: [job] } }));
+    let broken = false, stops = 0;
+    await page.route("**" + prefix + "/messages?*", r => broken
+      ? r.fulfill({ status: 503, json: { error: "History offline" } })
+      : r.fulfill({ json: { messages: [{ role: "user", id: job.messageId, content: "Course task" }] } }));
+    await page.route("**" + prefix + "/study-jobs/" + job.id, r => {
+      assert.equal(r.request().postDataJSON().action, "cancel");
+      stops++;
+      return r.fulfill({ json: { job: { ...job, revision: 2, status: "canceled" } } });
+    });
+    await page.locator(".ds-refresh").click();
+    await page.locator(".ds-question").filter({ hasText: "Course task" }).waitFor();
+    assert.equal(await send.textContent(), "■");
+    broken = true;
+    await page.locator(".ds-refresh").click();
+    await page.locator(".ds-notice").filter({ hasText: "History offline" }).waitFor();
+    assert.ok(await input.isDisabled() && await send.isEnabled());
+    await send.click();
+    await page.waitForFunction(() => document.querySelector(".ds-send").textContent === "↑");
+    assert.ok(await send.isDisabled());
+    assert.equal(stops, 1);
+    assert.equal(requests, 3);
+    assert.equal(await input.inputValue(), "Course only");
+    await course.selectOption("general");
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    assert.equal(await input.inputValue(), "Main only");
+    console.log("23G late history ignored, drafts isolated, failed refresh allows one stop without resending");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 };

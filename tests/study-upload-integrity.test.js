@@ -34,8 +34,9 @@ async function fixture(t, webSearch = false) {
     });
   });
   let cookie = "";
+  const request = (route, options = {}) => fetch(base + route, { ...options, headers: { cookie, ...options.headers } });
   async function post(route, body, status = 201) {
-    const response = await fetch(base + route, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const response = await request(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     assert.equal(response.status, status);
     if (!cookie) cookie = response.headers.get("set-cookie").split(";")[0];
     if (!body.stream) return response.json();
@@ -51,13 +52,19 @@ async function fixture(t, webSearch = false) {
   const course = "/api/courses/" + (await post("/api/courses", { name: "Course" })).course.id;
   async function chat(body, route = course) {
     const result = await post(route + "/chat", body, body.stream ? 200 : 201);
-    const raw = result.messages[1].content;
-    const payload = JSON.parse(raw.slice(raw.indexOf("{")));
-    const content = (payload.input || payload.messages).at(-1).content;
-    const text = typeof content === "string" ? content : content[0].text;
-    return text.split("Course materials and saved chat attachments for the current course:\n")[1].split("\n\nRecent chat in the current course:")[0];
+    return materials(echoedPrompt(result.messages[1].content));
   }
-  return { post, course, chat };
+  return { post, course, chat, request };
+}
+
+function echoedPrompt(raw) {
+  const payload = JSON.parse(raw.slice(raw.indexOf("{")));
+  const content = (payload.input || payload.messages).at(-1).content;
+  const text = typeof content === "string" ? content : content[0].text;
+  return text;
+}
+function materials(text) {
+  return text.split("Course materials and saved chat attachments for the current course:\n")[1].split("\n\nRecent chat in the current course:")[0];
 }
 
 const file = (fileName, data) => ({ fileName, fileData: "data:application/octet-stream;base64," + Buffer.from(data).toString("base64") });
@@ -280,4 +287,54 @@ test("23F-7 Chinese ranges keep the middle lecture in streaming course material"
   for (const [i, text] of units.entries()) await post(course + "/documents", {title:"Lecture " + [1,2,3,10][i], text});
   const input = await chat({message:"总结第一讲到第三讲", stream:true});
   for (const unit of units.slice(0, 3)) assert.ok(input.includes(unit), "missing " + unit.slice(0, 8));
+});
+
+test("23G Docs streams retain Study uploads and classify lecture references only in the question", { timeout: 60000 }, async t => {
+  const { post, request, course } = await fixture(t);
+  const { randomUUID } = require("node:crypto");
+  global.StudyBridgeI18n = require("../public/i18n");
+  global.StudyBridgeChatStream = require("../public/chat-stream");
+  const { compose, readReply } = require("../public/office-study");
+  const thread = (await post(course + "/conversations", { title: "Research" })).conversation.id;
+  const first = long("COURSE_FIRST", 160);
+  await post(course + "/documents", { title: "Lecture 1.txt", text: first });
+  for (const route of ["/api/courses/general", course]) {
+    const general = route !== course;
+    const conversationId = general ? "default" : thread;
+    const source = long(general ? "MAIN_SAVED" : "COURSE_SAVED", 350);
+    const prior = await post(route + "/chat", { conversationId, message: "Read this", attachments: [file("Lecture 3.txt", source)] });
+    const question = general ? "结合刚才的附件解释选文" : "总结 Lectures 1 through 3, 8 道题";
+    const quote = general ? "MAIN_EXCERPT" : "COURSE_EXCERPT mentions Lecture 9";
+    const message = compose(question, { text: quote });
+    const body = { message, docsQuestionLength: question.length, conversationId, learningStyle: {}, thinkingEffort: "medium",
+      mode: general ? "general" : "review", stream: true, background: true, requestId: randomUUID() };
+    const response = await request(route + "/chat", { method: "POST", body: JSON.stringify(body),
+      headers: { "content-type": "application/json", accept: "text/event-stream" } });
+    assert.equal(response.status, 200);
+    let streamed = "", accepted;
+    const { messages } = await readReply(response, text => { streamed += text; }, saved => { accepted = saved; });
+    assert.deepEqual(messages.map(m => m.role), ["user", "assistant"]);
+    assert.equal(accepted.id, messages[0].id);
+    assert.equal(messages[0].content, message);
+    const answer = messages[1].content;
+    assert.ok(streamed === answer, "stream deltas and saved reply differ");
+    const prompt = echoedPrompt(answer);
+    assert.ok(prompt.includes("Student question:\n" + message) && message.includes(quote));
+    assert.ok(materials(prompt).includes(source), "previous attachment absent from material area");
+    assert.ok(!prompt.includes(general ? "COURSE_FIRST" : "MAIN_SAVED"), "cross-chat material leak");
+    if (!general) {
+      assert.ok(materials(prompt).includes(first), "Lecture 1 must be included");
+      const notice = answer.split("\n")[0];
+      assert.match(notice, /Lecture 2\b/);
+      assert.doesNotMatch(notice, /Lecture [89]\b/, "question counts and quoted text must not change the lecture selection");
+    }
+    const next = await post(route + "/chat", { conversationId, message: "Explain that excerpt again" });
+    const recent = echoedPrompt(next.messages[1].content).split("\n\nRecent chat in the current course:\n")[1];
+    assert.ok(recent.split("\n\nStudent question:\n")[0].includes(quote), "Study lost the Docs turn");
+    const history = await request(route + "/messages?conversationId=" + encodeURIComponent(conversationId));
+    assert.equal(history.status, 200);
+    const rows = (await history.json()).messages;
+    assert.deepEqual(rows.map(m => m.id), [...prior.messages, ...messages, ...next.messages].map(m => m.id));
+    assert.ok(rows[2].content === message && rows[3].content === answer);
+  }
 });

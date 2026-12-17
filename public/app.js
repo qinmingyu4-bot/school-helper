@@ -5649,7 +5649,7 @@
     if (state.user.membershipTier !== tier) {
       state.user = { ...state.user, membershipTier: tier };
       membershipGeneration++;
-      window.StudyBridgeDocsStudy?.syncLevel();
+      globalThis.StudyBridgeDocsStudy?.syncLevel();
       const select = $("studyThinkingEffort");
       if (select) {
         const advancedThinking = canUseAdvancedThinking();

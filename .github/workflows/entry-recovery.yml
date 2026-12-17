@@ -7,6 +7,8 @@ on:
       - 'public/**'
       - 'scripts/desktop-notes-preview.cjs'
       - 'tests/browser/study-drafts.cjs'
+      - 'tests/browser/office-collaboration.cjs'
+      - 'tests/browser/office-study.cjs'
       - 'tests/browser/page-layout.cjs'
       - 'tests/browser/release-files.cjs'
       - 'tests/browser/first-open.cjs'
@@ -38,6 +40,30 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Read the verified pre-split baseline for isolated rollback checks
+        if: matrix.engine == 'chromium' && startsWith(github.ref_name, 'codex/23g-')
+        uses: actions/checkout@v4
+        with:
+          ref: 19fe6d3585b6559d1ce15034ea559947bde6ddd2
+          path: sb23g-fallback
+          persist-credentials: false
+      - name: Reopen synthetic uploads and partial jobs across both code versions
+        if: matrix.engine == 'chromium' && startsWith(github.ref_name, 'codex/23g-')
+        run: |
+          set -euo pipefail
+          pair=$(mktemp -d /tmp/sb23g.XXXXXXXX)
+          trap 'rm -rf "$pair"' EXIT
+          mkdir "$pair/old" "$pair/new"
+          git -C sb23g-fallback archive HEAD | tar -x -C "$pair/old"
+          git archive HEAD | tar -x -C "$pair/new"
+          mv sb23g-fallback "$pair/checkout"
+          cmp "$pair/old/package-lock.json" "$pair/new/package-lock.json"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
+          for v in old new; do
+            other=new
+            if [ "$v" = new ]; then other=old; fi
+            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/$other" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
+          done
       - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
       - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
       - name: Verify course navigation, attachment ownership and delayed conversation creation

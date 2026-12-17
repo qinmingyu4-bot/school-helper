@@ -309,7 +309,6 @@
         const synced = await tasks.load(context, Promise.resolve(jobs), applies, revision);
         if (!applies()) return;
         if (synced === false) throw Error(t("任务状态读取失败，请刷新。", "Refresh to check task status."));
-        if (!applies()) return;
         ready = true;
         notice("");
         renderHistory(true);
@@ -386,9 +385,13 @@
               output.textContent = partial;
               if (follow) log.scrollTop = log.scrollHeight;
             });
-          }, saved => { accepted = saved; })
+          }, saved => {
+            accepted = saved;
+            // A saved question must not reappear as an unsent draft after leaving Docs.
+            if (applies()) { input.value = ""; showQuote(null); remember(); }
+          })
         });
-        if (!applies() || controller.signal.aborted) return;
+        if (!applies()) return;
         if (data.job && data.message) {
           messages.push(data.message);
           tasks.accept(context, data.job);
@@ -412,9 +415,6 @@
           // The question is already saved. Keep the original id and never offer a partial reply for insertion.
           messages.push(accepted);
           ready = false;
-          input.value = "";
-          showQuote(null);
-          remember();
           notice(t("问题已保存，回复中断。请刷新对话核对记录。", "Question saved. Reply interrupted. Refresh to check history."));
         } else notice(controller.signal.aborted ? t("已停止。", "Stopped.") : error.message);
       } finally {

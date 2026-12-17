@@ -162,9 +162,13 @@ test("thinking level respects account boundaries, legacy defaults and live membe
   context.applyMembership("standard");
   assert.equal(select.value, "high");
   assert.deepEqual(options.filter(item => item.disabled).map(item => item.value), ["xhigh", "max"]);
+  const synced = [];
+  context.StudyBridgeDocsStudy = { syncLevel() { synced.push(context.studyThinkingEffort()); } };
   context.applyMembership("pro");
   assert.equal(select.value, "max");
   assert.ok(options.every(item => !item.disabled));
+  context.applyMembership("standard");
+  assert.deepEqual(synced, ["max", "high"]);
   state.user.id = "two";
   assert.equal(context.studyThinkingEffort(), "medium");
 });

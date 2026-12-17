@@ -5,27 +5,85 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
+const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
+
+function checkJobTrace(logs, accepted, duplicate, jobCosts, cookie) {
+  const raw = logs.flat().join("\n");
+  for (const value of ["THINKING_HIGH", "Explain opportunity cost", "COURSE_EVIDENCE", "FOREIGN_CHAT",
+    "20-questions.txt", "@example.test", "Task-HTTP-Test-2026!", "task-http-test-only", "http-request-0001",
+    cookie.split("=")[1], ...jobCosts.map(row => row.studyToken)]) {
+    assert.ok(value && !raw.includes(value), "Private input or internal token appeared in server logs");
+  }
+  const jobId = accepted.data.job.id;
+  const [first, resumed] = logs.map(lines => lines.filter(line => line.startsWith("{"))
+    .map(line => JSON.parse(line)).filter(event => event.jobId === jobId));
+  const duration = ms => Number.isFinite(ms) && ms >= 0;
+  const seen = new Set();
+  for (const [events, response] of [[first, accepted], [resumed, duplicate]]) {
+    assert.ok(response.requestId && !seen.has(response.requestId));
+    seen.add(response.requestId);
+    const requests = events.filter(e => e.event === "request" && e.requestId === response.requestId);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].status, 202);
+    assert.equal(requests[0].route, "POST /api/courses/:id/chat");
+    assert.ok(duration(requests[0].storageMs));
+  }
+  const all = [...first, ...resumed];
+  const jobs = all.filter(e => e.event === "job" && e.attemptKind);
+  assert.ok(first.some(e => e.event === "job" && e.batchId === "plan" && e.attemptKind === "initial" && duration(e.queueMs)));
+  assert.ok(resumed.some(e => e.event === "job" && e.attemptKind === "automatic"));
+  for (const job of jobs) {
+    assert.ok(job.requestId && !seen.has(job.requestId), "A worker reused a request or another attempt's ID");
+    seen.add(job.requestId);
+  }
+  const dispatches = all.filter(e => e.event === "dispatch");
+  assert.deepEqual(dispatches.map(e => e.costId).sort(), jobCosts.map(row => row.id).sort());
+  for (const row of jobCosts) {
+    const dispatch = dispatches.find(e => e.costId === row.id);
+    const work = jobs.find(e => e.requestId === dispatch.requestId);
+    assert.equal(work?.batchId, row.studyBatchId);
+    assert.equal(work?.attemptKind, row.studyAttemptKind);
+    assert.equal(dispatch.attemptKind, row.studyAttemptKind);
+    const receipts = all.filter(e => e.event === "provider" && e.costId === row.id);
+    // A stopped worker can lose the final receipt. Its dispatch must still be traceable.
+    if (!receipts.length && row.reason === "interrupted") continue;
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].requestId, dispatch.requestId);
+    assert.equal(receipts[0].attemptKind, row.studyAttemptKind);
+    assert.ok(duration(receipts[0].providerMs));
+    if (row.reason === "interrupted") assert.equal(receipts[0].outcome, "interrupted");
+  }
+}
+
 test("HTTP problem sets persist through restart, restore progress and isolate accounts, courses and conversations", { timeout: 45000 }, async (t) => {
   const root = path.resolve(__dirname, ".."), directory = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-task-http-")), database = path.join(directory, "db.json");
   const restartMarker = path.join(directory, "provider-in-flight");
   let child, base;
-  const stop = async () => { if (child?.exitCode === null) { const exited = once(child, "exit"); child.kill(); await exited; } };
+  const logs = [];
+  const stop = async () => { if (child?.exitCode === null) { const closed = once(child, "close"); child.kill(); await closed; } };
   t.after(async () => { await stop(); await fs.rm(directory, { recursive: true, force: true }); });
   async function start(marker = "") {
     child = spawn(process.execPath, ["--require", "./tests/fixtures/echo-ai.js", "server.js"], { cwd: root, env: {
       ...process.env, NODE_ENV: "test", PORT: "0", STUDYBRIDGE_DB: "local", LOCAL_DB_FILE: database, LOCAL_DB_BACKUP_DISABLED: "true",
       TEST_STUDY_RESTART_MARKER: marker, TEST_STUDY_SETTLE_MS: "6500", SESSION_SECRET: "task-http-test-only", REQUIRE_INVITE_CODE: "false", REQUIRE_EMAIL_VERIFICATION: "false", OPENAI_API_KEY: "fixture", OPENAI_WEB_SEARCH: "false", SMTP_HOST: "", SMTP_USER: "", SMTP_PASS: ""
     }, stdio: ["ignore", "pipe", "pipe"] });
+    const lines = [];
+    logs.push(lines);
     base = await new Promise((resolve, reject) => {
-      let output = ""; const timer = setTimeout(() => reject(Error("Startup timed out")), 10000);
-      child.once("error", reject); child.stdout.on("data", (chunk) => { output += chunk; const match = output.match(/http:\/\/localhost:(\d+)/); if (match) { clearTimeout(timer); resolve(`http://127.0.0.1:${match[1]}`); } });
+      const timer = setTimeout(() => reject(Error("Startup timed out")), 10000);
+      child.once("error", reject);
+      createInterface({ input: child.stdout }).on("line", line => {
+        lines.push(line);
+        const match = line.match(/http:\/\/localhost:(\d+)/);
+        if (match) { clearTimeout(timer); resolve(`http://127.0.0.1:${match[1]}`); }
+      });
     });
   }
   await start(restartMarker);
   const request = async (route, method = "GET", body, cookie = "") => {
     const response = await fetch(base + route, { method, headers: { cookie, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    return { status: response.status, cookie: response.headers.get("set-cookie")?.split(";")[0], data: await response.json() };
+    return { status: response.status, requestId: response.headers.get("x-request-id"), cookie: response.headers.get("set-cookie")?.split(";")[0], data: await response.json() };
   };
   const register = (email) => request("/api/auth/register", "POST", { name: "Task test", email, password: "Task-HTTP-Test-2026!", passwordConfirm: "Task-HTTP-Test-2026!" });
   const alice = await register("task-alice@example.test"), bob = await register("task-bob@example.test");
@@ -116,4 +174,6 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   assert.equal(planned.total, 40, "Follow-up must retain the entire last upload, not just its last file");
   await request(route + "/conversations/default", "DELETE", null, alice.cookie);
   assert.equal((await request(taskRoute, "GET", null, alice.cookie)).status, 404);
+  await stop();
+  checkJobTrace(logs, accepted, duplicate, jobCosts, alice.cookie);
 });

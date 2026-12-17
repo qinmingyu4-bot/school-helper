@@ -1,4 +1,5 @@
 const http = require("http");
+const trace = require("./lib/request-trace");
 const crypto = require("crypto");
 const fsSync = require("fs");
 const fs = require("fs/promises");
@@ -231,7 +232,7 @@ let lastAiRequest = null;
 const classmateStreams = new Map();
 const creative = createCreativeService({
   db, request: (...args) => aiUsage.fetch(...args),
-  observe: (userId, work, jobId) => aiUsage.runOperation(userId, jobId, () => usage.background(userId, "office", work)),
+  observe: (userId, work, jobId) => aiUsage.runOperation(userId, jobId, () => usage.background(userId, "office", work, jobId)),
   refund: async (job) => {
     const result = await aiUsage.refundCreative(job);
     await aiCosts.failedOperation(job);
@@ -302,7 +303,7 @@ const studyTransition = require("./lib/study-transition");
 const studyJobs = createStudyJobs({ db, admission: studyTransition.admission(__dirname), index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
   resolveThinkingEffort: studyJobThinkingEffort,
-  observe: (job, work) => aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work)),
+  observe: (job, work) => aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work, job.id)),
   reportOutcome: (status) => {
     usage.outcome(status);
     if (status === 200) usage.reached("firstStudy");
@@ -2481,7 +2482,11 @@ async function routeApi(req, res) {
     if (!user) return;
     if (url.pathname === "/api/creative/capabilities" && method === "GET") return sendJson(res, 200, creative.capabilities());
     if (url.pathname === "/api/creative" && method === "GET") return sendJson(res, 200, { jobs: await creative.list(user.id) });
-    if (url.pathname === "/api/creative" && method === "POST") return sendJson(res, 202, { job: await creative.create(user, await readJson(req)) });
+    if (url.pathname === "/api/creative" && method === "POST") {
+      const job = await creative.create(user, await readJson(req));
+      trace.link(job.id, "submit");
+      return sendJson(res, 202, { job });
+    }
     const match = url.pathname.match(/^\/api\/creative\/([\w-]+)(?:\/(cancel|files)(?:\/([\w-]+))?)?$/);
     if (!match) return sendError(res, 404, "Task not found.");
     const [, id, child, fileId] = match;
@@ -2495,7 +2500,11 @@ async function routeApi(req, res) {
       });
       return res.end(file.bytes);
     }
-    if (child === "cancel" && method === "POST") return sendJson(res, 200, { job: await creative.cancel(user.id, id) });
+    if (child === "cancel" && method === "POST") {
+      const job = await creative.cancel(user.id, id);
+      trace.link(job.id, "cancel");
+      return sendJson(res, 200, { job });
+    }
     if (!child && method === "GET") {
       const job = await creative.get(user.id, id);
       return job ? sendJson(res, 200, { job: creative.publicJob(job) }) : sendError(res, 404, "Task not found.");
@@ -3894,6 +3903,7 @@ const directMessageReadMatch = url.pathname.match(/^\/api\/classmates\/([^/]+)\/
       if (childId) {
         const job = await studyJobs.get(user.id, courseId, childId);
         if (!job || !await db.getConversation(user.id, courseId, job.conversationId)) return sendError(res, 404, "任务不存在。");
+        trace.link(job.id);
         if (method === "GET") return sendJson(res, 200, { job: await studyJobs.publicJob(job) });
         if (method === "POST") return chatWrites.taskAction(req, res, job);
       } else if (method === "GET") {
@@ -3929,7 +3939,7 @@ const directMessageReadMatch = url.pathname.match(/^\/api\/classmates\/([^/]+)\/
   return sendError(res, 404, "API route not found.");
 }
 
-const server = http.createServer((req, res) => aiUsage.run(null, async () => {
+const server = http.createServer((req, res) => aiUsage.run(null, () => trace.request(req, res, async () => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
@@ -3940,7 +3950,7 @@ const server = http.createServer((req, res) => aiUsage.run(null, async () => {
   }
   if (req.url.startsWith("/api/")) return usage.request(req, res, () => handleRequest(res, () => routeApi(req, res)));
   return handleRequest(res, () => serveStatic(req, res));
-}));
+})));
 
 function feedbackJson(req) {
   return /^application\/json(?:;|$)/i.test(req.headers["content-type"] || "") &&
@@ -3950,12 +3960,12 @@ function feedbackJson(req) {
 async function handleRequest(res, respond) {
   try { return await respond(); }
   catch (error) {
-    const status = error.statusCode || 500;
+    const { status, message } = trace.errorResponse(error);
     usage.failureKind(error);
-    if (status === 500) console.error(error);
+    trace.outcome(status);
     if (res.headersSent) { usage.outcome(status); return res.end(); }
     if (error.code === "UPLOAD_STORAGE_LIMIT") return sendJson(res, status, { error: error.message, code: error.code, storage: error.storage });
-    return sendError(res, status, error.message || "Server error.");
+    return sendError(res, status, message);
   }
 }
 
@@ -3973,7 +3983,7 @@ staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" 
   studyTransition.watch(__dirname, () => studyJobs.drained(pendingStudyProviderRequests));
   // Calendar lookup is demand-driven; saved schedule reminders remain automatic.
   void db.compactStudyMaterials().catch(() => console.warn("Private material compaction deferred; legacy data remains readable."));
-})).catch((error) => { console.error("Static asset preparation failed:", error); process.exit(1); });
+})).catch((error) => { console.error("Static asset preparation failed."); process.exit(1); });
 
 let shuttingDown = false;
 async function shutdown() {

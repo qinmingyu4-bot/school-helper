@@ -229,3 +229,41 @@ for (const dynamo of [false, true]) test("retry reporting preserves old rows and
     assert.equal(after.studyRecovery.unclassifiedRetries, 1);
   }
 });
+
+for (const streaming of [false, true]) test("tracing preserves duplicate protection after " +
+  (streaming ? "a missing stream body" : "an unreadable HTTP error body"), async t => {
+  const db = await fixture(t);
+  const trace = require("../lib/request-trace");
+  const events = [];
+  t.mock.method(console, "log", line => events.push(JSON.parse(line)));
+  const status = streaming ? 204 : 503;
+  let calls = 0;
+  const config = { db, env: {}, now: () => Date.parse(date + "T12:00:00Z"), request: async () => {
+    calls++;
+    const body = streaming ? null : new ReadableStream({ pull(c) { c.error(Error("disconnected")); } });
+    return new Response(body, { status, headers: { "x-request-id": "req_pending" } });
+  } };
+  const input = { ...options, body: JSON.stringify({ ...JSON.parse(options.body), stream: streaming }) };
+  const send = () => trace.background("study", "task_" + "1".repeat(40), () =>
+    createAiCosts(config).fetch(url, input, { userId: "alice", source: "study", estimateMicros: 3000 }));
+  await assert.rejects(send(), streaming ? TypeError : /disconnected/);
+  // A lost receipt cannot authorize a second paid dispatch, even after a restart.
+  await assert.rejects(send(), { costGuard: true });
+  assert.equal(calls, 1);
+  const rows = await db.listAiCosts([date]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].providerRequestId, "req_pending");
+  assert.equal(rows[0].status, "pending");
+  assert.equal(rows[0].amountMicros, null);
+  const callsLogged = events.filter(event => event.costId);
+  assert.deepEqual(callsLogged.map(event => event.event), ["dispatch", "provider"]);
+  assert.ok(callsLogged.every(event => event.costId === rows[0].id && event.requestId === callsLogged[0].requestId));
+  assert.equal(callsLogged[1].status, status);
+  assert.equal(callsLogged[1].outcome, "failed");
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_PROMPT|disconnected|req_pending/);
+  const guard = await db.getAiCostControl("guard:" + date);
+  assert.deepEqual(Object.keys(guard.holds), [rows[0].id]);
+  assert.equal(guard.holds[rows[0].id].amount, 3000);
+  assert.equal(guard.blocked.duplicate, 1);
+  assert.equal(guard.spent, 0);
+});

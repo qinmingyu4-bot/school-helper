@@ -54,6 +54,7 @@ async function fixture(t) {
       grant: (store, command) => grants.grant(store, command, now),
       quota: (store, id, rows) => grants.quota(store, id, rows, now)
     },
+    trace: require("../lib/request-trace"),
     usage: { failureKind() {} },
     currentUser: async req => {
       const user = await db.getUser(req.session);

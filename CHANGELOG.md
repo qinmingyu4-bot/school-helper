@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Request diagnostics (24)
+
+- Keep the existing error response shape and give a safe recovery hint for unexpected server failures. Correlate request IDs, background attempts and existing AI cost entries without logging content or passing client IDs through.
+- Separate first-plan queue time, model call time and storage waits. Cover dropped connections, restart, cancellation and ambiguous provider responses without releasing unresolved charge reservations.
+
 ## Unreleased — SB Docs study split (2026-12-16)
 
 - Open Study chat beside an editable paper, or choose SB Docs from Study and open a file with the same conversation. Resize the pane or collapse it without closing the editor. Narrow windows use a stacked layout.

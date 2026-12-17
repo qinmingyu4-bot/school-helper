@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — SB Docs study split (2026-12-16)
+
+- Open Study chat beside an editable paper, or choose SB Docs from Study and open a file with the same conversation. Resize the pane or collapse it without closing the editor. Narrow windows use a stacked layout.
+- Quote selected text explicitly, copy or insert answers, and review a single-block replacement before applying it. A document change invalidates the replacement. Conversation history uses the signed-in student’s existing Study account and quotas. No new storage format or server routes.
+
 ## Unreleased — Bilingual course selection (23F-8)
 
 - Read English lecture and chapter lists with a final comma and ranges using “through”. Keep question and page counts separate from the requested units in chat and PDF CheatSheets.

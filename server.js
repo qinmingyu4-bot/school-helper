@@ -1774,7 +1774,7 @@ async function callAi(messages, model = simpleAiModel, stream = null, thinkingEf
   return callAiWithChatCompletions(messages, model, stream, { thinkingEffort });
 }
 
-async function studyAnswerContext({ user, course, conversationId = courseConversations.DEFAULT_ID, message, mode, attachments, referencedFiles = [], signal, email = false, thinkingEffort }) {
+async function studyAnswerContext({ user, course, conversationId = courseConversations.DEFAULT_ID, message, question = message, mode, attachments, referencedFiles = [], signal, email = false, thinkingEffort }) {
   const [documents, history, scheduleItems, weatherContext, groups] = await Promise.all([
     referencedFiles.length || course.chatType === "general" ? [] : db.listDocuments(user.id, course.id).then(items => items.filter(doc => !doc.blankNote)),
     db.listMessages(user.id, course.id, 80, conversationId),
@@ -1785,14 +1785,14 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
   const savedAttachments = groups.flatMap(group => group.attachments);
   if (referencedFiles.length) attachments = savedAttachments;
   const requested = requestedStudySources({
-    documents, attachments: savedAttachments, currentAttachments: attachments, latest: groups.at(-1)?.attachments, message, mode
+    documents, attachments: savedAttachments, currentAttachments: attachments, latest: groups.at(-1)?.attachments, message: question, mode
   });
   // Select by file priority before loading more private originals into memory.
   const priority = new Set(requested.named);
   const named = doc => priority.has(doc);
   const visualDocs = documents.filter(doc => doc.hasSourcePdf || doc.figureCount)
     .sort((a, b) => Number(named(b)) - Number(named(a)) || String(b.createdAt).localeCompare(String(a.createdAt)));
-  let selected = selectStudyVisuals(savedAttachments, message, requested.attachments);
+  let selected = selectStudyVisuals(savedAttachments, question, requested.attachments);
   for (const doc of visualDocs) {
     if (selected.length >= 8 && !named(doc)) break;
     try {
@@ -1800,7 +1800,7 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
       if (file) {
         const original = { ...file, documentId: doc.id, sourceName: doc.title };
         const preferred = named(doc) ? [original, ...requested.attachments] : requested.attachments;
-        selected = selectStudyVisuals([original, ...selected], message, preferred);
+        selected = selectStudyVisuals([original, ...selected], question, preferred);
       }
     } catch { /* Keep readable course text if a private original is missing. */ }
   }

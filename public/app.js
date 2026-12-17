@@ -361,7 +361,7 @@
   });
 
   async function api(path, options = {}) {
-    const { onProgress, ...requestOptions } = options;
+    const { onProgress, readStream, ...requestOptions } = options;
     const init = { credentials: "same-origin", ...requestOptions };
     if (init.body && typeof init.body !== "string" && !(init.body instanceof FormData)) {
       init.headers = { "content-type": "application/json", ...(init.headers || {}) };
@@ -378,7 +378,9 @@
     const requestId = response.headers.get("x-request-id");
     let data;
     try {
-      if (onProgress && response.ok && response.headers.get("content-type")?.includes("text/event-stream")) {
+      if (readStream && response.ok && response.headers.get("content-type")?.includes("text/event-stream")) {
+        data = await readStream(response);
+      } else if (onProgress && response.ok && response.headers.get("content-type")?.includes("text/event-stream")) {
         await window.StudyBridgeChatStream.readEvents(response, ({ event, data: packet }) => {
           const value = JSON.parse(packet);
           if (event === "progress") onProgress(value.phase);
@@ -1230,6 +1232,7 @@
         ${course ? ui.html`<div id="studyChatActions" class="course-chat-actions">
           ${!isGeneralChat() ? ui.html`<button class="desktop-course-materials" type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料 <span data-material-count>${courseMaterials().length}</span></button><button type="button" data-action="pick-course-file" aria-haspopup="dialog">上传资料</button><button data-action="learning-open">学习清单 · 练习</button><button data-action="preview-course-notes" aria-haspopup="dialog" data-id="${esc(course.id)}">课堂笔记</button><button data-action="new-conversation" data-id="${esc(course.id)}">＋ 新对话</button>${courseHistoryPicker(course.id)}` : ""}
           <button type="button" data-action="summarize-study-chat" title="总结当前聊天并存入 SB Docs" aria-live="polite" aria-busy="${summary.pending}" ${summary.disabled ? "disabled" : ""}>${summary.label}</button>
+          <button type="button" data-action="study-open-docs">SB Docs</button>
         </div>` : ""}
       </header>
       ${upcomingBanner()}
@@ -2756,8 +2759,26 @@
       tab.setAttribute("aria-pressed", String(selected));
     }
     void officeTools.mount(creativeContext());
+    mountDocsStudy();
     window.StudyBridgeOfficeLibrary.mount(creativeContext());
     void window.StudyBridgeCourseNotes.mount(creativeContext());
+  }
+
+  function mountDocsStudy() {
+    if (!window.StudyBridgeDocsStudy) return;
+    const host = state.page === "tools" && root.querySelector('#officeHost[data-kind="docs"]');
+    window.StudyBridgeDocsStudy?.mount(host, {
+      api, read: studyRead, taskRequest: (path, options) => options?.method ? apiWithTimeout(path, options) : studyRead(path),
+      userId: state.user?.id, inDocs: state.page === "tools" && state.tool === "docs",
+      courseId: state.activeCourseId, conversationId: state.activeConversationId,
+      effort: studyThinkingEffort, advanced: canUseAdvancedThinking,
+      pending: (course, chat) => studyReplies.has(studyReplyKey(state.user?.id, course, chat)),
+      prepare: async () => {
+        const editor = getLearningStyleEditor();
+        await editor.saver.flush();
+        return editor.saver.snapshot().draft;
+      }
+    });
   }
 
   function creativeContext() {
@@ -3923,6 +3944,12 @@
         return;
       }
       if (action === "learning-open") { learningLoop.open(); return; }
+      if (action === "study-open-docs" && state.page === "study") {
+        state.tool = "docs";
+        window.StudyBridgeDocsStudy?.fromStudy(state.user.id);
+        await selectSidebarPage("tools");
+        return;
+      }
       if (action === "summarize-study-chat") { await summarizeStudyChat(); return; }
       if (action === "open-course-notes") {
         const userId = state.user?.id, courseId = button.dataset.id;
@@ -4121,6 +4148,7 @@
         pageLoadGeneration++;
         releaseStudyView();
         studyDrafts.clear();
+        window.StudyBridgeDocsStudy?.mount(null, {});
         learningLoop.reset();
         classmateNotifications.stop();
         dmAttachments.reset();
@@ -5116,6 +5144,7 @@
     storageView?.sync();
     creativeTools.restoreFocus();
     void officeTools.mount(creativeContext());
+    mountDocsStudy();
     window.StudyBridgeOfficeLibrary.mount(creativeContext());
     void window.StudyBridgeCourseNotes.mount(creativeContext());
     if (state.toast && state.user) root.insertAdjacentHTML("beforeend", `<div class="toast">${esc(state.toast)}</div>`);
@@ -5620,6 +5649,7 @@
     if (state.user.membershipTier !== tier) {
       state.user = { ...state.user, membershipTier: tier };
       membershipGeneration++;
+      window.StudyBridgeDocsStudy?.syncLevel();
       const select = $("studyThinkingEffort");
       if (select) {
         const advancedThinking = canUseAdvancedThinking();

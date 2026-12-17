@@ -1,7 +1,7 @@
 name: Study entry recovery and draft retention
 on:
   push:
-    branches: ['codex/release-remediation-1.42.0-20261215', 'codex/step11a-rc-20261215', 'codex/studybridge-remediation-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta', 'codex/step17-study-progress-20261215', 'codex/step18-study-lifecycle-20261215', 'codex/steps19-21-remediation-20261216']
+    branches: ['codex/release-remediation-1.42.0-20261215', 'codex/step11a-rc-20261215', 'codex/studybridge-remediation-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta', 'codex/step17-study-progress-20261215', 'codex/step18-study-lifecycle-20261215', 'codex/steps19-21-remediation-20261216', 'codex/23g-*']
     paths:
       - '.github/workflows/entry-recovery.yml'
       - 'public/**'
@@ -51,6 +51,9 @@ jobs:
       - name: Check isolated AI queue, retry and billing invariants
         if: matrix.engine == 'chromium'
         run: node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"
+      - name: Check Docs split and shared Study state in WebKit
+        if: matrix.engine == 'webkit'
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/office-collaboration.cjs --docs-webkit
       - name: Verify text drafts, account changes, attachments and mock submissions
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-drafts.cjs ${{ matrix.engine }}
       - name: Verify delayed requests, back navigation and draft retention

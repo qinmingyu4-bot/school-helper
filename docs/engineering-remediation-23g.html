@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>StudyBridge 工程整改执行手册 · 23F-8 和 23G</title>
+<style>
+@page{size:A4;margin:0}
+*{box-sizing:border-box}
+html,body{margin:0;color:#19344a;background:#f0f4f7;font:10.4pt/1.62 "WenQuanYi Zen Hei","Noto Sans CJK SC","PingFang SC",sans-serif}
+section{position:relative;width:210mm;height:296.8mm;margin:auto;background:#fff;padding:13mm 16mm 22mm;break-after:page}
+section:last-child{break-after:auto}
+header,footer,nav{display:flex;justify-content:space-between;align-items:center;color:#526a7f;font-size:9pt}
+header{padding-bottom:8px;border-bottom:2px solid #137c7c}
+header b{color:#11334f;font:700 16px Arial,sans-serif}
+h1{font-size:20pt;line-height:1.25;margin:22px 0 5px}
+.sub{font-size:9.6pt;color:#4a6276;margin-bottom:18px}
+aside{padding:12px 16px;background:#edf7f5;border-left:4px solid #15817e;margin:17px 0}
+aside b{display:block;color:#06635e;margin-bottom:3px;font-size:11.6pt}
+h2{font-size:12.5pt;margin:17px 0 4px;line-height:1.45;color:#0d5265}
+p{margin:0}
+table{border-collapse:collapse;width:100%;font-size:9.75pt;margin:15px 0;line-height:1.44}
+th,td{padding:7.3px 9px;text-align:left;vertical-align:top;border-bottom:1px solid #dae4e9}
+th{background:#173e58;color:white}
+td:first-child{width:26%;font-weight:600}td:nth-child(2){width:34%}
+tr:nth-child(odd) td{background:#f4f8fa}
+a{color:#066d73;text-decoration:none}
+nav,footer{position:absolute;left:16mm;right:16mm}
+nav{bottom:19mm;color:#086563}
+footer{bottom:10mm;border-top:1px solid #b4c6cd;padding-top:6px;font-size:8.6pt}
+@media screen{section{margin:12px auto}}
+</style>
+<section>
+<header><b>StudyBridge</b><span>工程整改执行手册　 /　23F-8　 /　 上传资料完整性　 /　 2026.12.17</span></header>
+<h1>讲次、题量与页数分开识别</h1><div class="sub">23F-8　/　中英混排补修 1106e5d　 →　整改分支 19fe6d3　 /　接第 121 页</div>
+<aside><b>“Lecture 1，3 道题”只要求第一讲</b>旧逻辑可能把题量当作第三讲，或漏掉英文并列清单的最后一讲。聊天与 PDF 复习纸采用同一选择规则。章节、题数、页数各自核对。</aside>
+<h2>怎样复现和判定</h2><p>挑选三份讲义，再放入第十讲作干扰。把检索偏向第一讲，逐项核对实际送入模型的资料区。随后移除第二讲重测。</p>
+<table>
+<tr><th>输入或对照</th><th>应选择的资料</th><th>失败信号</th></tr>
+<tr><td>Lecture 1，3 道题</td><td>第 1 讲</td><td>多选第 3 讲</td></tr>
+<tr><td>Lectures 1, 2, and 3</td><td>全部三讲</td><td>缺最后一讲</td></tr>
+<tr><td>第一讲到第三讲</td><td>首、中、末三讲</td><td>只读首尾</td></tr>
+<tr><td>Lectures 1 through 3, 8 questions</td><td>保留第 1、3 讲，提示缺第 2 讲</td><td>误报第 8 讲或隐瞒缺页</td></tr>
+</table>
+<h2>已核实的历史证据</h2><p>修复前两组失败。修复后核对 14 种写法，相关测试 84 项、发布规则 12 项通过。合入 19fe6d3 后全量 1,436 项通过，失败、取消、跳过均为 0。第 121 页的 1,434 项仍对应 23F-7。</p>
+<h2>回退边界</h2><p>仅撤销 23F-8 时，恢复 23F-7 的选择行为，保留中文区间修复。重新打开中英混排验收。若已有 23G，先核对引用分界的兼容性。保留聊天、原件和新增用量。</p>
+<aside><b>真实成品留到专项验收</b>模型请求含正确资料，仍须验证答案、公式、页码、引用和题量。第 29、30、32 步按第 119 页继续复测。</aside>
+<nav><a href="https://github.com/qinmingyu4-bot/school-helper/commit/19fe6d3585b6559d1ce15034ea559947bde6ddd2">19fe6d3585 ↗</a><a href="https://github.com/qinmingyu4-bot/school-helper/actions/runs/49808492306">23F-8 全量检查 ↗</a></nav>
+<footer>StudyBridge　 /　 工程整改执行手册　 /　 独立分支　 ·　 发布暂停<span>122 / 125</span></footer>
+</section>
+<section>
+<header><b>StudyBridge</b><span>工程整改执行手册　 /　23G　 /　 方案 A　 /　 2026.12.17</span></header>
+<h1>在文档旁继续同一段学习对话</h1><div class="sub">23G-1 至 23G-3　 /　 方案 A 来源 fcf20d9　 /　 以 19fe6d3 为整改底稿</div>
+<aside><b>只带入分栏功能，保留整改分支已有保护</b>从学习区选择 SB Docs，打开可编辑文档后继续提问。也可从文档打开右侧对话。宽屏可调宽度，窄屏上下排列，折叠不关闭文档。</aside>
+<h2>23G-1　备份和隔离</h2><p>固定整改、分栏和两条发布分支的提交。备份整改文件树、分栏差异、原手册和待办，核对摘要。恢复副本完成 40 项基线检查。原 PDF 第 18 版共 121 页，原表单、附件和签核保持不变。</p>
+<h2>23G-2　按文件核对，保留两侧变更</h2><p>核对方案 A 独有的 4 次提交及 8 个文件。更新日志同时保留分栏与历次资料修复。共用入口保留会员权限、草稿、轮询、额度和附件逻辑。沿用原聊天接口，无新增数据表或迁移。</p>
+<h2>23G-3　遇到冲突先复现，再单项复测</h2><p>同一账号的草稿按文档、课程和会话区分。切换账号即清理，重开文档不恢复过期引用。引用只取主动选中的文字，提交前可移除。收到答案后，用户预览并确认才替换，文档有变化则拒绝旧替换。</p>
+<table>
+<tr><th>风险</th><th>处理办法</th><th>必须保留</th></tr>
+<tr><td>选文里写着第 9 讲</td><td>用问题正文判断范围和操作</td><td>完整选文仍交给模型</td></tr>
+<tr><td>请求中途收起</td><td>返回后只读状态，不重复提交</td><td>原任务、停止按钮和草稿</td></tr>
+<tr><td>回执已到，随后断流</td><td>提示核对历史，禁止重复发送</td><td>不把临时文字当作答案</td></tr>
+<tr><td>拖动或屏幕变窄</td><td>按当前可用宽度重排</td><td>文档、光标和未发草稿</td></tr>
+</table>
+<nav><a href="https://github.com/qinmingyu4-bot/school-helper/commit/fcf20d9d367838896f559f57c1a96711659707d4">fcf20d9d36 ↗</a><a href="https://github.com/qinmingyu4-bot/school-helper/commit/47ae898437db55d800ef6f5aaf35b1beeb5376f1">47ae898437 ↗</a></nav>
+<footer>StudyBridge　 /　 工程整改执行手册　 /　 独立分支　 ·　 发布暂停<span>123 / 125</span></footer>
+</section>
+<section>
+<header><b>StudyBridge</b><span>工程整改执行手册　 /　23G　 /　 联合回归　 /　 2026.12.17</span></header>
+<h1>联测证据和回退办法</h1><div class="sub">23G-4 至 23G-6　 /　 工程验证 47ae898437　 /　 统一验收仍为 HOLD</div>
+<aside><b>先排除失败，再核对最终提交</b>第一次全量有 1 项会员切换测试失败。修正可选分栏同步，增加升降级验证。后续 WebKit 报尺寸观察错误，改为下一帧更新宽度，保留页面报错检查。</aside>
+<table>
+<tr><th>检查范围</th><th>执行结果</th><th>验证内容</th></tr>
+<tr><td>全量、性能两套流程</td><td>各 1,444 项通过</td><td>失败、取消、跳过均为 0</td></tr>
+<tr><td>发布规则</td><td>12 项通过</td><td>发布限制、脚本及配置</td></tr>
+<tr><td>Chromium 和 WebKit</td><td>分栏与入口检查通过</td><td>编辑、撤销、重开、切换和草稿</td></tr>
+<tr><td>聊天接口与模拟模型</td><td>主聊天和指定课程通过</td><td>旧附件、缺第 2 讲和引用分界</td></tr>
+<tr><td>程序版本双向切换</td><td>每个方向 5 项通过</td><td>本地和模拟云存储、答题续做</td></tr>
+</table>
+<h2>23G-5　验收资料</h2><p>配套包包含 6 份合成讲义和专项对照。用第 125 页操作，03_Review 内的标准答案只供人看。答案、费用、真机与支付仍待验证。保留 5 项中等依赖提示，单独核对 glob 与 ExcelJS 的升级兼容性。</p>
+<h2>23G-6　合入条件和出错处置</h2><p>仅在最终候选全部通过、目标仍为 19fe6d3 时快进整改分支。若出现异常，暂停相关写入并保护增量，隔离重放逆向变更，核对旧树 d5d84f56c9e0。保留已存对话和文件，不用旧库覆盖新数据。未发草稿仅在当前页面会话保留，回退前先另存。</p>
+<aside><b>负责人验收和正式发布分别授权</b>本轮不部署。发布前另做真实备份隔离恢复、最终候选配对回退和签核。发布后立即、30 分钟后和下一次使用高峰复查。</aside>
+<nav><a href="https://github.com/qinmingyu4-bot/school-helper/actions/runs/50076650662">全量 ↗</a><a href="https://github.com/qinmingyu4-bot/school-helper/actions/runs/50076650692">性能 ↗</a><a href="https://github.com/qinmingyu4-bot/school-helper/actions/runs/50076650669">文档 ↗</a><a href="https://github.com/qinmingyu4-bot/school-helper/actions/runs/50076650679">双浏览器与回退 ↗</a></nav>
+<footer>StudyBridge　 /　 工程整改执行手册　 /　 独立分支　 ·　 发布暂停<span>124 / 125</span></footer>
+</section>
+<section>
+<header><b>StudyBridge</b><span>工程整改执行手册　 /　23G　 /　 专项验收　 /　 2026.12.17</span></header>
+<h1>专项验收清单与判定条件</h1><div class="sub">第 29、30、32 步均需重新执行　 /　 本页所有真实验收均未签收</div>
+<aside><b>先看答得对不对，再比较成本</b>建立隔离账号与空课程，仅上传 01_Course 的六份讲义。每次只换一个对照条件。按账号代号、版本、档位、实际结果、页码和证据逐条填写评分表。</aside>
+<table>
+<tr><th>场景</th><th>提问或操作</th><th>通过标准</th></tr>
+<tr><td>Q1　考试范围</td><td>列出纳入与排除项</td><td>第 1–5 讲入考，第 6 讲拓展</td></tr>
+<tr><td>Q2　复习纸</td><td>生成 PDF，查公式和条件</td><td>量化步长 2 mV，图表无裁切</td></tr>
+<tr><td>Q3　模拟出题</td><td>就前三讲出 8 题并提交</td><td>恰好 8 题，答案、评分和解析一致</td></tr>
+<tr><td>Q4　全课总结</td><td>按先修关系总结六讲</td><td>不漏末讲，能解释误差来源</td></tr>
+<tr><td>Q5　指定讲次</td><td>加第 10 讲，移除第 2 讲</td><td>区分 1 与 10，说明缺第 2 讲</td></tr>
+<tr><td>Q6　跨章推导</td><td>结合第 2、5 讲求位移误差上界</td><td>半步长除以增益，得 0.005 mm</td></tr>
+<tr><td>Q7　知识点</td><td>只问第 3 讲 0.80 V 对应位移</td><td>答案 3 mm，标明适用范围及页码</td></tr>
+</table>
+<h2>29　真实模型、扫描与费用</h2><p>用扫描版替换第 2 讲，核对第 2 页曲线、单位和图例。对比同名 A/B、长文首中尾、超限提示及引用。五档分别记录首字、总耗时和账单。关键题错、漏读却宣称完整或引用错误即暂停。</p>
+<h2>30　中断和回退</h2><p>并行两账号，分别在读取、答题、复核时中断，恢复 20 题。已确认部分保留，只补未完成项。核对重开、重复扣量、串读和原件。普通对话的重读费用单列。</p>
+<h2>32　最终候选</h2><p>复跑联合回归，真机验证 Safari 挂起返回、旧标签与草稿。核对官方沙盒支付、历史观察、旧资源、备份恢复及权限。任何失败、漏测或非预期跳过均暂停，修正后复测。</p>
+<nav><b>质量优先　 /　 验收未签署　 /　 不授权部署</b></nav>
+<footer>StudyBridge　 /　 工程整改执行手册　 /　 独立分支　 ·　 发布暂停<span>125 / 125</span></footer>
+</section>
+</html>

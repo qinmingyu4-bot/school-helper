@@ -4,6 +4,7 @@
 
 - Open Study chat beside an editable paper, or choose SB Docs from Study and open a file with the same conversation. Resize the pane or collapse it without closing the editor. Narrow windows use a stacked layout.
 - Quote selected text explicitly, copy or insert answers, and review a single-block replacement before applying it. A document change invalidates the replacement. Conversation history uses the signed-in student’s existing Study account and quotas. No new storage format or server routes.
+- Keep quotes separate from lecture selection, weather requests and CheatSheet commands. Protect unsent questions on return, reconcile jobs after a collapsed pane and keep manual stop available on failed refresh. A saved question with an interrupted stream must be checked in history before sending again.
 
 ## Unreleased — Bilingual course selection (23F-8)
 

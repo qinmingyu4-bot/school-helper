@@ -79,7 +79,11 @@ jobs:
         run: node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"
       - name: Check Docs split and shared Study state in WebKit
         if: matrix.engine == 'webkit'
-        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/office-collaboration.cjs --docs-webkit
+        run: |
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          for attempt in 1 2 3; do
+            node tests/browser/office-collaboration.cjs --docs-webkit
+          done
       - name: Verify text drafts, account changes, attachments and mock submissions
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-drafts.cjs ${{ matrix.engine }}
       - name: Verify delayed requests, back navigation and draft retention

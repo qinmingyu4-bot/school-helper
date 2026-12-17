@@ -6,7 +6,7 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
   try {
     const user = await signUp(context, base, "Split");
     const page = await context.newPage(), errors = [];
-    page.on("pageerror", e => errors.push(e.message));
+    page.on("pageerror", e => errors.push({ width: page.viewportSize().width, message: e.message }));
     const model = Model.fresh("docs");
     model.content = { type: "doc", content: [{ type: "paragraph", content: [
       { type: "text", text: "Original statement." }
@@ -76,9 +76,10 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     assert.equal(await editor.textContent(), "Original statement. Extra");
     assert.equal(requests, 2);
     await input.fill("Keep my draft");
-    for (const width of [1024, 390, 1600]) {
+    for (const width of [1024, 390, 1600, 999, 1000, 1600]) {
       await page.setViewportSize({ width, height: 844 });
       await page.waitForFunction(() => document.querySelector(".docs-study").clientWidth <= innerWidth);
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
       assert.equal(await input.inputValue(), "Keep my draft");
       assert.equal(await editor.textContent(), "Original statement. Extra");
     }

@@ -447,11 +447,14 @@
         if (!event.repeat && !running && !tasks.active()) find("form").requestSubmit();
       }
     };
+    let resizeFrame;
     function resize() {
       if (panel.hidden) return;
       const total = workspace.clientWidth;
       const pixels = width(total, wanted);
-      workspace.style.setProperty("--ds-width", pixels + "px");
+      if (workspace.style.getPropertyValue("--ds-width") !== pixels + "px") {
+        workspace.style.setProperty("--ds-width", pixels + "px");
+      }
       grip.setAttribute("aria-valuemin", "304");
       grip.setAttribute("aria-valuemax", String(width(total, Infinity)));
       grip.setAttribute("aria-valuenow", String(pixels));
@@ -532,6 +535,8 @@
     function attach(next) {
       if (!next.closest(".workspace")?.querySelector(".office-view-switch")) return;
       size?.disconnect();
+      if (resizeFrame != null) w.cancelAnimationFrame(resizeFrame);
+      resizeFrame = null;
       observer?.disconnect();
       host = next;
       workspace = host.closest(".workspace");
@@ -540,7 +545,17 @@
       observer = new MutationObserver(checkDocument);
       observer.observe(host, { childList: true });
       checkDocument();
-      size = new ResizeObserver(resize);
+      // Never change grid sizing during the ResizeObserver delivery loop.
+      // Height-only changes (new messages, expanded editor) need no column update.
+      let lastWidth;
+      size = new ResizeObserver(([entry]) => {
+        if (!live() || panel.hidden || entry.target !== workspace || lastWidth === entry.contentRect.width) return;
+        lastWidth = entry.contentRect.width;
+        if (resizeFrame == null) resizeFrame = w.requestAnimationFrame(() => {
+          resizeFrame = null;
+          if (live()) resize();
+        });
+      });
       size.observe(workspace);
       open(!panel.hidden || requestedBy === userId);
       requestedBy = null;
@@ -553,6 +568,8 @@
       tasks.clear();
       observer?.disconnect();
       size?.disconnect();
+      if (resizeFrame != null) w.cancelAnimationFrame(resizeFrame);
+      resizeFrame = null;
       if (preview.open) preview.close();
       workspace?.classList.remove("ds-open");
       workspace?.style.removeProperty("--ds-width");

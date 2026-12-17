@@ -304,7 +304,7 @@ test("23G Docs streams retain Study uploads and classify lecture references only
     const source = long(general ? "MAIN_SAVED" : "COURSE_SAVED", 350);
     const prior = await post(route + "/chat", { conversationId, message: "Read this", attachments: [file("Lecture 3.txt", source)] });
     const question = general ? "结合刚才的附件解释选文" : "总结 Lectures 1 through 3, 8 道题";
-    const quote = general ? "MAIN_EXCERPT" : "COURSE_EXCERPT mentions Lecture 9";
+    const quote = general ? "MAIN_EXCERPT one-page paper on Toronto weather" : "COURSE_EXCERPT mentions Lecture 9";
     const message = compose(question, { text: quote });
     const body = { message, docsQuestionLength: question.length, conversationId, learningStyle: {}, thinkingEffort: "medium",
       mode: general ? "general" : "review", stream: true, background: true, requestId: randomUUID() };
@@ -322,7 +322,10 @@ test("23G Docs streams retain Study uploads and classify lecture references only
     assert.ok(prompt.includes("Student question:\n" + message) && message.includes(quote));
     assert.ok(materials(prompt).includes(source), "previous attachment absent from material area");
     assert.ok(!prompt.includes(general ? "COURSE_FIRST" : "MAIN_SAVED"), "cross-chat material leak");
-    if (!general) {
+    if (general) {
+      assert.match(prompt, /Real-time external context:\nNo external context was needed/);
+      assert.doesNotMatch(answer, /Cheatsheet mode requirements/);
+    } else {
       assert.ok(materials(prompt).includes(first), "Lecture 1 must be included");
       const notice = answer.split("\n")[0];
       assert.match(notice, /Lecture 2\b/);

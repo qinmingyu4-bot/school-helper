@@ -123,6 +123,7 @@
     const notice = message => { find(".ds-notice").textContent = message || ""; };
     let host, workspace, project, observer, size, wanted, destroyed = false;
     let context, loaded = false, busy = false, running, quote, messages = [], version = 0, ready = false;
+    let reading, lastRead, reconcile = false;
     const live = () => !destroyed && host?.isConnected;
     const tasks = w.StudyBridgeStudyTasks.create({ request: ctx.taskRequest, getContext: () => context,
       visible: () => live() && !panel.hidden,
@@ -248,6 +249,8 @@
 
     async function load(courseId, chatId, refresh = false) {
       if (running || busy) return;
+      reading = lastRead = { courseId, chatId, refresh };
+      reconcile = false;
       const id = ++version;
       const applies = () => live() && id === version;
       remember();
@@ -281,10 +284,11 @@
         const selected = course.value, base = "/api/courses/" + encodeURIComponent(selected);
         const main = selected === general;
         thread.hidden = main;
-        thread.replaceChildren();
+        if (!same) thread.replaceChildren();
         if (!main) {
           const data = await ctx.read(base + "/conversations");
           if (!applies()) return;
+          thread.replaceChildren();
           for (const chat of data.conversations) thread.add(new Option(chat.title, chat.id));
           if (!thread.options.length) {
             notice(t("请先在学习区为此课程创建对话。", "Create a chat in Study for this course first."));
@@ -308,18 +312,25 @@
         showQuote(quotes.get(key));
         const synced = await tasks.load(context, Promise.resolve(jobs), applies, revision);
         if (!applies()) return;
-        if (synced === false) throw Error(t("任务状态读取失败，请刷新。", "Refresh to check task status."));
+        if (synced !== true) throw Error(t("任务状态读取失败，请刷新。", "Refresh to check task status."));
         ready = true;
         notice("");
         renderHistory(true);
         controls();
       } catch (error) {
         if (applies()) notice(error.message || t("对话加载失败，请刷新。", "Refresh to retry."));
+      } finally {
+        if (id === version) reading = null;
       }
     }
     course.onchange = () => load(course.value);
     thread.onchange = () => load(course.value, thread.value);
-    find(".ds-refresh").onclick = () => load(course.value || general, thread.value, true);
+    find(".ds-refresh").onclick = () => {
+      const selected = course.value || lastRead?.courseId;
+      if (!selected || !project) return;
+      const chat = selected === general ? "default" : thread.value || lastRead?.chatId;
+      void load(selected, chat, true);
+    };
     find(".ds-cite").onmousedown = event => event.preventDefault();
     find(".ds-cite").onclick = () => {
       const value = selection(editorOf(host));
@@ -339,7 +350,8 @@
       const job = tasks.active();
       if (job) {
         busy = true; controls();
-        try { await tasks.action(job.id, "cancel"); } finally { busy = false; controls(); }
+        try { await tasks.action(job.id, "cancel"); }
+        finally { busy = false; controls(); resumeRead(); }
         return;
       }
       if (!ready) return;
@@ -421,7 +433,7 @@
         if (frame) w.cancelAnimationFrame(frame);
         if (controller === running) {
           running = null;
-          if (live()) { controls(); renderHistory(true); }
+          if (live()) { controls(); renderHistory(true); resumeRead(); }
         }
       }
     }
@@ -460,21 +472,32 @@
       wanted = width(workspace.clientWidth, panel.offsetWidth + (event.key === "ArrowLeft" ? 20 : -20));
       resize();
     };
+    // A collapsed panel pauses polling. Reconcile once on return, even if a
+    // response arrived while hidden. Only repeat reads, never a send or cancel.
+    function resumeRead() {
+      if (live() && !panel.hidden && reconcile && context && !running && !busy) {
+        void load(context.courseId, context.conversationId);
+      }
+    }
     function open(value) {
       if (!value && preview.open) preview.close();
+      const wasHidden = panel.hidden;
       panel.hidden = !value;
       toggle.setAttribute("aria-expanded", String(value));
       workspace.classList.toggle("ds-open", value);
       resize();
+      if (value && !project) { controls(); return; }
       if (value && !loaded) {
         loaded = true;
         void load(ctx.courseId || general, ctx.conversationId, true);
       } else if (!value) {
+        if (reading) version++;
+        if (running || busy || tasks.active()) reconcile = true;
         tasks.pause();
         toggle.focus({ preventScroll: true });
-      } else if (context && !running && !busy && tasks.active()) {
-        void load(context.courseId, context.conversationId);
-      }
+      } else if (reading && !running && !busy && wasHidden) {
+        void load(reading.courseId, reading.chatId, reading.refresh);
+      } else resumeRead();
     }
     toggle.onclick = () => open(panel.hidden);
     find(".ds-close").onclick = () => open(false);
@@ -491,7 +514,8 @@
         running = null;
         tasks.clear();
         context = null;
-        ready = loaded = false;
+        reading = lastRead = null;
+        ready = loaded = reconcile = false;
         messages = [];
         log.replaceChildren();
         if (preview.open) preview.close();
@@ -503,6 +527,7 @@
         open(false);
       }
       project = id;
+      if (!loaded && !panel.hidden) open(true);
     }
     function attach(next) {
       if (!next.closest(".workspace")?.querySelector(".office-view-switch")) return;

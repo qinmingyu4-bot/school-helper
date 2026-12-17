@@ -1538,11 +1538,11 @@ async function getWeatherContextForQuestion(message, user) {
   }
 }
 
-function buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, answerDetail = "", attachments = [], currentAttachments = [], visuals, missingOriginals, materialContext }) {
+function buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, question = message, answerDetail = "", attachments = [], currentAttachments = [], visuals, missingOriginals, materialContext }) {
   const general = course.chatType === "general";
   const preferenceInstruction = buildPreferenceInstruction(user.preferences || {});
   const docContext = materialContext ?? buildMaterialContext({ documents, attachments, currentAttachments, history, message });
-  const inventory = buildExerciseCoverage({ documents, attachments, currentAttachments, message });
+  const inventory = buildExerciseCoverage({ documents, attachments, currentAttachments, message: question });
   const recent = require("./lib/study-history").buildRecentStudyHistory(history, message);
   return [
     {
@@ -1555,7 +1555,7 @@ function buildStudyPrompt({ user, course, documents, history, scheduleItems, wea
         "\n" + answerDetail + "\n" + groundingInstruction + "\n" + citationInstruction +
         preferenceInstruction +
         (general ? "\n\nThis is a standalone general-purpose conversation, not attached to any course. Answer everyday questions directly without academic study workflows or redirecting the user to create a course. Actual academic questions here still follow the academic Learning Style contract. Ask for the city when a weather question lacks a location. Saved materials and history belong only to this conversation." : studyModes.buildInstruction(mode)) +
-        buildCheatSheetInstruction(mode, message) + (inventory.length || visuals.some((item) => item.kind === "pdf") ? coverageInstruction : "") +
+        buildCheatSheetInstruction(mode, question) + (inventory.length || visuals.some((item) => item.kind === "pdf") ? coverageInstruction : "") +
         (documents.length || attachments.length ? coveragePolicy : "") + studyModes.practiceExamInstruction + learningStyle.applicabilityInstruction
     },
     {
@@ -1778,8 +1778,8 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
   const [documents, history, scheduleItems, weatherContext, groups] = await Promise.all([
     referencedFiles.length || course.chatType === "general" ? [] : db.listDocuments(user.id, course.id).then(items => items.filter(doc => !doc.blankNote)),
     db.listMessages(user.id, course.id, 80, conversationId),
-    course.chatType === "general" && !/deadline|\bdue\b|\bddl\b|考试|作业|截止|提醒|日程/i.test(message) ? [] : listUserScheduleItems(user.id),
-    getWeatherContextForQuestion(message, user),
+    course.chatType === "general" && !/deadline|\bdue\b|\bddl\b|考试|作业|截止|提醒|日程/i.test(question) ? [] : listUserScheduleItems(user.id),
+    getWeatherContextForQuestion(question, user),
     referencedFiles.length ? [{ attachments: [...referencedFiles, ...attachments] }] : db.listChatAttachmentGroups(user.id, course.id, conversationId)
   ]);
   const savedAttachments = groups.flatMap(group => group.attachments);
@@ -1818,7 +1818,7 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
     ? (/[\u3400-\u9fff]/.test(message) ? "部分附件或原图未能完整读取，请补充相关页面或文字。" : "Some files or original visuals were unavailable. Please supply the relevant pages or text.")
     : "";
   return { model, notice: [notice, warning].filter(Boolean).join("\n\n"), prompt: buildStudyPrompt({
-    user, course, documents, history, scheduleItems, weatherContext, mode, message,
+    user, course, documents, history, scheduleItems, weatherContext, mode, message, question,
     answerDetail: email ? "" : studyAnswerDetail(thinkingEffort), attachments: savedAttachments,
     currentAttachments: attachments, visuals: selected, missingOriginals: missing, materialContext
   }) };

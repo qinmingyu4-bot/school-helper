@@ -147,8 +147,15 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     assert.equal(await input.inputValue(), "");
     await input.fill("Course only");
     const job = { id: "jobDocs", messageId: "courseQ", assistantId: "courseA", status: "running", revision: 1, conversationId: threadId };
-    await page.route("**" + prefix + "/study-jobs?*", r => r.fulfill({ json: { jobs: [job] } }));
-    let broken = false, stops = 0;
+    let taskRead, releaseTask;
+    const waiting = new Promise(resolve => { taskRead = resolve; });
+    const taskGate = new Promise(resolve => { releaseTask = resolve; });
+    let jobReads = 0;
+    await page.route("**" + prefix + "/study-jobs?*", async r => {
+      if (++jobReads === 1) { taskRead(); await taskGate; }
+      await r.fulfill({ json: { jobs: stops && !submissions ? [] : [job] } });
+    });
+    let broken = false, stops = 0, submissions = 0;
     await page.route("**" + prefix + "/messages?*", r => broken
       ? r.fulfill({ status: 503, json: { error: "History offline" } })
       : r.fulfill({ json: { messages: [{ role: "user", id: job.messageId, content: "Course task" }] } }));
@@ -158,7 +165,25 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
       return r.fulfill({ json: { job: { ...job, revision: 2, status: "canceled" } } });
     });
     await page.locator(".ds-refresh").click();
+    await waiting;
+    await page.locator(".ds-close").click();
+    const hiddenReply = page.waitForResponse(r => r.url().includes(prefix + "/study-jobs?"));
+    releaseTask();
+    await (await hiddenReply).finished();
+    await page.locator(".ds-toggle").click();
     await page.locator(".ds-question").filter({ hasText: "Course task" }).waitFor();
+    assert.ok(jobReads >= 2, "reopen must check the task that arrived while hidden");
+    assert.equal(await send.textContent(), "■");
+    await page.route("**" + prefix + "/conversations", r =>
+      r.fulfill({ status: 503, json: { error: "Conversations offline" } }), { times: 1 });
+    await page.locator(".ds-refresh").click();
+    await page.locator(".ds-notice").filter({ hasText: "Conversations offline" }).waitFor();
+    assert.equal(await thread.inputValue(), threadId);
+    await page.locator(".ds-refresh").click();
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    assert.equal(await thread.inputValue(), threadId);
+    assert.equal(await input.inputValue(), "Course only");
+    console.log("23G hidden task snapshot and conversation retry restored the original thread");
     assert.equal(await send.textContent(), "■");
     broken = true;
     await page.locator(".ds-refresh").click();
@@ -174,6 +199,38 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     await page.locator(".docs-study form textarea:enabled").waitFor();
     assert.equal(await input.inputValue(), "Main only");
     console.log("23G late history ignored, drafts isolated, failed refresh allows one stop without resending");
+    // Reopening during an in-flight background acknowledgement must not
+    // replay the question. The GET after the acknowledgement resumes polling.
+    broken = false;
+    await course.selectOption(id);
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    if (await thread.inputValue() !== threadId) {
+      await thread.selectOption(threadId);
+      await page.locator(".docs-study form textarea:enabled").waitFor();
+    }
+    let acknowledge, posted;
+    const accepted = new Promise(resolve => { posted = resolve; });
+    const hold = new Promise(resolve => { acknowledge = resolve; });
+    await page.route("**" + prefix + "/chat", async r => {
+      submissions++;
+      assert.equal(r.request().postDataJSON().conversationId, threadId);
+      posted();
+      await hold;
+      await r.fulfill({ status: 202, json: { job, message: { role: "user", id: job.messageId, content: "Course task" } } });
+    });
+    await input.fill("Course task");
+    await send.click();
+    await accepted;
+    await page.locator(".ds-close").click();
+    await page.locator(".ds-toggle").click();
+    const refreshed = page.waitForResponse(r => r.url().includes(prefix + "/study-jobs?"), { timeout: 10000 });
+    acknowledge();
+    await refreshed;
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    assert.equal(submissions, 1);
+    assert.equal(await send.textContent(), "■");
+    assert.equal(await page.locator(".ds-question").count(), 1);
+    console.log("23G one background submission across collapse, progress rechecked on acknowledgement");
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 };

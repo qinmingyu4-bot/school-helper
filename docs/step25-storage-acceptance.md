@@ -45,6 +45,10 @@
 
 用受控时钟、真实统计模块和合成请求构造两份时段汇总。在普通时段额外插入 15 次轮询，四类前台数量仍分别为 18 与 10。拒绝用例包含时区、版本、数据库、干扰状态、采样率、时长、重叠、丢样、在途、计数、单项缺测和溢出。保留真正的 0 毫秒，缺失项为空。该演练不属于线上观察数据。
 
+### 最终代码检查
+
+[3F-2 `d0fc2158` 标准检查](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50326967233) 共 1,477 项通过，失败、取消和跳过均为 0。发布规则 12 项通过。四类 HTTP 检查和两项离线窗口检查均在这次运行中通过。5 项中风险依赖提示仍待专项处理。网页与浏览器结果属于上一笔 3F-1，3F-2 仅新增离线核验工具、测试和说明，没有更换服务代码。3F-2 反向重建与 3A 原树 `dd7814d6` 相同，重放与检查过的树 `9a01af44` 相同。
+
 ## 复验与撤回
 
 - 在全新隔离副本执行 `node --test tests/observation-integration.test.js tests/performance-observation.test.js tests/observation-http.test.js tests/storage-window-review.test.js`，再跑项目全量、网页和浏览器回归。结果依据 [3F 分支检查](https://github.com/qinmingyu4-bot/school-helper/actions?query=branch%3Acodex%2Fstep25c3f-observation-integration-20261218)，保留 5 项中风险依赖跟踪。第 29、30、32 步仍须持续回归。

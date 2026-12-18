@@ -4,9 +4,9 @@ const assert = require("node:assert/strict");
 const { tryHandoff, settled } = require("../lib/service-handoff");
 
 test("handoff waits for workers, deferred work, writes and settlement and never stops on timeout", () => {
-  const state = {}, local = { state }, db = { mode: "local", local };
+  const state = { users: {}, courses: {}, messages: {}, documents: {} }, local = { state, writing: false }, db = { mode: "local", local };
   let stops = 0, now = 0, running = true;
-  const args = { deadline: 10, now: () => now, db, drain: {}, workers: [{ busy: () => running }], shutdown() { stops++; } };
+  const args = { deadline: 10, now: () => now, db, drain: { busy: false, stopping: false }, workers: [{ busy: () => running }], shutdown() { stops++; } };
   assert.equal(tryHandoff(args), false);
   running = false;
   for (const [obj, name] of [[local, "writing"], [args.drain, "busy"], [args.drain, "stopping"]]) {
@@ -24,13 +24,28 @@ test("handoff waits for workers, deferred work, writes and settlement and never 
   assert.equal(tryHandoff(args), false);
   now = 0;
   assert.equal(tryHandoff({ ...args, now: () => (now += 5) }), false);
+  for (const pair of [[2, 1], [NaN, 2], [0, NaN], [-Infinity, 1]]) {
+    assert.equal(tryHandoff({ ...args, now: () => pair.shift() }), false);
+  }
+  assert.equal(tryHandoff({ ...args, workers: [{ busy() { throw Error("unavailable"); } }] }), false);
+  assert.equal(tryHandoff({ ...args, workers: [{ busy() {} }] }), false);
   assert.equal(stops, 0);
   assert.equal(tryHandoff({ ...args, deadline: 20 }), true);
   assert.equal(stops, 1);
 });
 
 test("handoff blocks unsettled costs, holds and ambiguous cancellations without editing them", () => {
+  const canceled = { id: "j", userId: "u", status: "canceled", planToken: "claim" };
+  const receipt = { userId: "u", operationId: "j", studyToken: "claim", status: "calculated", amountMicros: 2 };
+  const jobs = { j: canceled };
+  assert.equal(settled({ studyJobs: jobs, studySlots: { a: { token: "claim", expiresAt: 0 } },
+    aiCosts: { day: { a: receipt } } }), true);
   for (const state of [
+    { aiCosts: "" }, { aiCostControl: null }, { studyJobs: [] }, { aiUsage: { u: { periods: [] } } },
+    { studySlots: { a: { token: "claim", expiresAt: 1 } } },
+    { studyJobs: { j: { ...canceled, batches: [{ status: "running" }] } } },
+    { studyJobs: { j: { ...canceled, interruptions: ["claim"] } } },
+    { studyJobs: jobs, aiCosts: { day: { a: { ...receipt, operationId: "wrong" } } } },
     { studyJobs: { j: { status: "queued" } } },
     { creativeJobs: { j: { status: "generating" } } },
     { aiUsage: { u: { periods: { x: { holds: { a: {} } } } } } },

@@ -35,6 +35,22 @@
 | 恢复验证 | 将合成备份复制到独立目录，由另一进程直接启动。原凭证能读取同一个用户，备份和原库未被恢复操作写入 |
 | 全部回归 | 标准和网页检查对准同一代码提交，核对失败、跳过、取消以及真实 Nginx 测试。另核对浏览器、发布策略和中断结算。两套运行重复的用例不累计 |
 
+### 演练签收范围
+
+**隔离代码验证通过，线上切换仍未获准。** 同一代码提交 [`556f282a`](https://github.com/qinmingyu4-bot/school-helper/commit/556f282a73cdf235ddaaee92d60864edfff6b713) 的三次检查均通过。下表保留实际读数。
+
+| 检查 | 结果 |
+| --- | --- |
+| [标准回归](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50319833640) | 1,090 项通过，失败、跳过、取消均为 0。发布规则另有 12 项通过。代理等待 534 毫秒 |
+| [网页性能回归](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50319833651) | 1,090 项通过，失败、跳过、取消均为 0。代理等待 427 毫秒。另在 Nginx 环境检查协议和事件流 |
+| [浏览器回归](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50319833855) | Chromium 工作流通过，测试结果 2 项通过、0 失败、0 跳过 |
+
+两个运行的 1,090 项高度重叠。上表耗时是同一类合成请求从入口等待到服务启动并完成密码校验的单次读数，不代表线上停机上限、峰值或平均值。切换测试使用同一份候选代码的不同进程，本机代理只暂存一个合成登录请求。真实 Nginx 的协议检查和临时 Git 的程序回退是另外两组验证。没有做真实 PM2 与 Nginx 一起切换的演练。
+
+注册写入未完成时，等待到期后原服务仍响应。强行启动的同目录第二实例拒绝写入。正常交接时通知连接关闭，模拟登录只转发一次，旧会话继续有效。临时数据库最终一名用户、两条会话。另将备份复制到全新目录，启动恢复实例并通过原会话读到同一账号，原备份与源数据复核一致。AI 结算、复杂资料和导入依靠同轮独立回归用例验证，未在真实用户会话内演练。
+
+Git 反向重建覆盖本轮 23 个文件，回到 3C 目录树 `fb79191c`，重新应用得到 3D-4 目录树 `627eb001`。这次重建没有改动实际分支历史。放弃候选时只需保留 3C，不得还原先前数据库。
+
 复核入口为 [独立分支检查记录](https://github.com/qinmingyu4-bot/school-helper/actions?query=branch%3Acodex%2Fstep25c3d-safe-handoff-20261218)。隔离复现使用空配置、临时数据目录以及 Node 22 和支持目录锁的 Linux。执行 `node --test tests/service-drain.test.js tests/service-handoff.test.js tests/code-rollback.test.js tests/deployment.test.js tests/service-handoff-performance.test.js tests/study-jobs-http.test.js`，再执行完整检查。脚本集成使用临时 Git 仓库和模拟运维命令，不得指向真实应用目录。
 
 ## 上线前仍需验证

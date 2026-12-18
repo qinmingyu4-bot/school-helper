@@ -71,10 +71,10 @@ test("HTTP handler survives two shutdown signals during a real delayed write", {
     "const write = LocalStore.prototype.save; let first = true;" +
     "LocalStore.prototype.save = async function (state) {" +
     "if (first && Object.keys(state.users || {}).length) { first = false;" +
-    "process.send('writing'); await new Promise(r => process.once('message', r)); }" +
+    "process.send(service.tryHandoff(performance.now() + 1000) ? 'unsafe' : 'writing'); await new Promise(r => process.once('message', r)); }" +
     "return write.call(this, state); };" +
     "console.log = msg => { const m = String(msg).match(/localhost:(\\d+)/); if(m) process.send(Number(m[1])); };" +
-    "require(" + JSON.stringify(serverFile) + ");" +
+    "const service = require(" + JSON.stringify(serverFile) + ");" +
     "for(const name of ['SIGTERM','SIGINT']) process.once(name, () => process.send(name));"
   ], { execArgv: [], silent: true, env: { NODE_ENV: "test", PORT: "0", STUDYBRIDGE_DB: "local",
     LOCAL_DB_FILE: database, LOCAL_DB_BACKUP_DISABLED: "true", REQUIRE_INVITE_CODE: "false",
@@ -95,6 +95,9 @@ test("HTTP handler survives two shutdown signals during a real delayed write", {
   });
   response.catch(() => {});
   assert.equal((await busy)[0], "writing");
+  const config = await fetch("http://127.0.0.1:" + port + "/api/auth/config");
+  assert.equal(config.status, 200);
+  assert.equal((await config.json()).emailVerificationRequired, false);
   for (const sig of ["SIGTERM", "SIGINT"]) {
     const acknowledged = once(child, "message");
     child.kill(sig);

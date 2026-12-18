@@ -144,6 +144,8 @@ const inspectReleaseQueue = releaseInventory.createReleaseQueue({
   betaCatalogPath: process.env.BETA_RELEASE_CATALOG_FILE || undefined
 });
 const db = new StudyBridgeDatabase();
+// Keep the descriptor open until process exit, including final usage writes.
+if (!db.dynamo) require("./lib/local-writer").acquireWriter(db.local.file, { create: true });
 const drain = require("./lib/service-drain").createServiceDrain();
 const aiCosts = createAiCosts({ db });
 const loginAttempts = createLoginAttempts();
@@ -4522,3 +4524,8 @@ function shutdown() {
 }
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
+
+module.exports.tryHandoff = deadline => server.listening &&
+  require("./lib/service-handoff").tryHandoff({
+    db, drain, deadline, shutdown, workers: [feedback, schedulePush, studyJobs, creative]
+  });

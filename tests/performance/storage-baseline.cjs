@@ -6,7 +6,8 @@ const path = require("node:path");
 const os = require("node:os");
 const { performance } = require("node:perf_hooks");
 const flows = process.argv[2] === "--flows";
-if (require.main !== module || process.argv.length !== (flows ? 3 : 2)) throw Error("Use no arguments or --flows");
+const segments = process.argv[2] === "--segments";
+if (require.main !== module || process.argv.length !== (flows || segments ? 3 : 2)) throw Error("Use no arguments, --flows or --segments");
 const offline = () => { throw Error("External traffic prohibited"); };
 global.fetch = require("node:net").Socket.prototype.connect = offline;
 const { StudyBridgeDatabase } = require("../../lib/database");
@@ -126,7 +127,7 @@ async function attachment(file) {
 
 // Exercise real storage methods without HTTP, password checks or a model.
 // Cross-version runs can omit this part if the other revision predates note storage.
-async function businessWrites(file, unrelated) {
+async function businessWrites(file, unrelated, mode) {
   const { normalizeBatch, storedItems } = require("../../lib/schedule-batch");
   const db = local(file), notes = require("../../lib/course-notes").create(db);
   await db.local.write(state => {
@@ -148,26 +149,43 @@ async function businessWrites(file, unrelated) {
   let writes = 0;
   db.local.save = async draft => { await save(draft); writes++; };
   const samples = {};
-  for (let i=0; i<=20; i++) {
-    const item = normalizeBatch({timeZone:"Asia/Shanghai",items:[{title:"Worksheet "+i, courseId:"course_a",
-      course:"Calculus",kind:"DDL",startsAt:"2027-01-"+String(i+1).padStart(2,"0")+"T18:00"}]});
-    const page = {version:i,items:[{type:"text",color:"#003377",width:.015,x:.15,y:.4,text:"Annotation "+i}]};
-    const session = {userId:"a", tokenHash:"fixture"+i, expiresAt:Date.now()+3600000};
-    const chat = {id:"chat"+i,userId:"a",courseId:"course_a",conversationId:"default",role:"user",content:"Question "+i};
-    const actions = [
-      ["session",()=>db.createSession(session)], ["message",()=>db.createMessage(chat,{courseGuard})],
-      ["schedule",()=>db.importScheduleBatch("a",item)], ["note",()=>notes.save("a","course_a","note",1,page)]
-    ];
-    for (let j=0; j<actions.length; j++) {
-      const [name,work] = actions[(i+j)%actions.length];
-      const before = writes, start = performance.now();
-      await work();
-      const ms = performance.now()-start;
-      const sample = samples[name] ||= { times:[], saves:0 };
-      if (!i) sample.firstSaves = writes-before;
-      else { sample.times.push(ms); sample.saves += writes-before; }
+  const sampler = mode && require("./storage-segments.cjs");
+  const meter = sampler && sampler.aggregate(stats);
+  const probe = meter && sampler.observe(require("../../lib/request-trace"), db.local, meter);
+  try {
+    for (let i=0; i<=20; i++) {
+      const item = normalizeBatch({timeZone:"Asia/Shanghai",items:[{title:"Worksheet "+i, courseId:"course_a",
+        course:"Calculus",kind:"DDL",startsAt:"2027-01-"+String(i+1).padStart(2,"0")+"T18:00"}]});
+      const page = {version:i,items:[{type:"text",color:"#003377",width:.015,x:.15,y:.4,text:"Annotation "+i}]};
+      const session = {userId:"a", tokenHash:"fixture"+i, expiresAt:Date.now()+3600000};
+      const chat = {id:"chat"+i,userId:"a",courseId:"course_a",conversationId:"default",role:"user",content:"Question "+i};
+      const actions = [
+        ["session",()=>db.createSession(session)], ["message",()=>db.createMessage(chat,{courseGuard})],
+        ["schedule",()=>db.importScheduleBatch("a",item)], ["note",()=>notes.save("a","course_a","note",1,page)]
+      ];
+      if (probe && i) {
+        const ordered = actions.slice(i%4).concat(actions.slice(0,i%4));
+        const run = ([name, work]) => probe.run(name, work);
+        if (mode === "parallel") {
+          const results = await Promise.allSettled(ordered.map(run));
+          const failure = results.find(r => r.status === "rejected");
+          if (failure) throw failure.reason;
+        } else {
+          for (const action of ordered) await run(action);
+        }
+        continue;
+      }
+      for (let j=0; j<actions.length; j++) {
+        const [name,work] = actions[(i+j)%actions.length];
+        const before = writes, start = performance.now();
+        await work();
+        const ms = performance.now()-start;
+        const sample = samples[name] ||= { times:[], saves:0 };
+        if (!i) sample.firstSaves = writes-before;
+        else { sample.times.push(ms); sample.saves += writes-before; }
+      }
     }
-  }
+  } finally { probe?.close(); }
   const fresh = local(file), read = require("../../lib/course-notes").create(fresh).read;
   const messages = await fresh.listMessages("a","course_a",Infinity,"default");
   assert.equal(messages.length,21);
@@ -185,6 +203,18 @@ async function businessWrites(file, unrelated) {
   assert.equal(last.version,21);
   assert.equal(last.items[0].text,"Annotation 20");
   assert.deepEqual(await read("b","course_a","note",1),{version:0,items:[]});
+  if (meter) {
+    const operations = meter.summary();
+    for (const sample of Object.values(operations)) {
+      assert.equal(sample.total, 20);
+      assert.equal(sample.valid, sample.total);
+      for (const stat of [sample.operation, sample.queue, sample.save]) {
+        assert.equal(stat.n, sample.total);
+        assert.ok(stat.p50 >= 0 && stat.p95 >= stat.p50);
+      }
+    }
+    return { mode, operations };
+  }
   const paths = Object.fromEntries(Object.entries(samples).map(([k,{times,...rest}])=>[k,{...rest,...stats(times)}]));
   return {unrelated,initialBytes,finalBytes:(await fs.stat(file)).size,paths};
 }
@@ -193,6 +223,8 @@ async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),"sb-storage-fixture-"));
   const at = id => path.join(root, id+".json");
   try {
+    if (segments) return { synthetic:true, units:"ms", production:false, scope:"local writes only",
+      windows: [await businessWrites(at("serial"),1600,"serial"), await businessWrites(at("parallel"),1600,"parallel")] };
     if (flows) return {synthetic:true,node:process.version,platform:process.platform,units:"ms, bytes",
       flows:[await businessWrites(at("small"),32), await businessWrites(at("large"),1600)]};
     const write = [];

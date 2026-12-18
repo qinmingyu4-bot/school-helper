@@ -403,3 +403,30 @@ for (const rejectDraft of [false, true]) test("restart during review rechecks th
   assert.equal(f.calls.get("q1"), rejectDraft ? 2 : 1);
   assert.equal(f.calls.get("q2"), 1);
 });
+
+test("manual re-plan preserves the original queue time without counting it as another first dispatch", async t => {
+  const observation = require("../lib/performance-observation").start({ sampleRate: 1 });
+  t.after(() => observation.stop());
+  let plans = 0;
+  const f = await fixture(t, { plan: async messages => {
+    if (++plans === 1) throw Object.assign(new Error("synthetic limit"), { usageError: true, statusCode: 429 });
+    const input = JSON.parse(messages[1].content);
+    return JSON.stringify({ questions: input.questions.map(({ id }) => ({ id, queries: ["opportunity cost"], dependsOn: [] })) });
+  } });
+  const service = f.service(), job = await service.create(f.context, f.detected, "retry-measurement");
+  const get = () => service.get("alice", "math", job.id);
+  const failed = await waitFor(get, job => job.status === "failed");
+  await service.retry(failed);
+  const done = await waitFor(get, job => job.status === "completed");
+  assert.equal(done.startedAt, failed.startedAt);
+  assert.equal(plans, 2);
+  assert.equal((await service.publicJob(done)).completed, 20);
+  const rows = observation.snapshot().windows.map(w => w.groups["chat.plan"]).filter(Boolean);
+  const sum = key => rows.reduce((n, row) => n + row[key], 0);
+  assert.equal(sum("total"), 2);
+  assert.equal(sum("failed"), 1);
+  assert.equal(sum("success"), 1);
+  assert.equal(sum("retries"), 1);
+  // The initial attempt failed. Successful duration samples must omit its old queue delay.
+  assert.ok(rows.every(row => !row.metrics.jobQueue));
+});

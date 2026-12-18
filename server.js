@@ -1,3 +1,4 @@
+const timing = require("./lib/observation-hooks");
 const http = require("http");
 const crypto = require("crypto");
 const fsSync = require("fs");
@@ -1854,6 +1855,7 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
       onDelta: async (text) => {
         controller.signal.throwIfAborted();
         if (partial.length + text.length > 1024 * 1024 || res.writableLength > 1024 * 1024) throw new Error("AI stream exceeded the reply buffer limit.");
+        timing.firstDelta();
         partial += text;
         send("delta", { text });
       }
@@ -2762,10 +2764,12 @@ async function routeApi(req, res) {
     }, { "retry-after": String(attempt.retryAfter) });
     try {
       const user = byEmail ? await db.findUserByEmail(email, { consistent: true }) : sbUser;
+      const checked = timing.timer("auth");
       if (!user || (req.betaEmail && normalizeEmail(user.email) !== req.betaEmail) || !await verifyPassword(body.password, user.passwordHash)) {
         attempt.finish("failure");
         return sendError(res, 401, "邮箱、SB ID 或密码不正确。");
       }
+      checked?.();
       const account = await db.ensureUserSbId(user);
       if (!account || Number(account.passwordVersion || 0) !== Number(user.passwordVersion || 0)) {
         return sendError(res, 401, "登录资料已更新，请重新登录。");

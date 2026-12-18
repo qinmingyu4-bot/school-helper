@@ -106,10 +106,18 @@ test("a missing result defers Alice's settlement while Bob completes three sets,
     assert.deepEqual(deferred.batches, saved.batches);
     await jobs.tick();
     assert.equal(reads, round, "one file probe per backoff window");
-    now += 1000 * 2 ** (round - 1);
+    if (round < 3) now += 1000 * 2 ** (round - 1);
   }
+  // Restore while the third backoff is still closed. A worker can wake the
+  // scheduler during rename. Advancing first could schedule a fourth miss
+  // whose 8-second deadline the frozen clock would never reach.
   await fs.rename(original + ".offline", original);
+  now += 3999;
+  await jobs.tick();
+  assert.equal(reads, 3, "restoring the file must not bypass backoff");
+  now++;
   const restored = await until(alice, completed);
+  assert.equal(reads, 4, "one recovery probe when the deadline arrives");
   assert.deepEqual(restored.batches, saved.batches);
   assert.equal((await jobs.publicJob(restored)).content, before.content);
   assert.deepEqual(published, [...replies, alice.id]);
@@ -169,16 +177,18 @@ test("an unavailable prerequisite releases the slot and preserves the remaining 
     assert.fail("Job did not release the slot and reach the expected state");
   }
   let revision = saved.revision;
-  for (const wait of [1000, 2000]) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
     const deferred = await untilIdle(job => job.revision > revision && job.batches[1].status === "pending");
     assert.deepEqual(deferred.batches, batches);
     assert.deepEqual(calls, []);
     assert.deepEqual(replies, []);
     revision = deferred.revision;
-    now += wait;
+    if (attempt === 1) now += 1000;
   }
+  // Publish the prerequisite before the second retry becomes eligible.
   await write(batches[0].results[0], { answers: [{ id: "q1", number: "1",
     parts: [{ id: "answer", status: "done", text: "First solution", sources: [] }] }] });
+  now += 2000;
   const completed = await untilIdle(job => job.status === "completed");
   assert.deepEqual(completed.batches[0], batches[0]);
   assert.equal(completed.batches[1].attempts, 2);

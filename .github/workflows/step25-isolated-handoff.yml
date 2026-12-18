@@ -1,0 +1,36 @@
+name: Isolated StudyBridge handoff
+on:
+  push:
+    branches: [codex/step25c3e-isolated-check-20261218]
+    paths-ignore: ['docs/**']
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 202584b30a379cd677bd7bd52db96dcd57f585f9
+          path: legacy
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Prepare disposable tools only
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/handoff-tools"
+          cd "$RUNNER_TEMP/handoff-tools"
+          npm install --ignore-scripts --no-audit --no-fund --no-save --prefix "$PWD" pm2@6.0.8
+          sudo apt-get update -qq
+          apt-get download nginx
+          dpkg-deb -x nginx_*.deb unpacked
+          "$PWD/unpacked/usr/sbin/nginx" -v
+      - name: Run loopback rehearsal on temporary data
+        run: node tests/performance/pm2-handoff.cjs

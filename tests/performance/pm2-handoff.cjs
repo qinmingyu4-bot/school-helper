@@ -163,10 +163,29 @@ async function main() {
     assert.equal(manifest.privateFiles["creative-files"].length, 11);
     await fs.writeFile(at("release"), "candidate");
     await pm2("restart", "studybridge", "--update-env");
-    const next = await ready("drain");
-    assert.notEqual(next, legacy);
+    const planned = await ready("drain");
+    assert.notEqual(planned, legacy);
     await me();
     results.coldMs = Math.round(performance.now() - start);
+    phase("planned-idle-handoff");
+    assert.equal((await status()).pm2_env.autorestart, false);
+    const prepared = performance.now();
+    assert.equal(await ask(5000), "accepted");
+    await until(() => read("flushed-" + planned));
+    // PM2 may keep IPC open after listener close. Only ask it to stop once
+    // shutdown has settled. Never let a different process inherit the action.
+    const afterDrain = await status();
+    if (afterDrain.pid !== 0) {
+      assert.equal(afterDrain.pid, planned);
+      await pm2("stop", "studybridge");
+    }
+    assert.equal((await status()).pid, 0);
+    assert.equal(await read("exit-" + planned), "0");
+    await pm2("restart", "studybridge", "--update-env");
+    const next = await ready("drain");
+    assert.notEqual(next, planned);
+    await me();
+    results.plannedMs = Math.round(performance.now() - prepared);
     phase("candidate-busy");
     await fs.writeFile(at("armed"), "1");
     const pending = register("new");
@@ -182,6 +201,7 @@ async function main() {
     phase("pm2-sigint-under-load");
     const signal = performance.now();
     await stop(next);
+    assert.equal(await read("flushed-" + next), "ok");
     const created = await pending;
     assert.equal(created.status, 201);
     const newId = (await created.json()).user.id;

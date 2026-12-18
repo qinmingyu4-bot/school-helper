@@ -34,6 +34,22 @@ LocalStore.prototype.save = async function (state) {
   }
   return save.call(this, state);
 };
+// Observe completion of the actual drain promise without replacing a worker
+// or equating admission closure to completed disk activity.
+if (selected === "candidate") {
+  const lifecycle = require(path.join(source, "lib/service-drain"));
+  const create = lifecycle.createServiceDrain;
+  lifecycle.createServiceDrain = (...args) => {
+    const service = create(...args);
+    const stop = service.stop;
+    service.stop = options => {
+      const done = stop(options);
+      done.then(() => fs.writeFileSync(at("flushed-" + process.pid), "ok"), () => {});
+      return done;
+    };
+    return service;
+  };
+}
 const app = require(path.join(source, "server"));
 fs.writeFileSync(at("capability-" + process.pid), typeof app.tryHandoff === "function" ? "drain" : "legacy");
 // Only this disposable fixture has a command channel. Never send a stop if

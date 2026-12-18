@@ -34,3 +34,36 @@ jobs:
           "$PWD/unpacked/usr/sbin/nginx" -v
       - name: Run loopback rehearsal on temporary data
         run: node tests/performance/pm2-handoff.cjs
+  observation-compatibility:
+    needs: rehearsal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 4550fc9113dca7e9a289979ffd460338ac204dbd
+          persist-credentials: false
+          path: remediation
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reuse one observer in a disposable remediation checkout
+        working-directory: remediation
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "4550fc9113dca7e9a289979ffd460338ac204dbd"
+          test ! -e .env
+          test ! -e lib/observation-hooks.js
+          node -e 'const fs = require("fs"), p = "tests/performance-observation.test.js"; if (!fs.readFileSync("../candidate/" + p, "utf8").startsWith(fs.readFileSync(p, "utf8"))) throw Error("Older assertions must be preserved")'
+          cp ../candidate/lib/performance-observation.js lib/performance-observation.js
+          cp ../candidate/tests/performance-observation.test.js tests/performance-observation.test.js
+          npm ci --no-audit --no-fund
+          npm run check
+          node --test tests/observation-integration.test.js tests/performance-observation.test.js tests/study-job-isolation.test.js
+      - name: Full remediation regression with the same observer
+        working-directory: remediation
+        run: npm test

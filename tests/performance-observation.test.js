@@ -163,3 +163,150 @@ test("settled jobs are attributed to completion, never to acceptance, polling or
   assert.equal(window.groups["chat.settled"].metrics.total.n, 1);
   assert.equal(window.groups["chat.settled"].failed, 1);
 });
+
+test("small backward wall and monotonic steps cannot reopen or amend a closed window", t => {
+  let wall = slot, mono = 0;
+  t.mock.method(Date, "now", () => wall);
+  t.mock.method(performance, "now", () => mono);
+  for (const key of ["wall", "monotonic"]) {
+    const control = run(t);
+    observer.finish(observer.begin(login), 200, 8);
+    wall += slot + 10;
+    mono += slot + 10;
+    const read = control.snapshot().windows[0];
+    assert.equal(read.closed, true);
+    wall += key === "wall" ? -20 : 10;
+    mono += key === "wall" ? 10 : -20;
+    assert.equal(observer.begin(login), undefined);
+    assert.equal(control.reason, "clock");
+    assert.equal(control.snapshot(), null);
+    assert.equal(read.business.login.total, 1);
+    wall = slot * 3;
+    mono = slot * 2;
+  }
+});
+
+test("a lost worker sample disqualifies evidence without changing foreground volume", t => {
+  const advance = clock(t);
+  const control = run(t);
+  for (const route of [login, chat, "GET /api/schedule/items", "PUT /api/courses/:id/notes/:id"]) {
+    observer.finish(observer.begin(route), 200, 20);
+  }
+  const attempts = Array.from({ length: 129 }, () => observer.begin("study.batch"));
+  for (const attempt of attempts) observer.finish(attempt, 200, 8);
+  advance(slot);
+  const [w] = control.snapshot().windows;
+  assert.equal(w.closed, true);
+  assert.equal(w.business.chat.total, 1);
+  assert.equal(w.business.chat.loss, false);
+  assert.equal(w.groups["chat.batch"].dropped, 1);
+  assert.equal(w.loss, true);
+  assert.deepEqual(w.incomplete, ["chat"]);
+});
+
+test("the durable settlement and duration include a save spanning two observation windows", t => {
+  const advance = clock(t);
+  const control = run(t);
+  advance(slot + 10);
+  // Created 22ms before the boundary, stamped 10ms before, durable 10ms after.
+  observer.settled(2 * slot - 22, 2 * slot - 10, 200);
+  const [w] = control.snapshot().windows;
+  assert.equal(w.start, 2 * slot);
+  assert.equal(w.groups["chat.settled"].metrics.total.p95, 32);
+});
+
+test("a 60 minute lifetime cannot provide two complete slots before expiry", t => {
+  let elapsed = 0;
+  t.mock.method(Date, "now", () => slot + elapsed);
+  t.mock.method(performance, "now", () => elapsed);
+  for (const minutes of [60, 95]) {
+    for (const start of [0, 1, 999, 130000, 900000, slot - 1]) {
+      elapsed = start;
+      const ctl = run(t, { minutes });
+      for (let i = 0; i < minutes; i++) {
+        observer.finish(observer.begin(login), 200, 2);
+        elapsed += 60000;
+      }
+      elapsed--;
+      const closed = ctl.snapshot().windows.filter(w => w.closed).length;
+      assert.ok(minutes === 60 ? closed === 1 : closed >= 2);
+      elapsed++;
+      assert.equal(ctl.snapshot(), null);
+      assert.equal(ctl.reason, "expired");
+    }
+  }
+});
+
+test("private read accepts only the complete case across 128 combinations", t => {
+  const routes = [login, chat, "POST /api/schedule/manage", "PUT /api/courses/:id/notes/:id"];
+  let wall, mono;
+  t.mock.method(Date, "now", () => wall);
+  t.mock.method(performance, "now", () => mono);
+  let accepted = 0;
+  for (let mask = 0; mask < 128; mask++) {
+    // Bits: partial start, four missing successes, worker loss, backward clock.
+    wall = slot + (mask & 1);
+    mono = 0;
+    const control = observer.start({ sampleRate: 1, minutes: 90 });
+    try {
+      routes.forEach((route, i) => {
+        observer.finish(observer.begin(route), mask & (2 << i) ? 500 : 200, 10);
+      });
+      const pending = observer.begin(chat);
+      if (mask & 32) {
+        const tasks = Array.from({ length: 129 }, () => observer.begin("study.batch"));
+        tasks.forEach(task => observer.finish(task, 200, 1));
+      }
+      wall += slot;
+      mono += slot;
+      assert.equal(control.takeClosed(slot), null);
+      observer.finish(pending, 500, 1);
+      if (mask & 64) wall--;
+      const result = control.takeClosed(slot);
+      if (result) accepted++;
+      assert.equal(Boolean(result), mask === 0, "combination " + mask);
+      assert.equal(control.takeClosed(slot), null);
+    } finally { control.stop(); }
+    assert.equal(control.snapshot(), null);
+  }
+  assert.equal(accepted, 1);
+});
+
+test("expiry during private read suppresses delivery even when assembly started in time", t => {
+  let wall = slot, calls = 0;
+  t.mock.method(Date, "now", () => {
+    // Enforce the deadline even if a synchronous summary crosses it.
+    if (wall === 3 * slot - 1 && ++calls === 3) wall++;
+    return wall;
+  });
+  t.mock.method(performance, "now", () => wall - slot);
+  const ctl = run(t);
+  for (const route of [login, chat, "POST /api/schedule/manage", "PUT /api/courses/:id/notes/:id"]) {
+    observer.finish(observer.begin(route), 200, 1);
+  }
+  wall = 3 * slot - 1;
+  assert.equal(ctl.takeClosed(slot), null);
+  assert.equal(ctl.reason, "expired");
+});
+
+test("late cancellation unblocks one private read without adding a successful latency", t => {
+  const advance = clock(t);
+  const control = run(t);
+  for (const route of [login, chat, "POST /api/schedule/manage", "GET /api/courses/:id/notes/:id"]) {
+    observer.finish(observer.begin(route), 200, 4);
+  }
+  const active = observer.begin(chat);
+  advance(slot);
+  assert.equal(control.takeClosed(slot), null);
+  observer.finish(active, 499, 400);
+  observer.finish(active, 200, 401);
+  const [window] = control.takeClosed(slot).windows;
+  const row = window.business.chat;
+  assert.equal(row.total, 2);
+  assert.equal(row.pending, 0);
+  assert.equal(row.aborted, 1);
+  assert.equal(row.success, 1);
+  assert.equal(row.metrics.total.n, 1);
+  assert.equal(row.metrics.total.p95, 4);
+  assert.equal(control.takeClosed(slot), null);
+});

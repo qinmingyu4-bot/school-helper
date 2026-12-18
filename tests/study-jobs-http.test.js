@@ -53,7 +53,14 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   await until(async (job) => job.completed > 0 && job.completed < 20 &&
     await fs.access(restartMarker).then(() => true, () => false));
   const before = view.completed;
-  await stop(); await start();
+  await stop();
+  // A successful restart could otherwise mask a premature exit during settlement.
+  const stoppedState = JSON.parse(await fs.readFile(database, "utf8"));
+  const interrupted = Object.values(stoppedState.aiCosts || {}).flatMap(Object.values)
+    .filter(row => row.operationId === accepted.data.job.id);
+  assert.ok(interrupted.some(row => row.reason === "interrupted" && row.status === "unknown"));
+  assert.ok(interrupted.every(row => row.status !== "pending"));
+  await start();
   const restored = (await request(route + "/study-jobs", "GET", null, alice.cookie)).data.jobs[0];
   assert.equal(restored.id, accepted.data.job.id); assert.ok(restored.completed >= before);
   await until((job) => job.status === "completed");

@@ -144,6 +144,7 @@ const inspectReleaseQueue = releaseInventory.createReleaseQueue({
   betaCatalogPath: process.env.BETA_RELEASE_CATALOG_FILE || undefined
 });
 const db = new StudyBridgeDatabase();
+const drain = require("./lib/service-drain").createServiceDrain();
 const aiCosts = createAiCosts({ db });
 const loginAttempts = createLoginAttempts();
 const resetEmailRequests = createLoginAttempts();
@@ -217,7 +218,7 @@ const grades = createGradePlanner({ db, apiKey: process.env.OPENAI_API_KEY, mode
 const webSearchEnabled = process.env.OPENAI_WEB_SEARCH !== "false";
 const googleClientId = String(process.env.GOOGLE_CLIENT_ID || "").trim();
 const googleClientSecret = String(process.env.GOOGLE_CLIENT_SECRET || "").trim();
-const mailbox = createMailboxService({ db, analyze: (messages, userId, messageId) => usage.background(userId, "mailbox", () => aiUsage.runOperation(userId, `mailbox:${messageId}`, () => {
+const mailbox = createMailboxService({ db, track: drain.track, analyze: (messages, userId, messageId) => usage.background(userId, "mailbox", () => aiUsage.runOperation(userId, `mailbox:${messageId}`, () => {
   if (!process.env.OPENAI_API_KEY) throw new Error("邮件识别尚未配置。");
   return callAiWithChatCompletions(messages, "gpt-6-luna", null, { signal: AbortSignal.timeout(60000), store: false });
 })) });
@@ -226,7 +227,7 @@ let lastAiRequest = null;
 const classmateStreams = new Map();
 const creative = createCreativeService({
   db, request: (...args) => aiUsage.fetch(...args),
-  observe: (userId, work, jobId) => aiUsage.runOperation(userId, jobId, () => usage.background(userId, "office", work)),
+  observe: (userId, work, jobId) => drain.track(aiUsage.runOperation(userId, jobId, () => usage.background(userId, "office", work))),
   refund: async (job) => {
     const result = await aiUsage.refundCreative(job);
     await aiCosts.failedOperation(job);
@@ -251,12 +252,12 @@ const billing = createBillingService({ db });
 const alipay = createAlipayService({ db });
 const storageQuota = createStorageQuota({ db, entitlement: id => alipay.entitlement(id) });
 const classNoteImports = require("./lib/class-note-imports").createClassNoteImports({
-  db, quota: storageQuota,
+  db, quota: storageQuota, track: drain.track,
   root: path.join(path.dirname(db.local.file), "class-note-imports"),
   socket: process.env.STUDYBRIDGE_NOTE_CONVERTER_SOCKET || (privateBeta ? "/run/studybridge-notes-beta.sock" : "/run/studybridge-notes-main.sock"),
   entitlement: id => hostedBeta ? null : alipay.entitlement(id),
   afterFiling(document) {
-    setImmediate(() => void studyIndex.prepare(document.userId,document.courseId,{id:`doc:${document.id}`,name:document.title,text:document.text,sourcePages:document.sourcePages}).catch(()=>{}));
+    void drain.later(() => studyIndex.prepare(document.userId,document.courseId,{id:`doc:${document.id}`,name:document.title,text:document.text,sourcePages:document.sourcePages}).catch(()=>{}));
   }
 });
 const admitStudyUpload = ({ user, attachments }, work) => storageQuota.withUpload(user, attachments.length ? storedBytes(attachments) : 0, work);
@@ -275,7 +276,6 @@ async function studyVisual(job, source) {
   const value = await db.readMaterial(job.userId, job.courseId, source.materialId);
   return Array.isArray(value) ? value[source.attachmentIndex] : value;
 }
-const pendingStudyProviderRequests = new Set();
 function studyProvider(model) {
   return (messages, visuals, signal, userId, thinkingEffort) => {
     signal.throwIfAborted();
@@ -284,14 +284,13 @@ function studyProvider(model) {
         : file.kind === "image" && file.dataUrl ? [{ type: "text", text: `Image source: ${file.name}` }, { type: "image_url", image_url: { url: file.dataUrl, detail: "high" } }] : []);
       return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false, thinkingEffort });
     });
-    pendingStudyProviderRequests.add(request);
-    return request.finally(() => pendingStudyProviderRequests.delete(request));
+    return drain.track(request);
   };
 }
 const studyJobs = createStudyJobs({ db, index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
   resolveThinkingEffort: studyJobThinkingEffort,
-  observe: (job, work) => aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work)),
+  observe: (job, work) => drain.track(aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work))),
   reportOutcome: (status) => {
     usage.outcome(status);
     if (status === 200) usage.reached("firstStudy");
@@ -312,6 +311,7 @@ function notifyClassmates(userIds, chatId, message) {
 }
 
 function openClassmateStream(req, res, auth) {
+  if (drain.stopping) return res.end();
   res.writeHead(200, {
     "content-type": "text/event-stream; charset=utf-8",
     "cache-control": "no-cache, no-transform",
@@ -323,7 +323,8 @@ function openClassmateStream(req, res, auth) {
   const client = { res, tokenHash: auth.tokenHash };
   clients.add(client);
   classmateStreams.set(auth.user.id, clients);
-  const heartbeat = setInterval(async () => {
+  const heartbeat = setInterval(() => drain.track(checkSession()), 25000);
+  async function checkSession() {
     try {
       if (hostedBeta && (await lookupBetaAccess(req.betaEmail)).grant !== req.betaAccess.grant) return res.end();
       if (!(await currentUser(req))) return res.end();
@@ -331,7 +332,7 @@ function openClassmateStream(req, res, auth) {
     } catch {
       res.end();
     }
-  }, 25000);
+  }
   heartbeat.unref();
   res.on("error", () => res.destroy());
   res.on("close", () => {
@@ -2084,15 +2085,17 @@ async function localBackupStatusClean() {
   };
 }
 
+let stopBackups = () => {};
 function scheduleLocalDatabaseBackups() {
   if (db.mode !== "local" || localBackupDisabled) return;
   const run = (reason) => {
-    ensureLocalDatabaseBackup(reason).catch((error) => {
+    drain.track(ensureLocalDatabaseBackup(reason)).catch((error) => {
       console.error("StudyBridge local database backup failed:", error.message || error);
     });
   };
-  setTimeout(() => run("startup"), 3000);
-  setInterval(() => run("scheduled"), localBackupIntervalHours * 60 * 60 * 1000);
+  const initial = setTimeout(() => run("startup"), 3000);
+  const recurring = setInterval(() => run("scheduled"), localBackupIntervalHours * 60 * 60 * 1000);
+  stopBackups = () => { clearTimeout(initial); clearInterval(recurring); };
 }
 
 function autoSyncStatusClean() {
@@ -2656,10 +2659,10 @@ async function routeApi(req, res) {
     }, { "retry-after": String(attempt.retryAfter) });
 
     // Respond independently of account lookup and SMTP to avoid disclosing registered addresses.
-    void db.findUserByEmail(email, { consistent: true })
+    void drain.track(db.findUserByEmail(email, { consistent: true })
       .then((user) => user && issueEmailCode(email, "password-reset", passwordResetBinding(user)))
       .catch((error) => { if (error.status !== 429) console.warn("Password reset email delivery failed."); })
-      .finally(() => attempt.finish("failure"));
+      .finally(() => attempt.finish("failure")));
     return sendJson(res, 200, {
       ok: true, resendAfter: verificationPolicy.resendSeconds, expiresIn: verificationPolicy.ttlMs / 1000
     }, { "cache-control": "no-store" });
@@ -4230,7 +4233,7 @@ if (directMessageMatch && method === "POST") {
           throw error;
         }
       });
-      setImmediate(() => void studyIndex.prepare(user.id, courseId, { id: `doc:${document.id}`, name: document.title, text: document.text, sourcePages: document.sourcePages }).catch(() => {}));
+      void drain.later(() => studyIndex.prepare(user.id, courseId, { id: `doc:${document.id}`, name: document.title, text: document.text, sourcePages: document.sourcePages }).catch(() => {}));
       if (uploadedFile && course.name !== scheduleCourseName && body.type !== "Schedule") usage.reached("material");
       if (unreadable) usage.outcome(422, "UPLOAD_PARSE");
       return sendJson(res, 201, { document, ...(routedMaterial ? { courseId, courseName: course.name } : {}) });
@@ -4266,7 +4269,7 @@ if (directMessageMatch && method === "POST") {
       }, { courseId, documentId: childId, ...(discardOriginal ? { id: originalId } : {}) });
       if (!document) return sendError(res, 404, "Document not found.");
       studyIndex.invalidate(user.id, courseId);
-      setImmediate(() => void studyIndex.prepare(user.id, courseId, { id: `doc:${document.id}`, name: document.title, text: document.text, sourcePages: document.sourcePages }).catch(() => {}));
+      void drain.later(() => studyIndex.prepare(user.id, courseId, { id: `doc:${document.id}`, name: document.title, text: document.text, sourcePages: document.sourcePages }).catch(() => {}));
       return sendJson(res, 200, { document });
     }
     if (child === "documents" && childId && method === "DELETE") {
@@ -4455,7 +4458,7 @@ if (directMessageMatch && method === "POST") {
   return sendError(res, 404, "API route not found.");
 }
 
-const server = http.createServer((req, res) => aiUsage.run(null, async () => {
+const server = http.createServer((req, res) => drain.request(res, () => aiUsage.run(null, async () => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
@@ -4466,7 +4469,7 @@ const server = http.createServer((req, res) => aiUsage.run(null, async () => {
   }
   if (req.url.startsWith("/api/")) return usage.request(req, res, () => handleRequest(res, () => routeApi(req, res)));
   return handleRequest(res, () => serveStatic(req, res));
-}));
+})));
 
 function feedbackJson(req) {
   return /^application\/json(?:;|$)/i.test(req.headers["content-type"] || "") &&
@@ -4485,41 +4488,37 @@ async function handleRequest(res, respond) {
   }
 }
 
-staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
+staticAssets.prepare().then(() => !drain.stopping && server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
   console.log(`StudyBridge cloud app running on http://localhost:${server.address().port}`);
-  if (hostedBeta) void refreshBetaAccounts().catch(() => console.warn("Beta role refresh deferred until access."));
-  void db.backfillMissingSbIds().catch(() => console.warn("Legacy SB ID backfill deferred; accounts can still receive an ID on access."));
-  void classNoteImports.start().catch(() => console.warn("Classroom import recovery deferred."));
+  if (hostedBeta) void drain.track(refreshBetaAccounts()).catch(() => console.warn("Beta role refresh deferred until access."));
+  void drain.track(db.backfillMissingSbIds()).catch(() => console.warn("Legacy SB ID backfill deferred; accounts can still receive an ID on access."));
+  void drain.track(classNoteImports.start()).catch(() => console.warn("Classroom import recovery deferred."));
   scheduleLocalDatabaseBackups();
-  void usage.started().catch(() => console.warn("Usage analytics initialization deferred."));
+  void drain.track(usage.started()).catch(() => console.warn("Usage analytics initialization deferred."));
   mailbox.start();
   feedback.start();
   schedulePush.start();
   studyJobs.start();
   // Calendar lookup is demand-driven; saved schedule reminders remain automatic.
-  void db.compactStudyMaterials().catch(() => console.warn("Private material compaction deferred; legacy data remains readable."));
+  void drain.track(db.compactStudyMaterials()).catch(() => console.warn("Private material compaction deferred; legacy data remains readable."));
 })).catch((error) => { console.error("Static asset preparation failed:", error); process.exit(1); });
 
-let shuttingDown = false;
-async function shutdown() {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  mailbox.stop();
-  await feedback.stop();
-  academicCalendars.stop();
-  await schedulePush.stop();
-  await studyJobs.stop();
-  if (pendingStudyProviderRequests.size) {
-    // Job cancellation can settle before the metered provider call releases
-    // its reservations. Give those writes time to finish before restarting.
-    await Promise.race([
-      Promise.allSettled(pendingStudyProviderRequests),
-      new Promise((resolve) => setTimeout(resolve, 5000).unref())
-    ]);
-  }
-  server.close();
-  server.closeAllConnections();
-  process.exit(0);
+function shutdown() {
+  if (drain.stopping) return;
+  stopBackups();
+  drain.stop({
+    server, store: db.dynamo ? null : db.local,
+    closeStreams() {
+      for (const clients of classmateStreams.values()) {
+        for (const { res } of clients) if (!res.destroyed && !res.writableEnded) res.end();
+      }
+    },
+    workers: [mailbox, feedback, academicCalendars, schedulePush, studyJobs, classNoteImports]
+      .map(worker => () => worker.stop())
+  }).catch(() => {
+    console.error("StudyBridge shutdown did not complete cleanly.");
+    process.exitCode = 1;
+  });
 }
-process.once("SIGTERM", () => void shutdown());
-process.once("SIGINT", () => void shutdown());
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

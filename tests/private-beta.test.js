@@ -29,7 +29,8 @@ test("private beta protects the complete site and revokes existing access across
   await fs.writeFile(betaCatalog, JSON.stringify(candidates));
   const main = spawn(process.execPath, ["--require", path.resolve(__dirname, "fixtures/google-login-transport.js"), path.resolve(__dirname, "../server.js")], {
     env: { PATH: process.env.PATH, PORT: "0", NODE_ENV: "test", ADMIN_EMAILS: owner,
-      LOCAL_DB_FILE: path.join(dir, "main.json"), SESSION_SECRET: "main-test-secret", STUDYBRIDGE_DB: "local",
+      // A separate JSON name alone would still share attachments and import jobs with beta.
+      LOCAL_DB_FILE: path.join(dir, "main-local", "main.json"), SESSION_SECRET: "main-test-secret", STUDYBRIDGE_DB: "local",
       BETA_RELEASE_CATALOG_FILE: betaCatalog,
       REQUIRE_EMAIL_VERIFICATION: "false", BETA_ROLE_KEY: roleKey, BETA_PREVIEW_ORIGIN: origin, GOOGLE_CLIENT_ID: "test", GOOGLE_CLIENT_SECRET: "test" }, stdio: ["ignore", "pipe", "pipe"]
   });
@@ -204,6 +205,9 @@ test("private beta protects the complete site and revokes existing access across
   await stop();
   // Simulate an account and an open app session created by the previous beta.
   const dbFile = path.join(dir, "beta.json");
+  const mainDb = path.join(dir, "main-local", "main.json");
+  assert.notEqual(await fs.realpath(path.dirname(mainDb)), await fs.realpath(path.dirname(dbFile)));
+  assert.ok(JSON.parse(await fs.readFile(mainDb, "utf8")).users[creator.id]);
   const legacy = JSON.parse(await fs.readFile(dbFile, "utf8"));
   legacy.releaseAcceptance = Object.fromEntries(developerQueue.pending.filter(row =>
     row.id === "legacy-mark" || row.id === "cleared-mark").map(row => [row.revision, true]));

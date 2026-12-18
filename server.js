@@ -144,7 +144,9 @@ const inspectReleaseQueue = releaseInventory.createReleaseQueue({
   betaCatalogPath: process.env.BETA_RELEASE_CATALOG_FILE || undefined
 });
 const db = new StudyBridgeDatabase();
-// Keep the descriptor open until process exit, including final usage writes.
+// Each local instance needs its own data directory: distinct JSON names would
+// still share material-files, creative-files and import work. Keep the writer
+// descriptor open until process exit, including final usage writes.
 if (!db.dynamo) require("./lib/local-writer").acquireWriter(db.local.file, { create: true });
 const drain = require("./lib/service-drain").createServiceDrain();
 const aiCosts = createAiCosts({ db });

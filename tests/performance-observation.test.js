@@ -236,3 +236,55 @@ test("a 60 minute lifetime cannot provide two complete slots before expiry", t =
     }
   }
 });
+
+test("private read accepts only the complete case across 128 combinations", t => {
+  const routes = [login, chat, "POST /api/schedule/manage", "PUT /api/courses/:id/notes/:id"];
+  let wall, mono;
+  t.mock.method(Date, "now", () => wall);
+  t.mock.method(performance, "now", () => mono);
+  let accepted = 0;
+  for (let mask = 0; mask < 128; mask++) {
+    // Bits: partial start, four missing successes, worker loss, backward clock.
+    wall = slot + (mask & 1);
+    mono = 0;
+    const control = observer.start({ sampleRate: 1, minutes: 90 });
+    try {
+      routes.forEach((route, i) => {
+        observer.finish(observer.begin(route), mask & (2 << i) ? 500 : 200, 10);
+      });
+      const pending = observer.begin(chat);
+      if (mask & 32) {
+        const tasks = Array.from({ length: 129 }, () => observer.begin("study.batch"));
+        tasks.forEach(task => observer.finish(task, 200, 1));
+      }
+      wall += slot;
+      mono += slot;
+      assert.equal(control.takeClosed(slot), null);
+      observer.finish(pending, 500, 1);
+      if (mask & 64) wall--;
+      const result = control.takeClosed(slot);
+      if (result) accepted++;
+      assert.equal(Boolean(result), mask === 0, "combination " + mask);
+      assert.equal(control.takeClosed(slot), null);
+    } finally { control.stop(); }
+    assert.equal(control.snapshot(), null);
+  }
+  assert.equal(accepted, 1);
+});
+
+test("expiry during private read suppresses delivery even when assembly started in time", t => {
+  let wall = slot, calls = 0;
+  t.mock.method(Date, "now", () => {
+    // Enforce the deadline even if a synchronous summary crosses it.
+    if (wall === 3 * slot - 1 && ++calls === 3) wall++;
+    return wall;
+  });
+  t.mock.method(performance, "now", () => wall - slot);
+  const ctl = run(t);
+  for (const route of [login, chat, "POST /api/schedule/manage", "PUT /api/courses/:id/notes/:id"]) {
+    observer.finish(observer.begin(route), 200, 1);
+  }
+  wall = 3 * slot - 1;
+  assert.equal(ctl.takeClosed(slot), null);
+  assert.equal(ctl.reason, "expired");
+});

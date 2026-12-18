@@ -28,18 +28,17 @@ function exercise(t) {
   t.mock.method(performance, "now", () => elapsed);
   const ctl = observer.start({ sampleRate: 1, minutes: 95 });
   t.after(() => ctl.stop());
-  let released = -1;
-  function read() {
-    const summary = ctl.snapshot();
+  const take = ctl.takeClosed;
+  function read(start) {
+    const summary = take(start);
     if (!summary) return null;
-    const w = summary.windows.find(row => row.start > released && row.closed &&
+    const w = summary.windows.find(row => row.closed &&
       !row.loss && !row.incomplete.length && profile.every(([, family, metric]) => {
         const group = row.business[family];
         // Two is a synthetic fixture threshold only. No real evidence is accepted here.
         return group.valid >= 2 && group.metrics[metric]?.n >= 2;
       }));
     if (!w) return null;
-    released = w.start;
     return { start: w.start, counts: profile.map(([, family]) => w.business[family].total) };
   }
   return {
@@ -63,19 +62,19 @@ test("restricted read rehearsal excludes partial, thin, unsegmented and duplicat
   assert.deepEqual(Object.keys(operator), ["stop"]);
   sample();
   advance(slot);
-  assert.equal(reader.read(), null);
+  assert.equal(reader.read(slot), null);
   sample(false); sample(false);
   advance(slot);
-  assert.equal(reader.read(), null);
+  assert.equal(reader.read(2 * slot), null);
   sample(); sample();
   const active = observer.begin(profile[0][0]);
   advance(slot);
-  assert.equal(reader.read(), null);
+  assert.equal(reader.read(3 * slot), null);
   observer.finish(active, 401, 5);
-  assert.deepEqual(reader.read(), { start: slot * 3, counts: [3, 2, 2, 2] });
-  assert.equal(reader.read(), null);
+  assert.deepEqual(reader.read(3 * slot), { start: slot * 3, counts: [3, 2, 2, 2] });
+  assert.equal(reader.read(3 * slot), null);
   operator.stop();
-  assert.equal(reader.read(), null);
+  assert.equal(reader.read(3 * slot), null);
 });
 
 test("old readers, stop handles and in-flight tickets cannot affect a new session", t => {
@@ -86,7 +85,7 @@ test("old readers, stop handles and in-flight tickets cannot affect a new sessio
   t.after(() => next.stop());
   operator.stop();
   observer.finish(late, 200, 1);
-  assert.equal(reader.read(), null);
+  assert.equal(reader.read(slot), null);
   assert.deepEqual(next.snapshot().windows, []);
   assert.equal(next.reason, null);
 });
@@ -205,15 +204,57 @@ test("measure private snapshot cost separately from write hooks on a synthetic c
     }
     if (![1, 4, 48].includes(i)) continue;
     const times = [];
-    let size;
+    let size, all;
     for (let j = 0; j < 7; j++) {
       const started = readClock();
-      const data = control.snapshot();
+      const data = all = control.snapshot();
       times.push(readClock() - started);
       assert.equal(data.windows.length, i);
       size = Buffer.byteLength(JSON.stringify(data));
     }
     times.sort((a, b) => a - b);
     t.diagnostic("dense slots=" + i + " snapshotMedianMs=" + times[3].toFixed(3) + " rawBytes=" + size);
+    if (i === 48) {
+      const one = [], take = control.takeClosed;
+      let bytes;
+      t.mock.method(control, "snapshot", () => { throw Error("owner-only path"); });
+      for (let j = 0; j < 7; j++) {
+        const started = readClock();
+        const receipt = take(slot * (j + 1));
+        one.push(readClock() - started);
+        assert.deepEqual(receipt.windows, [all.windows[j]]);
+        bytes = Buffer.byteLength(JSON.stringify(receipt));
+      }
+      one.sort((a, b) => a - b);
+      t.diagnostic("single closed slot medianMs=" + one[3].toFixed(3) + " rawBytes=" + bytes);
+    }
   }
+});
+
+test("a one-slot receipt never returns a partial, stale, lossy or previously consumed slot", t => {
+  let elapsed = 0;
+  t.mock.method(Date, "now", () => slot + elapsed);
+  t.mock.method(performance, "now", () => elapsed);
+  const control = observer.start({ minutes: 180, sampleRate: 1 });
+  t.after(() => control.stop());
+  const read = control.takeClosed;
+  sample();
+  assert.equal(read(slot), null);
+  elapsed += slot;
+  sample();
+  const dropped = Array.from({ length: 129 }, () => observer.begin("study.batch"));
+  dropped.forEach(ticket => observer.finish(ticket, 200, 1));
+  elapsed += slot;
+  sample();
+  elapsed += slot;
+  assert.equal(read("private"), null);
+  assert.equal(read(NaN), null);
+  assert.equal(read(2 * slot), null);
+  const last = read(3 * slot);
+  assert.equal(last.windows.length, 1);
+  assert.equal(last.windows[0].start, slot * 3);
+  assert.equal(read(3 * slot), null);
+  assert.equal(control.snapshot().windows.length, 3);
+  control.stop();
+  assert.equal(read(slot), null);
 });

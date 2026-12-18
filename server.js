@@ -4527,6 +4527,8 @@ function shutdown() {
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 
+// A same-process supervisor can attempt the transition. Never register an
+// unauthenticated HTTP or process-message shutdown listener on this server.
 module.exports.tryHandoff = deadline => server.listening &&
   require("./lib/service-handoff").tryHandoff({
     db, drain, deadline, shutdown, workers: [feedback, schedulePush, studyJobs, creative]

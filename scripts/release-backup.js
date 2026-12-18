@@ -130,8 +130,10 @@ async function main() {
   const [root, directory, previousCommit, targetCommit] = process.argv.slice(2);
   if (!root || !directory || !/^[a-f0-9]{40}$/.test(previousCommit || "") || !/^[a-f0-9]{40}$/.test(targetCommit || "")) throw new Error("Invalid release backup arguments.");
   const apps = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }));
-  const app = apps.find((entry) => entry.name === "studybridge");
-  if (!app || path.resolve(app.pm2_env.pm_cwd) !== path.resolve(root)) throw new Error("Unexpected application working directory.");
+  const matches = apps.filter(entry => entry.name === "studybridge");
+  const app = matches[0];
+  if (matches.length !== 1 || app.pm2_env.status !== "stopped" || app.pid !== 0 ||
+      path.resolve(app.pm2_env.pm_cwd) !== path.resolve(root)) throw new Error("Application stop not confirmed.");
   const config = await fs.readFile(path.join(root, ".env"), "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
   const env = fileEnvironment(config, { ...app.pm2_env, ...app.pm2_env.env });
   const manifest = await backupRelease({ root, directory, env, previousCommit, targetCommit });

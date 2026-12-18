@@ -21,6 +21,10 @@ test("rollback validates separate restores of old and new data without changing 
   const state = { users: { u: {} }, courses: {}, documents: {}, messages: {}, materials: { "u#c#old": await material("old") } };
   const before = JSON.stringify(state);
   await fs.writeFile(db, before);
+  const retained = path.join(root, "data", "creative-files", files.hash("u"), "existing", "image");
+  await fs.mkdir(path.dirname(retained), { recursive: true });
+  await fs.writeFile(retained, "same");
+  await fs.writeFile(path.join(root, ".env"), "EXAMPLE=isolated");
   const original = await backupRelease({ root, env, directory: backup, previousCommit: previous, targetCommit: target });
   const saved = path.join(backup, "material-files", original.materialFiles[0].name);
   const live = path.join(files.root(db), original.materialFiles[0].name);
@@ -44,6 +48,19 @@ test("rollback validates separate restores of old and new data without changing 
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(copy, "database.json"))), state);
   for (const name of [artwork, notes]) assert.equal(await fs.readFile(path.join(copy, name), "utf8"), "data");
   assert.deepEqual(await files.read(path.join(copy, "database.json"), "u", "c", "new", state.materials["u#c#new"].file), { text: "new" });
+  await fs.writeFile(retained, "diff");
+  await assert.rejects(verifyRollback(args));
+  assert.equal(await fs.readFile(retained, "utf8"), "diff");
+  await fs.writeFile(retained, "same");
+  const manifest = path.join(backup, "manifest.json");
+  const known = await fs.readFile(manifest);
+  for (const change of [value => delete value.privateFiles["creative-files"], value => delete value.environmentSha256]) {
+    const value = JSON.parse(known);
+    change(value);
+    await fs.writeFile(manifest, JSON.stringify(value));
+    await assert.rejects(verifyRollback(args));
+    await fs.writeFile(manifest, known);
+  }
   await assert.rejects(verifyRollback({ ...args, previous: target }));
   await assert.rejects(verifyRollback({ ...args, env: { STUDYBRIDGE_DB: "dynamodb" } }));
   await fs.writeFile(path.join(root, "data", artwork), "x");

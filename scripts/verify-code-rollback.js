@@ -78,15 +78,23 @@ async function verifyCopy(directory, options) {
   const saved = await verifyDatabase(path.join(directory, "database.json"));
   const entry = manifest.files.find(row => row.name === "database.json");
   assert.ok(entry?.sha256 === saved.digest);
-  if (manifest.environmentSha256) {
+  const entries = await fs.readdir(directory, { withFileTypes: true });
+  const names = new Set(entries.map(entry => entry.name));
+  assert.equal(names.has("environment.env"), Object.hasOwn(manifest, "environmentSha256"));
+  if (names.has("environment.env")) {
+    assert.ok(entries.find(entry => entry.name === "environment.env").isFile());
     assert.ok(files.hash(await fs.readFile(path.join(directory, "environment.env"))) === manifest.environmentSha256);
   }
   assert.ok(map(manifest.privateFiles));
+  for (const name of ["creative-files", "class-note-imports"]) {
+    assert.equal(names.has(name), Object.hasOwn(manifest.privateFiles, name));
+  }
+  assert.equal(names.has("creative-files"), manifest.creativeFiles === true);
   for (const [name, inventory] of Object.entries(manifest.privateFiles)) {
     assert.ok(["creative-files", "class-note-imports"].includes(name));
     assert.ok(JSON.stringify(await fileInventory(path.join(directory, name))) === JSON.stringify(inventory));
   }
-  return saved.state;
+  return { state: saved.state, creative: manifest.privateFiles["creative-files"] || [] };
 }
 
 async function verifyRollback({ root, backup, previous, target, env }) {
@@ -95,7 +103,7 @@ async function verifyRollback({ root, backup, previous, target, env }) {
   const options = { previous, target, file, port: Number(env.PORT || 3000) };
   const fd = acquireWriter(file);
   try {
-    await verifyCopy(backup, options);
+    const prior = await verifyCopy(backup, options);
     const before = await verifyDatabase(file);
     assert.ok(settled(before.state));
     // Rehearse recovery with a distinct second snapshot, never by overwriting
@@ -103,7 +111,13 @@ async function verifyRollback({ root, backup, previous, target, env }) {
     const directory = await fs.mkdtemp(path.join(backup, "before-rollback-"));
     await backupRelease({ root, directory, env, previousCommit: previous, targetCommit: target });
     const recovered = await verifyCopy(directory, options);
-    assert.ok(JSON.stringify(recovered) === JSON.stringify(before.state));
+    assert.ok(JSON.stringify(recovered.state) === JSON.stringify(before.state));
+    // A given creative output id is immutable. New/deleted outputs and
+    // mutable import progress need not match the older snapshot.
+    const known = new Map(prior.creative.map(entry => [entry.name, entry.sha256]));
+    for (const entry of recovered.creative) {
+      if (known.has(entry.name)) assert.ok(known.get(entry.name) === entry.sha256);
+    }
     assert.ok(files.hash(await fs.readFile(file)) === before.digest);
     return directory;
   } finally { require("node:fs").closeSync(fd); }
@@ -112,15 +126,24 @@ async function verifyRollback({ root, backup, previous, target, env }) {
 async function main() {
   const [action, root, previous, target, backup] = process.argv.slice(2);
   readers(root, previous, target);
-  if (action === "readers") return;
-  assert.equal(action, "verify");
-  assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(), target);
+  assert.ok(action === "readers" || action === "verify");
+  assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
+    action === "readers" ? previous : target);
   const apps = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }))
     .filter(entry => entry.name === "studybridge");
   const app = apps[0]?.pm2_env;
-  assert.ok(apps.length === 1 && app.status === "stopped" && !apps[0].pid && path.resolve(app.pm_cwd) === path.resolve(root));
-  const config = await fs.readFile(path.join(root, ".env"), "utf8");
+  assert.ok(apps.length === 1 && app.exec_mode === "fork_mode" && path.resolve(app.pm_cwd) === path.resolve(root));
+  const config = await fs.readFile(path.join(root, ".env"), "utf8").catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  });
   const env = fileEnvironment(config, { ...app, ...app.env });
+  assert.equal(env.STUDYBRIDGE_DB || "local", "local");
+  if (action === "readers") {
+    assert.ok(app.status === "online" && Number.isSafeInteger(apps[0].pid) && apps[0].pid > 0);
+    return;
+  }
+  assert.ok(app.status === "stopped" && apps[0].pid === 0);
   await verifyRollback({ root, backup, previous, target, env });
 }
 if (require.main === module) main().catch(() => {

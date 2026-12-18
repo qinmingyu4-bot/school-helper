@@ -57,7 +57,14 @@ fs.symlinkSync(process.env.DEPLOY_TEST_WEB_PUSH, 'node_modules/web-push');
   await fs.writeFile(path.join(bin, "pm2"), `#!/usr/bin/env node
 const fs = require('node:fs');
 fs.appendFileSync(process.env.DEPLOY_TEST_LOG, process.argv.slice(2).join(' ') + '\\n');
-if (process.argv[2] === 'jlist') console.log(JSON.stringify([{name:'studybridge',pid:0,pm2_env:{status:"stopped",pm_cwd:process.env.DEPLOY_TEST_ROOT,env:{STUDYBRIDGE_DB:'local',LOCAL_DB_FILE:'.data/database.json',PORT:'3000'}}}]));
+if (process.argv[2] === 'jlist') {
+  const calls = fs.readFileSync(process.env.DEPLOY_TEST_LOG, 'utf8');
+  const stopped = calls.lastIndexOf("stop studybridge") > calls.lastIndexOf("restart studybridge");
+  const instance = {name:"studybridge", pid:stopped ? 0 : 123, pm2_env:{
+    exec_mode:"fork_mode", status:stopped ? "stopped" : "online", pm_cwd:process.env.DEPLOY_TEST_ROOT,
+    env:{STUDYBRIDGE_DB:process.env.DEPLOY_TEST_MODE || "local",LOCAL_DB_FILE:".data/database.json",PORT:"3000"}}};
+  console.log(JSON.stringify(process.env.DEPLOY_TEST_MULTIPLE ? [instance, instance] : [instance]));
+}
 `, { mode: 0o700 });
   await fs.writeFile(path.join(bin, "curl"), `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -104,7 +111,7 @@ test("deployment backs up private data before installing the exact release and r
   assert.equal(manifest.mode, "local");
   assert.equal(await fs.readFile(path.join(backup, "environment.env"), "utf8"), "SESSION_SECRET=fixture-only\n");
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(backup, "database.json"), "utf8")), JSON.parse(d.data));
-  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nprepare notes converter\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\n");
+  assert.equal(await fs.readFile(d.log, "utf8"), "jlist\nprepare dependencies\nprepare notes converter\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\n");
   assert.equal((await fs.readdir(d.root)).some(name => name.startsWith(".studybridge-deploy.")), false);
 });
 
@@ -113,7 +120,7 @@ test("dependency preparation failure leaves the current service and dependencies
   assert.notEqual(result.status, 0);
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, "node_modules/previous-marker"), "utf8"), "installed");
-  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\n");
+  assert.equal(await fs.readFile(d.log, "utf8"), "jlist\nprepare dependencies\n");
   assert.deepEqual(await fs.readdir(d.backupRoot), []);
   assert.equal((await fs.readdir(d.root)).some(name => name.startsWith(".studybridge-deploy.")), false);
 });
@@ -181,4 +188,15 @@ test("rollback cannot record success when the previous service is unhealthy", as
   assert.match(result.stderr, /Previous application could not be verified/);
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.doesNotMatch(await fs.readFile(d.log, "utf8"), /save/);
+});
+
+test("rollback preflight refuses unreviewed database modes and multiple services before stop", async t => {
+  for (const extra of [{ DEPLOY_TEST_MODE: "dynamodb" }, { DEPLOY_TEST_MULTIPLE: "yes" }]) {
+    const d = await deployment(t);
+    const result = d.run(extra);
+    assert.notEqual(result.status, 0);
+    assert.equal(await fs.readFile(d.log, "utf8"), "jlist\n");
+    assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+    assert.deepEqual(await fs.readdir(d.backupRoot), []);
+  }
 });

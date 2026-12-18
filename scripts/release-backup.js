@@ -5,6 +5,25 @@ const { execFileSync } = require("node:child_process");
 
 const hash = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 
+// Back up mutable files independently. Directory entries must not escape
+// through links or special files. Stream large imports rather than buffering.
+async function fileInventory(root) {
+  const entries = [];
+  async function visit(name) {
+    const file = path.join(root, name);
+    const info = await fs.lstat(file);
+    if (info.isDirectory()) {
+      for (const part of (await fs.readdir(file)).sort()) await visit(path.join(name, part));
+    } else if (info.isFile()) {
+      const digest = crypto.createHash("sha256");
+      for await (const bytes of require("node:fs").createReadStream(file)) digest.update(bytes);
+      entries.push({ name, bytes: info.size, sha256: digest.digest("hex") });
+    } else throw Error("Unsupported private file type");
+  }
+  await visit("");
+  return entries;
+}
+
 function fileEnvironment(text, inherited = {}) {
   const env = { ...inherited };
   for (const line of text.split(/\r?\n/)) {
@@ -65,13 +84,31 @@ async function backupRelease({ root, directory, env, previousCommit, targetCommi
     await writeJson("database.json", data);
     if (Object.values(data.materials || {}).some((record) => record.file)) {
       const files = require(path.join(root, "lib/material-files.js"));
-      manifest.materialFiles = await files.snapshot(database, data, path.join(directory, "material-files"));
+      const saved = path.join(directory, "material-files");
+      manifest.materialFiles = await files.snapshot(database, data, saved);
+      // Previous snapshot implementations can hard-link immutable payloads.
+      // A release recovery copy must also survive in-place disk corruption.
+      for (const entry of manifest.materialFiles) {
+        const file = path.join(saved, entry.name);
+        if ((await fs.stat(file)).nlink > 1) {
+          const copy = file + ".independent";
+          await fs.copyFile(file, copy, require("node:fs").constants.COPYFILE_EXCL);
+          await fs.rename(copy, file);
+        }
+        if (hash(await fs.readFile(file)) !== entry.sha256) throw Error("Private material copy mismatch");
+      }
     }
-    const creative = path.join(path.dirname(database), "creative-files");
-    const hasCreative = await fs.stat(creative).then(() => true).catch((error) => { if (error.code === "ENOENT") return false; throw error; });
-    if (hasCreative) {
-      await fs.cp(creative, path.join(directory, "creative-files"), { recursive: true, errorOnExist: true, force: false });
-      manifest.creativeFiles = true;
+    manifest.privateFiles = {};
+    for (const name of ["creative-files", "class-note-imports"]) {
+      const source = path.join(path.dirname(database), name), copy = path.join(directory, name);
+      const exists = await fs.lstat(source).catch(error => { if (error.code !== "ENOENT") throw error; });
+      if (!exists) continue;
+      if (!exists.isDirectory()) throw Error("Invalid private directory");
+      const inventory = await fileInventory(source);
+      await fs.cp(source, copy, { recursive: true, errorOnExist: true, force: false });
+      if (JSON.stringify(inventory) !== JSON.stringify(await fileInventory(copy))) throw Error("Private backup mismatch");
+      manifest.privateFiles[name] = inventory;
+      if (name === "creative-files") manifest.creativeFiles = true;
     }
   } else if (manifest.mode === "dynamodb") {
     const store = dynamo || cloudStore(root, env);
@@ -102,4 +139,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(() => { console.error("Release backup failed. Deployment must not continue."); process.exitCode = 1; });
-module.exports = { backupRelease, fileEnvironment };
+module.exports = { backupRelease, fileEnvironment, fileInventory };

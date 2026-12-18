@@ -26,10 +26,9 @@ recover() {
         exit "$result"
       fi
     fi
-    if [ "$candidate_started" -eq 1 ] && [ -f "$backup/manifest.json" ] && git cat-file -e "$target:scripts/material-compat.js" 2>/dev/null; then
-      git show "$target:scripts/material-compat.js" > "$backup/material-compat.cjs"
-      if ! node "$backup/material-compat.cjs" "$PWD" "$backup/manifest.json"; then
-        echo "Retaining current code and private data; compatibility recovery requires inspection."
+    if [ "$candidate_started" -eq 1 ]; then
+      if ! node "$staging/candidate/scripts/verify-code-rollback.js" verify "$PWD" "$previous" "$target" "$backup"; then
+        echo "Retained both releases for inspection. Automatic rollback blocked." >&2
         exit "$result"
       fi
     fi
@@ -49,6 +48,21 @@ recover() {
       chmod 600 .env
     fi
     pm2 restart studybridge --update-env
+    if [ "$candidate_started" -eq 1 ]; then
+      port="$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).port" "$backup/manifest.json")"
+      [[ "$port" =~ ^[0-9]+$ ]] || exit 1
+      curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/api/health" -o "$backup/previous-health.json"
+      curl --fail --silent --show-error "http://127.0.0.1:$port/app.js" -o "$backup/previous-app.js"
+      node - "$backup" <<'NODE'
+const fs = require("node:fs"), path = require("node:path");
+const read = name => fs.readFileSync(path.join(process.argv[2], name));
+const health = JSON.parse(read("previous-health.json"));
+if (health.ok !== true || health.db !== JSON.parse(read("manifest.json")).mode ||
+    !read("previous-app.js").equals(fs.readFileSync("public/app.js"))) {
+  throw Error("Previous application could not be verified. Manual review required.");
+}
+NODE
+    fi
     pm2 save
   fi
   rm -rf -- "$staging"
@@ -59,6 +73,7 @@ trap recover EXIT
 # Prepare the exact release on the same filesystem while the old service is online.
 mkdir "$staging/candidate"
 git archive "$target" | tar -x -C "$staging/candidate"
+node "$staging/candidate/scripts/verify-code-rollback.js" readers "$PWD" "$previous" "$target"
 (cd "$staging/candidate" && npm ci --omit=dev)
 bash "$staging/candidate/scripts/install-notes-converter.sh" main "$(id -un)"
 test -d "$staging/candidate/node_modules"
@@ -73,8 +88,8 @@ git show "$target:scripts/release-backup.js" > "$backup/backup-runner.cjs"
 printf '%s\n' "$previous" > "$backup/previous-commit.txt"
 
 # Pause writes for a consistent backup of the database and authored files.
-restore_needed=1
 pm2 stop studybridge
+restore_needed=1
 node "$backup/backup-runner.cjs" "$PWD" "$backup" "$previous" "$target"
 git merge --ff-only "$target"
 if [ -e node_modules ] || [ -L node_modules ]; then

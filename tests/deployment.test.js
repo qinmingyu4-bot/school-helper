@@ -20,8 +20,15 @@ async function deployment(t) {
   await fs.writeFile(path.join(root, ".data/database.json"), data);
   await fs.writeFile(path.join(root, "package.json"), '{"version":"1.1.106"}');
   await fs.writeFile(path.join(root, "public/app.js"), 'const VERSION = "1.1.106";');
+  await fs.mkdir(path.join(root, "lib"));
+  for (const name of ["database", "material-files", "local-store", "study-job-store", "ai-usage-store", "ai-cost-store"]) {
+    await fs.copyFile(path.join(__dirname, "../lib/" + name + ".js"), path.join(root, "lib", name + ".js"));
+  }
   git("add", "."); git("commit", "-qm", "Previous release");
   const previous = git("rev-parse", "HEAD");
+  for (const name of ["lib/local-writer.js", "lib/service-handoff.js", "scripts/verify-code-rollback.js"]) {
+    await fs.copyFile(path.join(__dirname, "..", name), path.join(root, name));
+  }
   await fs.copyFile(path.join(__dirname, "../scripts/release-backup.js"), path.join(root, "scripts/release-backup.js"));
   await fs.copyFile(path.join(__dirname, "../scripts/deploy-release.sh"), path.join(root, "scripts/deploy-release.sh"));
   await fs.writeFile(path.join(root, "scripts/install-notes-converter.sh"),
@@ -50,20 +57,22 @@ fs.symlinkSync(process.env.DEPLOY_TEST_WEB_PUSH, 'node_modules/web-push');
   await fs.writeFile(path.join(bin, "pm2"), `#!/usr/bin/env node
 const fs = require('node:fs');
 fs.appendFileSync(process.env.DEPLOY_TEST_LOG, process.argv.slice(2).join(' ') + '\\n');
-if (process.argv[2] === 'jlist') console.log(JSON.stringify([{name:'studybridge',pm2_env:{pm_cwd:process.env.DEPLOY_TEST_ROOT,env:{STUDYBRIDGE_DB:'local',LOCAL_DB_FILE:'.data/database.json',PORT:'3000'}}}]));
+if (process.argv[2] === 'jlist') console.log(JSON.stringify([{name:'studybridge',pid:0,pm2_env:{status:"stopped",pm_cwd:process.env.DEPLOY_TEST_ROOT,env:{STUDYBRIDGE_DB:'local',LOCAL_DB_FILE:'.data/database.json',PORT:'3000'}}}]));
 `, { mode: 0o700 });
   await fs.writeFile(path.join(bin, "curl"), `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2), output = args[args.indexOf('-o') + 1];
 if (args.some(arg => arg.endsWith('/api/health'))) {
-  if (process.env.DEPLOY_TEST_BAD_HEALTH) {
+  const previous = output.endsWith("previous-health.json");
+  if (!previous && process.env.DEPLOY_TEST_BAD_HEALTH) {
     const live = path.join(process.env.DEPLOY_TEST_ROOT, '.data/database.json');
     const data = JSON.parse(fs.readFileSync(live, 'utf8'));
     data.users.alice.savedDuringRelease = true;
+    if (process.env.DEPLOY_TEST_UNKNOWN_FORMAT) data.materials = { "u#c#f": { userId:"u", courseId:"c", id:"f", file:{version:99} } };
     fs.writeFileSync(live, JSON.stringify(data));
   }
-  fs.writeFileSync(output, JSON.stringify({ok:true,db:process.env.DEPLOY_TEST_BAD_HEALTH ? 'dynamodb' : 'local',schedulePush:{configured:true,workerEnabled:!process.env.DEPLOY_TEST_BAD_PUSH}}));
+  fs.writeFileSync(output, JSON.stringify({ok:!(previous && process.env.DEPLOY_TEST_BAD_RESTORE),db:!previous && process.env.DEPLOY_TEST_BAD_HEALTH ? 'dynamodb' : 'local',schedulePush:{configured:true,workerEnabled:!process.env.DEPLOY_TEST_BAD_PUSH}}));
 } else fs.copyFileSync(path.join(process.env.DEPLOY_TEST_ROOT,'public/app.js'), output);
 `, { mode: 0o700 });
   const log = path.join(temporary, "pm2.log");
@@ -129,12 +138,17 @@ test("failed startup verification rolls back code while preserving user data and
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8")), expected);
   const [backup] = await fs.readdir(d.backupRoot);
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(d.backupRoot, backup, "database.json"), "utf8")), JSON.parse(d.data));
+  const folder = path.join(d.backupRoot, backup);
+  const recovery = (await fs.readdir(folder)).filter(name => name.startsWith("before-rollback-"));
+  assert.equal(recovery.length, 1);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(folder, recovery[0], "database.json"), "utf8")), expected);
+  assert.equal(JSON.parse(await fs.readFile(path.join(folder, "previous-health.json"))).ok, true);
   assert.equal(await fs.readFile(path.join(d.root, "public/app.js"), "utf8"), 'const VERSION = "1.1.106";');
   assert.equal(await fs.readFile(path.join(d.root, ".env"), "utf8"), "SESSION_SECRET=fixture-only\n");
   assert.equal(await fs.readFile(path.join(d.root, "node_modules/previous-marker"), "utf8"), "installed");
   const calls = await fs.readFile(d.log, "utf8");
   assert.equal(calls.split("prepare dependencies\n").length - 1, 1);
-  assert.match(calls, /restart studybridge --update-env\nstop studybridge\nrestart studybridge --update-env\nsave\n$/);
+  assert.match(calls, /restart studybridge --update-env\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\n$/);
   assert.equal(calls.split("restart studybridge --update-env").length - 1, 2);
 });
 
@@ -146,4 +160,25 @@ test("a disabled push worker fails deployment verification and restores private 
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, ".env"), "utf8"), "SESSION_SECRET=fixture-only\n");
   assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), d.data);
+});
+
+test("rollback refuses unknown attachments and never starts old code over unverified data", async t => {
+  const d = await deployment(t);
+  const result = d.run({ DEPLOY_TEST_BAD_HEALTH: "true", DEPLOY_TEST_UNKNOWN_FORMAT: "true" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Automatic rollback blocked/);
+  assert.equal(d.git("rev-parse", "HEAD"), d.target);
+  assert.equal(JSON.parse(await fs.readFile(path.join(d.root, ".data/database.json"))).materials["u#c#f"].file.version, 99);
+  const log = await fs.readFile(d.log, "utf8");
+  assert.equal(log.split("restart studybridge").length - 1, 1);
+  assert.doesNotMatch(log, /save/);
+});
+
+test("rollback cannot record success when the previous service is unhealthy", async t => {
+  const d = await deployment(t);
+  const result = d.run({ DEPLOY_TEST_BAD_HEALTH: "true", DEPLOY_TEST_BAD_RESTORE: "true" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Previous application could not be verified/);
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  assert.doesNotMatch(await fs.readFile(d.log, "utf8"), /save/);
 });

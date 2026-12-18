@@ -35,6 +35,22 @@ function instrument() {
       }), { flag: "wx", mode: 0o600 });
     }
   });
+  if (load === "candidate") {
+    // The private IPC listener installed by the shared fixture keeps Node
+    // alive. Confirm real drain completion before closing that test channel.
+    const lifecycle = require(path.join(source, "lib/service-drain"));
+    const create = lifecycle.createServiceDrain;
+    lifecycle.createServiceDrain = (...args) => {
+      const service = create(...args);
+      const stop = service.stop;
+      service.stop = options => {
+        const done = stop(options);
+        done.then(() => process.send("flushed"), () => process.send("failed"));
+        return done;
+      };
+      return service;
+    };
+  }
   require(path.join(source, "tests/fixtures/observation-http.cjs"));
 }
 
@@ -112,9 +128,26 @@ async function block(load, enabled) {
       }
       assert.equal(await command("stop"), false);
     }
-    child.kill("SIGINT");
+    if (load === "candidate") {
+      const flushed = command();
+      child.kill("SIGINT");
+      assert.equal(await flushed, "flushed");
+      await new Promise(resolve => setTimeout(resolve, 150));
+      assert.equal(child.exitCode, null);
+      assert.equal(child.connected, true);
+      child.disconnect();
+    } else {
+      child.disconnect();
+      child.kill("SIGINT");
+    }
     assert.deepEqual(await exit, [0, null]);
     assert.ok((await fs.stat(file)).size >= size);
+    const state = JSON.parse(await fs.readFile(file, "utf8"));
+    const docs = Object.values(state.documents);
+    assert.equal(docs.filter(doc => doc.type === "Schedule").length, rounds + 1);
+    assert.equal(docs.filter(doc => doc.blankNote).length, rounds + 1);
+    assert.equal(Object.keys(state.messages).length, (rounds + 1) * 2);
+    console.log("verified exit", load, enabled, "sessions", Object.keys(state.sessions).length);
     return { samples, totals };
   } finally {
     clearTimeout(timeout);

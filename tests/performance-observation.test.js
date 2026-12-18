@@ -288,3 +288,25 @@ test("expiry during private read suppresses delivery even when assembly started 
   assert.equal(ctl.takeClosed(slot), null);
   assert.equal(ctl.reason, "expired");
 });
+
+test("late cancellation unblocks one private read without adding a successful latency", t => {
+  const advance = clock(t);
+  const control = run(t);
+  for (const route of [login, chat, "POST /api/schedule/manage", "GET /api/courses/:id/notes/:id"]) {
+    observer.finish(observer.begin(route), 200, 4);
+  }
+  const active = observer.begin(chat);
+  advance(slot);
+  assert.equal(control.takeClosed(slot), null);
+  observer.finish(active, 499, 400);
+  observer.finish(active, 200, 401);
+  const [window] = control.takeClosed(slot).windows;
+  const row = window.business.chat;
+  assert.equal(row.total, 2);
+  assert.equal(row.pending, 0);
+  assert.equal(row.aborted, 1);
+  assert.equal(row.success, 1);
+  assert.equal(row.metrics.total.n, 1);
+  assert.equal(row.metrics.total.p95, 4);
+  assert.equal(control.takeClosed(slot), null);
+});

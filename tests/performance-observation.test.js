@@ -163,3 +163,76 @@ test("settled jobs are attributed to completion, never to acceptance, polling or
   assert.equal(window.groups["chat.settled"].metrics.total.n, 1);
   assert.equal(window.groups["chat.settled"].failed, 1);
 });
+
+test("small backward wall and monotonic steps cannot reopen or amend a closed window", t => {
+  let wall = slot, mono = 0;
+  t.mock.method(Date, "now", () => wall);
+  t.mock.method(performance, "now", () => mono);
+  for (const key of ["wall", "monotonic"]) {
+    const control = run(t);
+    observer.finish(observer.begin(login), 200, 8);
+    wall += slot + 10;
+    mono += slot + 10;
+    const read = control.snapshot().windows[0];
+    assert.equal(read.closed, true);
+    wall += key === "wall" ? -20 : 10;
+    mono += key === "wall" ? 10 : -20;
+    assert.equal(observer.begin(login), undefined);
+    assert.equal(control.reason, "clock");
+    assert.equal(control.snapshot(), null);
+    assert.equal(read.business.login.total, 1);
+    wall = slot * 3;
+    mono = slot * 2;
+  }
+});
+
+test("a lost worker sample disqualifies evidence without changing foreground volume", t => {
+  const advance = clock(t);
+  const control = run(t);
+  for (const route of [login, chat, "GET /api/schedule/items", "PUT /api/courses/:id/notes/:id"]) {
+    observer.finish(observer.begin(route), 200, 20);
+  }
+  const attempts = Array.from({ length: 129 }, () => observer.begin("study.batch"));
+  for (const attempt of attempts) observer.finish(attempt, 200, 8);
+  advance(slot);
+  const [w] = control.snapshot().windows;
+  assert.equal(w.closed, true);
+  assert.equal(w.business.chat.total, 1);
+  assert.equal(w.business.chat.loss, false);
+  assert.equal(w.groups["chat.batch"].dropped, 1);
+  assert.equal(w.loss, true);
+  assert.deepEqual(w.incomplete, ["chat"]);
+});
+
+test("the durable settlement and duration include a save spanning two observation windows", t => {
+  const advance = clock(t);
+  const control = run(t);
+  advance(slot + 10);
+  // Created 22ms before the boundary, stamped 10ms before, durable 10ms after.
+  observer.settled(2 * slot - 22, 2 * slot - 10, 200);
+  const [w] = control.snapshot().windows;
+  assert.equal(w.start, 2 * slot);
+  assert.equal(w.groups["chat.settled"].metrics.total.p95, 32);
+});
+
+test("a 60 minute lifetime cannot provide two complete slots before expiry", t => {
+  let elapsed = 0;
+  t.mock.method(Date, "now", () => slot + elapsed);
+  t.mock.method(performance, "now", () => elapsed);
+  for (const minutes of [60, 95]) {
+    for (const start of [0, 1, 999, 130000, 900000, slot - 1]) {
+      elapsed = start;
+      const ctl = run(t, { minutes });
+      for (let i = 0; i < minutes; i++) {
+        observer.finish(observer.begin(login), 200, 2);
+        elapsed += 60000;
+      }
+      elapsed--;
+      const closed = ctl.snapshot().windows.filter(w => w.closed).length;
+      assert.ok(minutes === 60 ? closed === 1 : closed >= 2);
+      elapsed++;
+      assert.equal(ctl.snapshot(), null);
+      assert.equal(ctl.reason, "expired");
+    }
+  }
+});

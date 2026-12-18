@@ -80,6 +80,13 @@ jobs:
           test ! -e lib/observation-hooks.js
           npm run check
           node --test tests/observation-integration.test.js tests/performance-observation.test.js tests/observation-http.test.js tests/storage-window-review.test.js tests/study-job-isolation.test.js
+      - name: Verify the bounded reader and compare identical loopback workloads
+        run: |
+          set -eu
+          node --test candidate/tests/private-observation-slot.test.js
+          test ! -e candidate/tests/fixtures/observation-http.cjs
+          cp remediation/tests/fixtures/observation-http.cjs candidate/tests/fixtures/observation-http.cjs
+          node candidate/tests/performance/observation-load.cjs
       - name: Full remediation regression
         working-directory: remediation
         run: npm test

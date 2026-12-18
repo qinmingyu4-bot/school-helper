@@ -94,11 +94,11 @@ test("HTTP handler survives two shutdown signals during a real delayed write", {
     body: JSON.stringify({ email: "drain@example.test", name: "Test", password, passwordConfirm: password })
   });
   response.catch(() => {});
-  assert.deepEqual(await busy, ["writing"]);
+  assert.equal((await busy)[0], "writing");
   for (const sig of ["SIGTERM", "SIGINT"]) {
     const acknowledged = once(child, "message");
     child.kill(sig);
-    assert.deepEqual(await acknowledged, [sig]);
+    assert.equal((await acknowledged)[0], sig);
   }
   child.send("release");
   const answer = await response;

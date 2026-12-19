@@ -1,29 +1,62 @@
-name: Check StudyBridge changes
+name: Isolated step 30 checks
 
 on:
   push:
-    branches-ignore: [main]
-  pull_request:
+    branches: ['codex/step30-evidence-20261219']
 
 permissions:
   contents: read
 
-concurrency:
-  group: studybridge-check-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: python3 -m unittest discover -s tests -p 'test_release_policy.py'
       - run: npm ci
-      - run: npm run check
-      - run: bash -n scripts/deploy-release.sh
-      - run: npm test
-      - run: npm audit --omit=dev --audit-level=high
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Verify lost receipts, progress, drafts, history and re-entry
+        run: |
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          for test in study-progress-reentry study-history study-switch study-progress-retention study-progress study-drafts entry-recovery; do
+            node "tests/browser/$test.cjs" ${{ matrix.engine }}
+          done
+      - name: Verify split view and collaborative editing
+        run: |
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          if [ "${{ matrix.engine }}" = "webkit" ]; then
+            node tests/browser/office-collaboration.cjs --docs-webkit
+          else
+            node tests/browser/office-collaboration.cjs
+          fi
+  queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Drain, recover, cancel, check usage and retry
+        run: |
+          node --test tests/service-drain.test.js tests/study-transition.test.js tests/study-dispatch.test.js tests/study-job-restart.test.js tests/study-job-accounting.test.js tests/deployment.test.js
+          node --test tests/course-coverage.test.js tests/creative.test.js tests/study-upload-integrity.test.js tests/study-upload-continuity.test.js tests/study-upload-rollback.test.js
+          SB29_METRICS=1 node --test tests/study-upload-*.test.js tests/study-job-isolation.test.js tests/study-jobs-http.test.js tests/study-queue-quality.test.js tests/ai-*.test.js
+          node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"

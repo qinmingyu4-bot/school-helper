@@ -7,6 +7,32 @@ const { once } = require("node:events");
 const { test } = require("node:test");
 const { setTimeout: delay } = require("node:timers/promises");
 
+// The isolated transport appends one JSON record and its newline together.
+// A reset returns before delivery, so a poll can observe only part of the last line.
+function completeMailLog(text) {
+  if (!text.endsWith("\n")) return null;
+  return text.slice(0, -1).split("\n").map(JSON.parse);
+}
+
+async function waitForMail(file, ready) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const messages = completeMailLog(await fs.readFile(file, "utf8"));
+    if (messages && ready(messages)) return messages;
+    await delay(20);
+  }
+  assert.fail("Timed out waiting for complete messages from the isolated mail transport");
+}
+
+test("mail polling waits for a complete appended line and rejects corrupt completed records", () => {
+  const first = { to: "first@example.test" };
+  const next = { to: "next@example.test", text: "line one\n" + "x".repeat(220) };
+  const line = JSON.stringify(first) + "\n", tail = JSON.stringify(next);
+  assert.deepEqual(completeMailLog(line), [first]);
+  for (let n = 1; n <= tail.length; n++) assert.equal(completeMailLog(line + tail.slice(0, n)), null);
+  assert.deepEqual(completeMailLog(line + tail + "\n"), [first, next]);
+  assert.throws(() => completeMailLog(line + tail.slice(0, 210) + "\n"), SyntaxError);
+});
+
 test("registration and password reset require delivered mailbox-bound codes", { timeout: 30000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-email-"));
   const mailFile = path.join(directory, "mail.jsonl");
@@ -93,12 +119,7 @@ test("registration and password reset require delivered mailbox-bound codes", { 
   const repeated = await requestReset(details.email);
   assert.equal(repeated.status, reset.status);
   assert.deepEqual(repeated.data, reset.data);
-  let messages = [];
-  for (let attempt = 0; attempt < 100; attempt++) {
-    messages = (await fs.readFile(mailFile, "utf8")).trim().split("\n").map(JSON.parse);
-    if (messages.length >= 2) break;
-    await delay(20);
-  }
+  const messages = await waitForMail(mailFile, rows => rows.length >= 2);
   assert.deepEqual(messages.map((message) => message.to), [details.email, details.email]);
   const resetCode = messages[1].text.match(/\d{6}/)[0];
   const newPassword = "Replacement-Password-2026!";
@@ -147,11 +168,8 @@ test("registration and password reset require delivered mailbox-bound codes", { 
     const email = old.email;
     assert.equal((await request("/api/auth/login", { email, password: "a".repeat(1025) })).status, 401);
     assert.equal((await requestReset(email)).status, 200);
-    let delivered;
-    for (let i = 0; i < 100 && !delivered; i++) {
-      await delay(20);
-      delivered = (await fs.readFile(mailFile, "utf8")).trim().split("\n").map(JSON.parse).find(m => m.to === email);
-    }
+    const rows = await waitForMail(mailFile, items => items.some(m => m.to === email));
+    const delivered = rows.find(m => m.to === email);
     assert.ok(delivered);
     const body = { email, ...pair("Restored") };
     assert.equal((await request("/api/auth/reset-password", { ...body, emailCode: delivered.text.match(/\d{6}/)[0] })).status, 200);

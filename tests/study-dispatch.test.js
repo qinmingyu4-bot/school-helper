@@ -43,7 +43,7 @@ async function fixture(t, items, options = {}) {
   const jobs = createStudyJobs({ db, ...options, observe(job, work) {
     // Hold a new claim before any provider call. Keep real authorization,
     // settlement, slot limits and revision checks in the polling loop.
-    if (job.status === "planning" && !started.includes(job.id)) { started.push(job.id); return; }
+    if (job.status === "planning" && job.planToken && !started.includes(job.id)) { started.push(job.id); return; }
     return work();
   } });
   t.after(async () => { await jobs.stop(); await fs.rm(dir, { recursive: true, force: true }); });

@@ -91,3 +91,21 @@ test("legacy uploads are selected before reading file bodies, including identica
   assert.equal(pages.length, 2);
   assert.ok(pages.every(c => c.body.ProjectionExpression === "pk, sk"));
 });
+
+test("the AI context still bulk-reads the full conversation without a query per attachment", async () => {
+  const { db, add, calls } = fixture(true);
+  for (let i = 0; i < 41; i++) {
+    const id = "CHAT#legacy#m" + i;
+    await add({ ...item("m" + i), conversationId: i === 40 ? "other" : "default" });
+    await db.dynamo.put("MATERIAL#u#c", id + "#META", "meta", { id, sk: id + "#META", revision: "r1", count: 1 });
+    await db.dynamo.put("MATERIAL#u#c", id + "#PART#r1#0", "part", { sk: id + "#PART#r1#0", index: 0, text: JSON.stringify([{ name: "m" + i }]) });
+  }
+  // This community fake requires an explicit page size even on bulk queries.
+  const call = db.dynamo.call;
+  db.dynamo.call = (target, body) => call(target, target === "Query" ? { Limit: 100, ...body } : body);
+  const start = calls.length;
+  const groups = await db.listChatAttachmentGroups("u", "c", "default");
+  assert.equal(groups.length, 40);
+  assert.ok(groups.every(g => g.id === "CHAT#legacy#" + g.attachments[0].name && !g.id.endsWith("#m40")));
+  assert.deepEqual(calls.slice(start).map(call => call.target), ["Query", "Query"]);
+});

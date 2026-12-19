@@ -80,7 +80,7 @@ if (process.argv[2] === 'stop' && process.env.DEPLOY_TEST_LATE_FAILURE) {
 }
 if (process.argv[2] === 'jlist') {
   const app = {name:'studybridge', pid:Number(process.env.DEPLOY_TEST_PID), pm2_env:{
-    pm_cwd:process.env.DEPLOY_TEST_ROOT, status:'online', exec_mode:'fork_mode',
+    pm_cwd:process.env.DEPLOY_TEST_ROOT, status:'online', exec_mode:'fork_mode', kill_timeout:35000,
     env:{STUDYBRIDGE_DB:'local',LOCAL_DB_FILE:'.data/database.json',PORT:'3000'}
   }};
   console.log(JSON.stringify(process.env.DEPLOY_TWO_PROCESSES ? [app, app] : [app]));

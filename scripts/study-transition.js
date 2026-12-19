@@ -14,18 +14,52 @@ function localConfig(root, runtime) {
   return fileEnvironment(contents || "", runtime);
 }
 
-function online(root) {
+function instance(root) {
   const rows = JSON.parse(execFileSync("pm2", ["jlist"], {
     encoding: "utf8", timeout: 10000, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"]
   })).filter(app => app.name === "studybridge");
   const [app] = rows;
-  if (rows.length !== 1 || !Number.isSafeInteger(app.pid) || app.pid <= 0 ||
-      app.pm2_env.status !== "online" || app.pm2_env.exec_mode !== "fork_mode" ||
+  if (rows.length !== 1 || app.pm2_env.exec_mode !== "fork_mode" ||
       path.resolve(app.pm2_env.pm_cwd) !== root) throw Error("No single verified StudyBridge process");
+  return app;
+}
+
+function online(root, beforeStop = false) {
+  const app = instance(root);
+  if (!Number.isSafeInteger(app.pid) || app.pid <= 0 || app.pm2_env.status !== "online")
+    throw Error("No online StudyBridge writer");
+  // The service allows 15s for normal shutdown and 15s for cleanup.
+  if (beforeStop && !(Number(app.pm2_env.kill_timeout) > 30000))
+    throw Error("Verify the process manager shutdown timeout before switching");
   const runtime = { ...app.pm2_env, ...app.pm2_env.env };
   const config = localConfig(root, runtime);
   if ((config.STUDYBRIDGE_DB || "local") !== "local") throw Error("Shared storage needs coordinated maintenance");
   return app.pid;
+}
+
+// The application proves drain completion. The supervisor must separately
+// confirm the same single service stopped successfully before any new writer.
+async function stopWriter(root, tag, candidate = false, { getPid = online, stop, inspect = instance } = {}) {
+  root = await fs.realpath(root);
+  const folder = directory(root);
+  const info = await fs.lstat(folder);
+  if (!info.isDirectory() || (info.mode & 0o077) || !/^[a-f0-9]{40}$/.test(tag)) throw Error("Invalid stop");
+  const read = name => fs.readFile(path.join(folder, name), "utf8");
+  if (await read("release") !== tag) throw Error("Wrong release");
+  const pid = getPid(root, true);
+  const held = await read("request");
+  if (!/^[a-f0-9]{48}$/.test(held) || (!candidate && await read(held + "." + pid) !== "idle-v1"))
+    throw Error("No verified idle process");
+  const token = randomBytes(24).toString("hex");
+  const request = path.join(folder, "stop." + pid);
+  await fs.writeFile(request, token, {flag:"wx",mode:0o600});
+  if (stop) await stop();
+  else execFileSync("pm2", ["stop", "studybridge"], { timeout: 60000, stdio: "ignore" });
+  const app = inspect(root);
+  if (app.pid !== 0 || app.pm2_env.status !== "stopped" || app.pm2_env.exit_code !== 0 ||
+      await read("release") !== tag || await read("request") !== held ||
+      await read(token + "." + pid) !== "drained-v1") throw Error("Unconfirmed shutdown");
+  await fs.unlink(request);
 }
 
 // Only the command that acquired this hold may abandon it. A resume (even
@@ -36,7 +70,7 @@ async function transition(action, root, tag, { processId = online, timeout = 180
   const folder = directory(root);
   const owner = path.join(folder, "release");
   const holding = action === "hold";
-  const pid = processId(root);
+  const pid = processId(root, holding);
   if (holding) await fs.mkdir(folder, {mode: 0o700});
   try {
     const info = await fs.lstat(folder);
@@ -64,8 +98,13 @@ async function transition(action, root, tag, { processId = online, timeout = 180
     throw error;
   }
 }
-if (require.main === module) transition(...process.argv.slice(2, 5)).catch(() => {
-  console.error("Study transition not confirmed. Check pause state, single-process health, queued tasks and usage before retrying.");
-  process.exitCode = 1;
-});
-module.exports = { online, transition };
+if (require.main === module) {
+  const [action, root, tag] = process.argv.slice(2, 5);
+  const stopping = action === "stop" || action === "stop-candidate";
+  const work = stopping ? stopWriter(root, tag, action === "stop-candidate") : transition(action, root, tag);
+  work.catch(() => {
+    console.error("Study transition not confirmed. Check pause state, single-process health, queued tasks and usage before retrying.");
+    process.exitCode = 1;
+  });
+}
+module.exports = { online, transition, stopWriter };

@@ -4026,7 +4026,7 @@ function shutdown() {
     },
     workers: [mailbox, feedback, academicCalendars, schedulePush, studyJobs, classNoteImports]
       .map(worker => () => worker.stop())
-  }).then(() => process.exit(0), () => {
+  }).then(() => studyTransition.acknowledgeStop(__dirname)).then(() => process.exit(0), () => {
     console.error("StudyBridge shutdown did not complete cleanly.");
     process.exit(1);
   });

@@ -147,3 +147,29 @@ test("ordinary handover also checks persisted claims, not just an empty live que
   db.local.read = async pick => pick({ ...state(canceled), studySlots: { a: { expiresAt: 0 } } });
   assert.equal(await jobs.drained(new Set()), true);
 });
+
+test("only the stopped writer can confirm a fresh drain challenge", async t => {
+  const { acknowledgeStop } = require("../lib/study-transition");
+  const { stopWriter } = require("../scripts/study-transition");
+  for (const failure of ["", "forced", "wrong receipt", "still active", "exit error", "wrong tag", "replaced"]) {
+    const { root } = await fixture(t);
+    await acknowledgeStop(root);
+    await transition("hold", root, tag, options);
+    const folder = path.join(root, ".study-transition");
+    const calls = [];
+    const run = stopWriter(root, failure === "wrong tag" ? "b".repeat(40) : tag, false, {
+      getPid: () => process.pid + Number(failure === "replaced"),
+      async stop() {
+        calls.push("stop");
+        if (failure === "wrong receipt") await fs.writeFile(path.join(folder,"0".repeat(48) + "." + process.pid),"drained-v1");
+        else if (failure !== "forced") await acknowledgeStop(root);
+      },
+      inspect: () => ({pid: failure === "still active" ? process.pid : 0,
+        pm2_env:{status:"stopped", exit_code: failure === "exit error" ? 1 : 0}})
+    });
+    if (failure) await assert.rejects(run);
+    else await run;
+    assert.equal(calls.length, ["wrong tag","replaced"].includes(failure) ? 0 : 1);
+    assert.equal(paused(root), true);
+  }
+});

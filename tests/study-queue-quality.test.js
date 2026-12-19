@@ -34,6 +34,14 @@ for (const efforts of [["high"], levels]) {
         try {
           const request = JSON.parse(messages[1].content);
           const ids = (request.proposedAnswers || request.questions).map(q => q.id);
+          if (stage !== "plan") {
+            const input = stage === "answer" ? request : request.task;
+            for (const { id } of input.questions) {
+              const entries = input.evidence[id];
+              assert.ok(entries.length > 0);
+              for (const entry of entries) assert.equal(entry.text, lesson(owner).text);
+            }
+          }
           if (stage === "answer") {
             assert.equal(effort, owner);
             assert.ok(messages[0].content.includes(studyAnswerDetail(owner)));
@@ -67,7 +75,6 @@ for (const efforts of [["high"], levels]) {
       answer: provider("answer", ({ questions, evidence }, owner) => ({
         answers: questions.map(q => {
           const passage = evidence[q.id][0];
-          assert.equal(passage.text, lesson(owner).text);
           const first = !attempts.has(owner + q.id);
           attempts.add(owner + q.id);
           const fault = efforts.length > 1 && first;
@@ -120,6 +127,8 @@ for (const efforts of [["high"], levels]) {
       const messages = await db.listMessages(owner, job.courseId, 10, "default");
       assert.equal(messages.filter(m => m.role === "assistant" && !m.interrupted).length, 1);
       assert.equal(messages.length, 2);
+      const replies = [view.content, messages.find(m => m.role === "assistant").content];
+      for (const reply of replies) assert.equal(reply.match(/^### /gm)?.length, 40);
       const log = calls.filter(c => c.owner === owner);
       const count = (stage, id) => log.filter(c => c.stage === stage && c.ids.includes(id)).length;
       for (let i = 1; i <= 20; i++) {
@@ -134,7 +143,8 @@ for (const efforts of [["high"], levels]) {
           assert.equal(part.sources.length, 1);
           assert.equal(part.sources[0].ref, id + ".S1");
           assert.equal(part.sources[0].sourceId, lesson(owner).id);
-          assert.ok(view.content.includes(part.text));
+          const block = "### " + i + "(" + part.id + ")\n\n" + part.text + "\n\n";
+          for (const reply of replies) assert.equal(reply.split(block).length, 2, "missing or duplicate " + block);
         }
       }
       for (const number of [1, 10, 20]) {

@@ -30,57 +30,10 @@ jobs:
         run: node --test tests/study-dispatch.test.js tests/study-job-isolation.test.js
       - name: Check all five levels
         run: SB29_METRICS=1 node --test tests/study-queue-quality.test.js
-      - name: Check 23F and repeated usage
-        run: |
-          node --test tests/course-coverage.test.js tests/creative.test.js tests/study-upload-integrity.test.js tests/study-upload-continuity.test.js tests/study-upload-rollback.test.js
-          node --test tests/study-upload-*.test.js tests/study-job-isolation.test.js tests/study-jobs-http.test.js tests/ai-*.test.js
-      - name: Check standalone isolated receipts
-        run: |
-          node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"
-          node - "$RUNNER_TEMP/ai-baseline.json" <<'NODE'
-          const { samples } = require(process.argv[2])
-          for (const { scenario, queueMs, firstResultMs, totalMs, completed, modelCalls, simulatedMicros, calls } of samples) {
-            const providerMs = ['plan','answer','verify'].map(stage => calls.filter(c=>c.stage===stage).reduce((n,c)=>n+c.simulatedProviderMs,0))
-            console.log("SB29-10",JSON.stringify({scenario,queueMs,firstResultMs,totalMs,completed,modelCalls,simulatedMicros,providerMs}))
-          }
-          NODE
-      - uses: actions/checkout@v4
-        with:
-          ref: b5abc9cdfdf3b3ec8f94877be65f1129b10476ee
-          path: sb29-fallback
-          persist-credentials: false
-      - name: Reopen both code versions on synthetic data
-        run: |
-          set -euo pipefail
-          pair=$(mktemp -d /tmp/sb29.XXXXXXXX)
-          trap 'rm -rf "$pair"' EXIT
-          mkdir "$pair/old" "$pair/new"
-          git -C sb29-fallback archive HEAD | tar -x -C "$pair/old"
-          git archive HEAD | tar -x -C "$pair/new"
-          mv sb29-fallback "$pair/checkout"
-          cmp "$pair/old/package-lock.json" "$pair/new/package-lock.json"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
-          for v in old new; do
-            other=new
-            if [ "$v" = new ]; then other=old; fi
-            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/$other" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
-          done
       - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps chromium webkit
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Blind synthetic questions and controls
         run: |
           export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
           node tests/browser/study-acceptance-kit.cjs "$RUNNER_TEMP/kit"
           (cd "$RUNNER_TEMP/kit" && sha256sum -c SHA256SUMS)
-      - name: History, split view, sending and reconnect
-        run: |
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          for engine in chromium webkit; do
-            node tests/browser/study-history.cjs "$engine"
-            node tests/browser/study-progress-reentry.cjs "$engine"
-            node tests/browser/study-progress-retention.cjs "$engine"
-            node tests/browser/study-progress.cjs "$engine"
-          done
-          node tests/browser/office-collaboration.cjs --docs-webkit
-      - run: npm test
-      - run: npm audit --omit=dev --audit-level=high

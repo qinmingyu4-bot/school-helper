@@ -57,6 +57,16 @@ async function build(output) {
       '<g font-size="21"><text x="16" y="161">0.20</text><text x="16" y="101">0.60</text><text x="16" y="41">1.00</text>' +
       '<text x="75" y="215">0</text><text x="315" y="215">2</text><text x="555" y="215">4</text>' +
       '<text x="602" y="215">x / mm</text><text x="100" y="28">V / V</text></g></svg>';
+    const chart = await print(sheet + "<section><small>SB-CHART-A</small><h1>Calibration</h1>" + graphic +
+      "<p>Assume a linear calibration.</p><p>(a) Find the gain from the graph with units.</p>" +
+      "<p>(b) Interpolate the reading at 3 mm. Show which two points you used and cite this page.</p></section>");
+    const chartText = await extract(chart);
+    assert.equal(chartText.numpages, 1);
+    assert.ok(chartText.text.includes("SB-CHART-A"));
+    assert.doesNotMatch(chartText.text, /Worked check|0\.80 V|0\.20 V\/mm/);
+    await save("02_Controls/BlindChart/Calibration.pdf", chart);
+    await save("03_Review/ChartKey.txt", "SB-CHART-A, page 1. Slope 0.20 V/mm, output 0.80 V at 3 mm. " +
+      "For example interpolate between (2 mm, 0.60 V) and (4 mm, 1.00 V).");
     const answers = [];
     for (const [i, [title, formula, problem, answer]] of topics.entries()) {
       const n = i + 1;
@@ -118,6 +128,7 @@ async function build(output) {
         .map(id => id + ",".repeat(12) + "未测,,").join("\n"));
     await save("README.txt", "先读手册第 125 页。仅使用隔离账号。01_Course 含答案，只测检索、图表与定位。每次建独立合成课程和新对话。\n" +
       "盲测只上传 04_Blind。扫描盲测用 02_Controls/BlindScan 替换第 2 讲，严禁混入双页版和评分文件。\n" +
+      "单独建课测图表推理时只上传 02_Controls/BlindChart。第 1 讲只测零点读取。\n" +
       "02_Controls 内的对照项每次只改一项。扫描件替换第 2 讲。同名 A、B 单独及一起测，核对各自标记。第 10 讲用作干扰。\n" +
       "长文核对 BEGIN、MID、END 及分段连续性。超限须告知范围。03_Review 只供人工评分，绝不上传模型。费用在质量合格后比较。\n" +
       "样本生成与结构检查不计作真实验收。SHA256SUMS 记录相对路径和摘要。");

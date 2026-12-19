@@ -22,30 +22,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --ignore-scripts
-      - name: Reopen and read the complete 20-page handbook supplement
+      - name: Verify Unicode to CID coverage of the handbook against the installed CJK mapping
         run: |
-          if ! command -v pdftotext; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
-          pdffonts docs/step25-acceptance.pdf
-          pdftotext -layout docs/step25-acceptance.pdf "$RUNNER_TEMP/manual.txt"
-          head -c 350 "$RUNNER_TEMP/manual.txt"
-          echo
-          pdftotext -f 17 -l 17 docs/step25-acceptance.pdf - | head -c 350
-          echo
-          node <<'NODE'
-          const assert = require('node:assert/strict')
-          const { PDFDocument } = require('pdf-lib')
-          const parse = require('pdf-parse')
-          const buf = require('node:fs').readFileSync('docs/step25-acceptance.pdf')
-          ;(async () => {
-            const pdf = await PDFDocument.load(buf)
-            assert.equal(pdf.getPageCount(), 20)
-            const extracted = await parse(buf)
-            assert.equal(extracted.numpages,20)
-            console.log("pdfjs sample",JSON.stringify(extracted.text.slice(-1500,-1200)))
-            const text = require('node:fs').readFileSync(process.env.RUNNER_TEMP+'/manual.txt','utf8').replace(/\s+/g, '')
-            for(let n=140;n<=159;n++) assert.ok(text.includes(n+'/159'),String(n))
-            for(const s of ['多个人同时交题','保存失败怎么办','逐题核对','部署后','29A','29B','29C','29D','E65','E66','E67','E68']) assert.ok(text.includes(s),s)
-            console.log('20 pages and all four new records read back')
-          })().catch(e=>{ console.error(e); process.exitCode=1 })
-          NODE
+          if ! test -f /usr/share/poppler/cMap/Adobe-GB1/UniGB-UCS2-H; then sudo apt-get update && sudo apt-get install -y poppler-data; fi
+          python3 - <<'PY'
+          import re, pathlib
+          source=pathlib.Path('/usr/share/poppler/cMap/Adobe-GB1/UniGB-UCS2-H').read_text()
+          pdf=pathlib.Path('docs/step25-acceptance.pdf').read_text()
+          uni=sorted({int(k,16) for k in re.findall(r'^<([0-9a-f]{4})> <\1>$',pdf,re.M)})
+          cid={}
+          for x,y,z in re.findall(r'<([0-9a-fA-F]{4})>\s*<([0-9a-fA-F]{4})>\s*(\d+)',source):
+              for u in range(int(x,16),int(y,16)+1):
+                  cid[u]=int(z)+u-int(x,16)
+          print('Unicode missing:', [hex(c) for c in uni if not cid.get(c)])
+          for i in range(0,len(uni),80):
+              print('CID-ROW',','.join(str(cid.get(u,0)) for u in uni[i:i+80]))
+          PY

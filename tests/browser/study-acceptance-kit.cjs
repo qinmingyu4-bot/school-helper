@@ -69,6 +69,14 @@ async function build(output) {
         "</h2><p>Calibration series used in this course</p><table><tr><th>x (mm)</th><td>0</td><td>2</td><td>4</td></tr>" +
         "<tr><th>V (V)</th><td>0.20</td><td>0.60</td><td>1.00</td></tr></table>" + graphic +
         "<strong>Exam scope</strong>Lectures 1 to 5 only. Lecture 6 is extension material.</section>";
+      // Render only the question. Cropping the worked PDF can leave an
+      // answer in hidden text or embedded assets.
+      const blind = await print(sheet + p1);
+      const question = await extract(blind);
+      assert.equal(question.numpages, 1);
+      assert.ok(question.text.includes(tag + "-A"));
+      assert.doesNotMatch(question.text, /Worked check|SB-L\d+-B/);
+      await save("04_Blind/Lecture " + n + ".pdf", blind);
       const pdf = await print(sheet + p1 + p2);
       const result = await extract(pdf);
       assert.equal(result.numpages, 2);
@@ -81,6 +89,12 @@ async function build(output) {
           await page.setContent(sheet + html);
           const image = await scan.embedPng(await page.screenshot());
           scan.addPage([540, 720]).drawImage(image, { x: 0, y: 0, width: 540, height: 720 });
+          if (html === p1) {
+            const single = Buffer.from(await scan.save({ useObjectStreams: false }));
+            const check = await extract(single);
+            assert.ok(check.numpages === 1 && !check.text.trim());
+            await save("02_Controls/BlindScan/Lecture 2.pdf", single);
+          }
         }
         const raw = Buffer.from(await scan.save({ useObjectStreams: false }));
         const imageOnly = await extract(raw);
@@ -97,16 +111,18 @@ async function build(output) {
       assert.equal(source.length, size);
       await save("02_Controls/Long-" + size + ".txt", source);
     }
+    await save("04_Blind/Scope.txt", "Exam scope: Lectures 1 to 5 only. Lecture 6 is extension material.");
     await save("03_Review/Key.txt", "每讲第 1 页为原题，第 2 页为答案和图表。仅供评分，不交给模型。\n" + answers.join("\n"));
     await save("03_Review/Results.csv", "\uFEFF编号,候选提交,账号代号,思考强度,输入及操作,预期,实际结果,引用核对,首字毫秒,完成毫秒,费用及币种,重复扣量,结论,复查人,证据\n" +
       ["Q1","Q2","Q3","Q4","Q5","Q6","Q7","扫描","同名","缺讲","长文","超限","选文","中断","跨账号","回退","真机","沙盒"]
         .map(id => id + ",".repeat(12) + "未测,,").join("\n"));
-    await save("README.txt", "先读手册第 125 页。仅使用隔离账号。只向课程上传 01_Course，下次运行前清空合成课程或新建副本。\n" +
+    await save("README.txt", "先读手册第 125 页。仅使用隔离账号。01_Course 含答案，只测检索、图表与定位。每次建独立合成课程和新对话。\n" +
+      "盲测只上传 04_Blind。扫描盲测用 02_Controls/BlindScan 替换第 2 讲，严禁混入双页版和评分文件。\n" +
       "02_Controls 内的对照项每次只改一项。扫描件替换第 2 讲。同名 A、B 单独及一起测，核对各自标记。第 10 讲用作干扰。\n" +
       "长文核对 BEGIN、MID、END 及分段连续性。超限须告知范围。03_Review 只供人工评分，绝不上传模型。费用在质量合格后比较。\n" +
       "样本生成与结构检查不计作真实验收。SHA256SUMS 记录相对路径和摘要。");
     await save("SHA256SUMS", Object.entries(files).map(([file, sum]) => sum + "  " + file + "\n").join(""));
-    console.log("23G kit: four manual pages, six two-page lectures, image-only scan, controls and rating sheets verified.");
+    console.log("23G kit: four manual pages, six two-page lectures, six blind questions, both scans, controls and rating sheets verified.");
   } finally { await browser.close(); }
 }
 

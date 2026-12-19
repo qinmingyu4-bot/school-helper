@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Study queue and answer delivery (29)
+
+- Give waiting students a turn across courses while keeping the two worker slots available to a single student when idle.
+- Isolate failures while saving a reviewed reply or its final status. Retry publication with the original reply ID and keep the storage alarm active without requesting another solution.
+
 ## Unreleased — Conversation history (26)
 
 - Load the newest 80 messages per conversation and fetch earlier pages on demand in Study and the SB Docs split view. Keep drafts, the reading position and in-progress replies when older messages arrive.

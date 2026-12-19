@@ -6,7 +6,7 @@ const scope = { userId: "one", courseId: "calc", conversationId: "a" };
 const row = id => ({ ...scope, id, createdAt: "2026-12-18T04:00:00Z" });
 test("paging keeps the live message, attachment, draft reply and selection on overlap", () => {
   const current = [{ ...row("m"), attachments: ["x"] }, { pending: true }];
-  const page = { messages: [row("o"), row("o"), row("m")], nextBefore: "two" };
+  const page = { pageBefore: "one", messages: [row("o"), row("o"), row("m")], nextBefore: "two" };
   const merged = prependHistory(current, page, "one", scope);
   assert.deepEqual(merged.messages, [row("o"), ...current]);
   assert.equal(merged.before, "two");
@@ -22,6 +22,9 @@ test("a stale, replayed, invalid or out-of-scope page leaves current history int
     {}, { messages: [] }, { messages: current }, { messages: [{}] },
     { messages: [row("o")], nextBefore: "one" }, { messages: [row("o")], nextBefore: "!" },
     ...Object.keys(scope).map(key => ({ messages: [row("o"), { ...row("x"), [key]: "other" }] }))
-  ]) assert.equal(prependHistory(current, page, "one", scope), null);
+  ]) assert.equal(prependHistory(current, { pageBefore: "one", ...page }, "one", scope), null);
+  const legacy = { messages: [row("m"), row("newer")] };
+  assert.equal(prependHistory(current, legacy, "one", scope), null);
+  assert.equal(prependHistory(current, { ...legacy, pageBefore: "other" }, "one", scope), null);
   assert.deepEqual(current, [row("m")]);
 });

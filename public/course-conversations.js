@@ -25,7 +25,8 @@
   }
   function prependHistory(current, page, before, context) {
     const next = historyCursor(page);
-    if (!before || !Array.isArray(page?.messages) || page.messages.length > 80 || next === before ||
+    // A rolled-back service might ignore before and include brand new messages.
+    if (!before || page?.pageBefore !== before || !Array.isArray(page.messages) || page.messages.length > 80 || next === before ||
         (page.nextBefore != null && !next)) return null;
     const seen = new Set(current.map(row => row.id));
     const earlier = [];

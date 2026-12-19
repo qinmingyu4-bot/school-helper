@@ -3895,9 +3895,11 @@ const directMessageReadMatch = url.pathname.match(/^\/api\/classmates\/([^/]+)\/
         if (url.searchParams.has("before")) return sendError(res, 409, "请刷新对话。");
         return sendJson(res, 200, { messages: await chatMessagesForDisplay(user.id, courseId, conversationId) });
       }
-      const page = await require("./lib/message-history").messagePage(db, user.id, courseId, conversationId, url.searchParams.get("before"));
+      const before = url.searchParams.get("before");
+      const page = await require("./lib/message-history").messagePage(db, user.id, courseId, conversationId, before);
       const messages = await displayAttachments(user.id, courseId, page.messages);
-      return sendJson(res, 200, page.nextBefore ? { messages, nextBefore: page.nextBefore } : { messages });
+      return sendJson(res, 200, { messages, ...(before ? { pageBefore: before } : {}),
+        ...(page.nextBefore ? { nextBefore: page.nextBefore } : {}) });
     }
     if (child === "study-source" && childId && method === "GET") {
       res.setHeader("Cache-Control", "private, no-store");

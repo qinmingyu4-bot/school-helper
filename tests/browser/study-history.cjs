@@ -32,8 +32,8 @@ async function run(baseURL, password) {
       const before = url.searchParams.get("before");
       if (!before) return route.fulfill({json:{messages: recent, nextBefore:"older1"}});
       reads++;
-      if (reads === 1) return route.fulfill({status:400,json:{error:"Retry"}});
-      if (before === "older1") return route.fulfill({json:{messages:[row("earlier"), recent[0]], nextBefore:"older2"}});
+      if (reads === 1) { events.emit("reselect", route); return; }
+      if (before === "older1") return route.fulfill({json:{pageBefore:before, messages:[row("earlier"), recent[0]], nextBefore:"older2"}});
       events.emit("late", route);
     });
     await page.goto("/app?page=study", {waitUntil:"domcontentloaded"});
@@ -43,7 +43,11 @@ async function run(baseURL, password) {
     const first = page.locator("#messages .message").filter({hasText:"current-100"});
     await first.waitFor();
     await input.fill("keep draft");
+    const reselect = once(events, "reselect", {signal: AbortSignal.timeout(15000)});
     await more.click();
+    const [firstRequest] = await reselect;
+    await page.locator('.directory-main-chat[data-id="general"]').click();
+    await firstRequest.fulfill({status:400,json:{error:"Retry"}});
     await page.waitForFunction(() => /重试|Retry/.test(document.querySelector('[data-action="study-older"]')?.textContent));
     assert.equal(reads, 1);
     const y = (await first.boundingBox()).y;
@@ -58,7 +62,7 @@ async function run(baseURL, password) {
     const [held] = await pending;
     await page.locator('.course-folder-name[data-id="'+course+'"]').click();
     await page.locator('#workspace[data-course-id="'+course+'"]:not([inert]) [data-action="send-chat"]:enabled').waitFor();
-    await held.fulfill({json:{messages:[row("delayed-page")]}});
+    await held.fulfill({json:{pageBefore:"older2", messages:[row("delayed-page")]}});
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     assert.equal(await page.locator("#messages").getByText("delayed-page").count(), 0);
     assert.equal(await more.count(), 0);

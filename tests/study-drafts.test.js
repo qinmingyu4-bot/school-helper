@@ -89,7 +89,7 @@ async function pendingSend(network = false) {
     render(){renders++; ctx.rememberComposer();}
   });
   vm.runInContext(section("function rememberComposer(", 'document.addEventListener("input"')+
-    section("function rememberStudyHistory(", "function createEmptyCourseChat(")+
+    section("let olderStudy =", "function createEmptyCourseChat(")+
     section("function switchStudyChat(", "async function selectConversation(")+
     section("async function sendStudyChat(", "function profileAvatarHtml("),ctx);
   ctx.rememberComposer(true);

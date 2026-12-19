@@ -69,15 +69,16 @@ test("archived course history reads materials, original PDFs and more than 80 me
   await db.writeMaterial("alice", course.id, "DOCFILE#notes#PDF", { dataUrl: "data:application/pdf;base64," + pdf.toString("base64") });
   await db.createDocument({ id: "notes", userId: "alice", courseId: course.id, title: "Syllabus.pdf", text: "Historical materials", hasSourcePdf: true });
   await db.createDocument({ id: "meeting", userId: "alice", courseId: course.id, title: "[SCHEDULE_ITEM] Lecture", type: "Schedule", text: JSON.stringify({ title: "Lecture", course: "ECO101", kind: "LEC", startsAt: "2026-11-12T10:00" }) });
-  for (let i = 0; i < 85; i++) await db.createMessage({ id: "m" + i, userId: "alice", courseId: course.id, role: i % 2 ? "assistant" : "user", content: "Saved message " + i });
+  for (let i = 0; i < 85; i++) await db.createMessage({ id: "m" + i, userId: "alice", courseId: course.id, role: i % 2 ? "assistant" : "user", content: "Saved message " + i + (i === 2 ? "\n\nAttachments:\n- earlier.txt (text)" : "") });
+  await db.writeMaterial("alice", course.id, "CHAT#legacy#m2", [{ name: "earlier.txt", kind: "text", text: "early reference" }]);
   let child;
   t.after(async () => {
     if (child?.exitCode === null) { const closed = once(child, "exit"); child.kill(); await closed; }
     await fs.rm(directory, { recursive: true, force: true });
   });
-  async function start() {
+  async function start(paging = "on") {
     child = spawn(process.execPath, ["server.js"], { cwd: path.resolve(__dirname, ".."), env: {
-      ...process.env, PORT: "0", NODE_ENV: "test", STUDYBRIDGE_DB: "local", LOCAL_DB_FILE: db.local.file,
+      ...process.env, STUDYBRIDGE_HISTORY_PAGING: paging, PORT: "0", NODE_ENV: "test", STUDYBRIDGE_DB: "local", LOCAL_DB_FILE: db.local.file,
       LOCAL_DB_BACKUP_DISABLED: "true", MAILBOX_SYNC_DISABLED: "true", WEB_PUSH_WORKER_DISABLED: "true",
       OPENAI_API_KEY: "", REQUIRE_EMAIL_VERIFICATION: "false"
     }, stdio: ["ignore", "pipe", "pipe"] });
@@ -105,7 +106,12 @@ test("archived course history reads materials, original PDFs and more than 80 me
   assert.ok(recent.nextBefore);
   const olderUrl = pageUrl + "&before=" + encodeURIComponent(recent.nextBefore);
   const older = await (await req(olderUrl)).json();
-  assert.deepEqual(Object.keys(older), ["messages"]);
+  assert.deepEqual(Object.keys(older).sort(), ["messages", "pageBefore"]);
+  assert.equal(older.pageBefore, recent.nextBefore);
+  assert.equal(older.messages[2].attachments[0].name, "earlier.txt");
+  assert.equal(older.messages[2].displayText, "Saved message 2");
+  const library = await (await req("/api/courses/eco/file-library?conversationId=default")).json();
+  assert.equal(library.files[0].excerpt, "early reference");
   assert.deepEqual([...older.messages, ...recent.messages].map(row => row.id), Array.from({ length: 85 }, (_, i) => "m" + i));
   assert.equal((await req(olderUrl, foreign)).status, 404);
   assert.equal((await req(pageUrl + "&before=invalid")).status, 400);
@@ -133,11 +139,18 @@ test("archived course history reads materials, original PDFs and more than 80 me
   assert.ok(schedules.items.some((item) => item.docId === "meeting"));
   assert.equal(schedules.courses.length, 0);
   const stopped = once(child, "exit"); child.kill(); await stopped;
-  base = await start();
+  base = await start("off");
   cookie = await login("alice");
   assert.equal((await (await req("/api/courses?archived=true")).json()).courses[0].id, "eco");
   assert.equal((await req("/api/courses/eco/archive", cookie, { archived: false })).status, 200);
   assert.equal((await (await req("/api/courses")).json()).courses[0].id, "eco");
   assert.equal((await req("/api/courses/eco/history")).status, 409);
+  const legacy = await (await req(pageUrl)).json();
+  assert.deepEqual(legacy, { messages: recent.messages });
+  assert.equal((await req(olderUrl)).status, 409);
+  const restart = once(child, "exit"); child.kill(); await restart;
+  base = await start();
+  cookie = await login("alice");
+  assert.deepEqual(await (await req(olderUrl)).json(), older);
   assert.equal((await (await req("/api/courses/eco/documents")).json()).documents.length, 2);
 });

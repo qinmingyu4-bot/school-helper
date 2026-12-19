@@ -3061,8 +3061,11 @@
     const page = olderStudy;
     if (!page.before || page.loading || state.studyHistoryLoading || state.studyHistoryKey !== studyReplyKey()) return;
     const context = { userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId };
-    const current = currentStudyVisit();
-    const applies = () => current() && page === olderStudy && state.studyHistoryKey === studyReplyKey();
+    // Reselecting the visible thread changes studySelection without leaving the page.
+    const generation = pageLoadGeneration, key = studyReplyKey();
+    const applies = () => state.page === "study" && state.mode === "student" &&
+      generation === pageLoadGeneration && state.user?.id === context.userId &&
+      page === olderStudy && key === studyReplyKey() && state.studyHistoryKey === key;
     page.loading = button.disabled = true;
     button.textContent = courseChats.olderLabel(page, ui.getLanguage() === "en");
     try {

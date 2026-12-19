@@ -42,7 +42,7 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     const historyRoute = route => {
       if (new URL(route.request().url()).searchParams.get("before") === "older") {
         olderRequests++;
-        return route.fulfill({json:{messages:[row("Earlier question"), row("Recent question")]}});
+        return route.fulfill({json:{pageBefore:"older", messages:[row("Earlier question"), row("Recent question")]}});
       }
       return route.fulfill({json:{messages:[row("Recent question")], nextBefore:"older"}});
     };

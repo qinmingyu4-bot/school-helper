@@ -1779,7 +1779,8 @@
       assistant: { role: "assistant", content: "", clientReplyId: `reply-${++nextStudyReplyId}`, pending: true, phase: files.length ? "reading" : "preparing" }
     };
     const viewingReply = () => state.page === "study" && state.mode === "student" && studyReplyKey() === reply.key;
-    const submission = !practice && studyDrafts.begin(reply.key, text, files);
+    const submission = !practice && studyDrafts.begin(reply.key, text, files,
+      Boolean(studyTasks) && reply.courseId !== chatSpaces.general.id);
     function markAccepted() {
       reply.started = true;
       studyDrafts.finish(reply.key, submission, true);
@@ -1813,7 +1814,7 @@
         body: JSON.stringify({ conversationId: reply.conversationId, message: text, mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
           thinkingEffort: reply.thinkingEffort,
           ...(practice ? { practice: { ...practice, ownerId: reply.userId, language: ui.getLanguage() } } : {}),
-          background: !practice && Boolean(studyTasks), requestId: crypto.randomUUID() })
+          background: !practice && Boolean(studyTasks), requestId: submission?.requestId || crypto.randomUUID() })
       });
       attempt.requestId = response.headers.get("x-request-id");
       attempt.stream = response.ok;
@@ -1867,7 +1868,9 @@
       if (!completed) throw new Error(ui.text("连接已中断，请重新提问。"));
       if (!reply.started) markAccepted();
     } catch (error) {
-      const restoreDraft = studyDrafts.finish(reply.key, submission, reply.started);
+      // The server may have completed a background set before its 202 was lost.
+      const uncertain = Boolean(attempt && (!error.status || error.status >= 500));
+      const restoreDraft = studyDrafts.finish(reply.key, submission, reply.started, uncertain);
       if (reply.started) {
         reply.assistant.interrupted = true;
       } else {
@@ -5590,6 +5593,7 @@
         return;
       }
       const key = studyThinkingStorageKey();
+      if (studyDrafts.get(studyReplyKey())?.requestId) rememberComposer(true);
       studyThinkingByAccount.set(key, effort);
       try { localStorage.setItem(key, effort); } catch { /* Keep the selection for this session. */ }
       return;
@@ -5597,6 +5601,7 @@
     if (event.target?.id === "studyMode") {
       const mode = event.target.value;
       if (!studyModes.getMode(mode)) return;
+      if (studyDrafts.get(studyReplyKey())?.requestId) rememberComposer(true);
       state.studyMode = mode;
       try { localStorage.setItem(studyModeStorageKey(), mode); } catch { /* Keep the selection for this session. */ }
       root.querySelector(".quick-prompts").innerHTML = quickPromptsHtml();

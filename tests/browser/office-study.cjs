@@ -232,11 +232,42 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
       await thread.selectOption(threadId);
       await page.locator(".docs-study form textarea:enabled").waitFor();
     }
-    let acknowledge, posted;
+    // The history read already includes this question. The lost receipt
+    // must neither start another set nor duplicate its row after refresh.
+    const attempts = [];
+    await page.route("**" + prefix + "/chat", r => {
+      attempts.push(r.request().postDataJSON().requestId);
+      if (attempts.length === 1) return r.abort("failed");
+      return r.fulfill({ status: 202, json: {
+        job: { ...job, status: "completed", revision: 3, content: "Prior set completed" },
+        message: { role: "user", id: job.messageId, content: "Course task" }
+      } });
+    }, { times: 2 });
+    const lost = page.waitForEvent("requestfailed", req =>
+      req.method() === "POST" && new URL(req.url()).pathname === prefix + "/chat");
+    await input.fill("Course task");
+    await send.click();
+    await lost;
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    await page.locator(".ds-refresh").click();
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    assert.equal(await input.inputValue(), "Course task");
+    assert.equal(attempts.length, 1);
+    await send.click();
+    await page.locator(".ds-answer").filter({ hasText: "Prior set completed" }).waitFor();
+    assert.ok(attempts[0]);
+    assert.equal(attempts[1], attempts[0]);
+    assert.equal(await page.locator(".ds-question").count(), 1);
+    await page.locator(".ds-refresh").click();
+    await page.locator(".docs-study form textarea:enabled").waitFor();
+    console.log("SB30D Docs lost receipt retains request ID and one historical question");
+
+    let acknowledge, posted, newId;
     const accepted = new Promise(resolve => { posted = resolve; });
     const hold = new Promise(resolve => { acknowledge = resolve; });
     await page.route("**" + prefix + "/chat", async r => {
       submissions++;
+      newId = r.request().postDataJSON().requestId;
       assert.equal(r.request().postDataJSON().conversationId, threadId);
       posted();
       await hold;
@@ -252,6 +283,7 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     await refreshed;
     await page.locator(".docs-study form textarea:enabled").waitFor();
     assert.equal(submissions, 1);
+    assert.ok(newId && newId !== attempts[0]);
     assert.equal(await send.textContent(), "■");
     assert.equal(await page.locator(".ds-question").count(), 1);
     console.log("23G one background submission across collapse, progress rechecked on acknowledgement");

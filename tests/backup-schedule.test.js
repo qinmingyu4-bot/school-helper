@@ -33,7 +33,10 @@ async function fixture(t, env = {}) {
     dailySnapshot: t.mock.fn(snapshots.dailySnapshot),
     verify: t.mock.fn(snapshots.verify)
   };
+  const drain = require("../lib/service-drain").createServiceDrain();
+  const clear = id => { timers[id - 1].cleared = true; };
   const context = {
+    drain, clearInterval: clear, clearTimeout: clear,
     db, path, fs: io, fsSync, crypto: require("node:crypto"),
     os: { homedir: () => root }, __dirname: root,
     process: { env: { LOCAL_DB_BACKUP_RETENTION: "3", ...env } },
@@ -41,15 +44,20 @@ async function fixture(t, env = {}) {
     setInterval: (run, ms) => timers.push({ run, ms }),
     setTimeout: (run, ms) => timers.push({ run, ms })
   };
-  return { ...scheduler.runInNewContext(context), dir, db, api, io, timers };
+  return { ...scheduler.runInNewContext(context), dir, db, api, io, timers, drain };
 }
 
 test("startup, scheduled and concurrent status calls share one snapshot and one verification", async t => {
-  const { schedule, status, ensure, timers, api } = await fixture(t);
-  schedule();
+  const { schedule, status, ensure, timers, api, drain } = await fixture(t);
+  const stop = schedule();
   assert.deepEqual(timers.map(timer => timer.ms), [3000, 6 * 3600000]);
   for (const timer of timers) timer.run();
+  assert.equal(drain.busy, true);
+  stop();
+  assert.ok(timers.every(timer => timer.cleared));
   const [first, second, latest] = await Promise.all([status(), status(), ensure()]);
+  await drain.flush();
+  assert.equal(drain.busy, false);
   assert.equal(first.ready, true);
   assert.equal(second.count, 1);
   assert.equal(api.dailySnapshot.mock.callCount(), 1);

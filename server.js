@@ -143,6 +143,7 @@ const inspectReleaseQueue = releaseInventory.createReleaseQueue({
   betaCatalogPath: process.env.BETA_RELEASE_CATALOG_FILE || undefined
 });
 const db = new StudyBridgeDatabase();
+const drain = require("./lib/service-drain").createServiceDrain();
 const getCourseDirectory = require("./lib/course-directory").createCourseDirectoryHandler({
   requireUser, sendJson,
   listCourses: userId => db.listCourses(userId),
@@ -223,7 +224,7 @@ const grades = createGradePlanner({ db, apiKey: process.env.OPENAI_API_KEY, mode
 const webSearchEnabled = process.env.OPENAI_WEB_SEARCH !== "false";
 const googleClientId = String(process.env.GOOGLE_CLIENT_ID || "").trim();
 const googleClientSecret = String(process.env.GOOGLE_CLIENT_SECRET || "").trim();
-const mailbox = createMailboxService({ db, analyze: (messages, userId, messageId) => usage.background(userId, "mailbox", () => aiUsage.runOperation(userId, `mailbox:${messageId}`, () => {
+const mailbox = createMailboxService({ db, track: drain.track, analyze: (messages, userId, messageId) => usage.background(userId, "mailbox", () => aiUsage.runOperation(userId, `mailbox:${messageId}`, () => {
   if (!process.env.OPENAI_API_KEY) throw new Error("邮件识别尚未配置。");
   return callAiWithChatCompletions(messages, "gpt-6-luna", null, { signal: AbortSignal.timeout(60000), store: false });
 })) });
@@ -232,7 +233,7 @@ let lastAiRequest = null;
 const classmateStreams = new Map();
 const creative = createCreativeService({
   db, request: (...args) => aiUsage.fetch(...args),
-  observe: (userId, work, jobId) => aiUsage.runOperation(userId, jobId, () => usage.background(userId, "office", work, jobId)),
+  observe: (userId, work, jobId) => drain.track(aiUsage.runOperation(userId, jobId, () => usage.background(userId, "office", work, jobId))),
   refund: async (job) => {
     const result = await aiUsage.refundCreative(job);
     await aiCosts.failedOperation(job);
@@ -257,12 +258,12 @@ const billing = createBillingService({ db });
 const alipay = createAlipayService({ db });
 const storageQuota = createStorageQuota({ db, entitlement: id => alipay.entitlement(id) });
 const classNoteImports = require("./lib/class-note-imports").createClassNoteImports({
-  db, quota: storageQuota,
+  db, quota: storageQuota, track: drain.track,
   root: path.join(path.dirname(db.local.file), "class-note-imports"),
   socket: process.env.STUDYBRIDGE_NOTE_CONVERTER_SOCKET || (privateBeta ? "/run/studybridge-notes-beta.sock" : "/run/studybridge-notes-main.sock"),
   entitlement: id => hostedBeta ? null : alipay.entitlement(id),
   afterFiling(document) {
-    setImmediate(() => void studyIndex.prepare(document.userId,document.courseId,{id:`doc:${document.id}`,name:document.title,text:document.text,sourcePages:document.sourcePages}).catch(()=>{}));
+    void drain.later(() => studyIndex.prepare(document.userId,document.courseId,{id:`doc:${document.id}`,name:document.title,text:document.text,sourcePages:document.sourcePages}).catch(()=>{}));
   }
 });
 const admitStudyUpload = ({ user, attachments }, work) => storageQuota.withUpload(user, attachments.length ? storedBytes(attachments) : 0, work);
@@ -291,7 +292,7 @@ function studyProvider(model) {
       return callAiWithChatCompletions(messages.map((item) => item.role === "user" && parts.length ? { ...item, content: [{ type: "text", text: item.content }, ...parts] } : item), model, null, { signal, store: false, thinkingEffort });
     });
     pendingStudyProviderRequests.add(request);
-    return request.finally(() => pendingStudyProviderRequests.delete(request));
+    return drain.track(request).finally(() => pendingStudyProviderRequests.delete(request));
   };
 }
 const { saveChatQuestion, streamCourseChat, saveReply } = require("./lib/chat-delivery").createChatDelivery({
@@ -303,7 +304,7 @@ const studyTransition = require("./lib/study-transition");
 const studyJobs = createStudyJobs({ db, admission: studyTransition.admission(__dirname), index: studyIndex, loadSources: studySources, loadVisual: studyVisual,
   plan: studyProvider(simpleAiModel), answer: studyProvider(complexAiModel), saveQuestion: saveChatQuestion, admitUpload: admitStudyUpload,
   resolveThinkingEffort: studyJobThinkingEffort,
-  observe: (job, work) => aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work, job.id)),
+  observe: (job, work) => drain.track(aiUsage.runOperation(job.userId, job.id, () => usage.background(job.userId, "study", work, job.id))),
   reportOutcome: (status) => {
     usage.outcome(status);
     if (status === 200) usage.reached("firstStudy");
@@ -331,11 +332,13 @@ function openClassmateStream(req, res, auth) {
     "x-accel-buffering": "no"
   });
   res.write("retry: 2000\n\n");
+  if (drain.stopping) return res.end();
   const clients = classmateStreams.get(auth.user.id) || new Set();
   const client = { res, tokenHash: auth.tokenHash };
   clients.add(client);
   classmateStreams.set(auth.user.id, clients);
-  const heartbeat = setInterval(async () => {
+  const heartbeat = setInterval(() => drain.track(checkSession()), 25000);
+  async function checkSession() {
     try {
       if (hostedBeta && (await lookupBetaAccess(req.betaEmail)).grant !== req.betaAccess.grant) return res.end();
       if (!(await currentUser(req))) return res.end();
@@ -343,7 +346,7 @@ function openClassmateStream(req, res, auth) {
     } catch {
       res.end();
     }
-  }, 25000);
+  }
   heartbeat.unref();
   res.on("error", () => res.destroy());
   res.on("close", () => {
@@ -2044,12 +2047,13 @@ async function inspectLocalBackup() {
 function scheduleLocalDatabaseBackups() {
   if (db.mode !== "local" || localBackupDisabled) return;
   const run = (reason) => {
-    ensureLocalDatabaseBackup(reason).catch((error) => {
+    drain.track(ensureLocalDatabaseBackup(reason)).catch((error) => {
       console.error("StudyBridge local database backup failed. Previous snapshots retained.");
     });
   };
-  setTimeout(() => run("startup"), 3000);
-  setInterval(() => run("scheduled"), localBackupIntervalHours * 60 * 60 * 1000);
+  const startup = setTimeout(() => run("startup"), 3000);
+  const recurring = setInterval(() => run("scheduled"), localBackupIntervalHours * 60 * 60 * 1000);
+  return () => { clearTimeout(startup); clearInterval(recurring); };
 }
 
 function autoSyncStatusClean() {
@@ -2256,7 +2260,7 @@ function ownUserView(url, user) {
 }
 
 const courseWrites = require("./lib/course-writes").createCourseWrites({
-  db, usage, studyIndex, studyJobs, storageQuota, requireUser, readJson, sendJson, sendError,
+  db, usage, defer: drain.later, studyIndex, studyJobs, storageQuota, requireUser, readJson, sendJson, sendError,
   scheduleCourseName, normalizeUploadBody, uploadedDocumentType, readStudyPdf, decodeBase64Data,
   cleanAttachmentName, officeKind, hasUploadedFile, extractOfficeText, compactDocumentText,
   extractUploadedText, uploadedFilePlaceholder
@@ -2652,10 +2656,10 @@ async function routeApi(req, res) {
     }, { "retry-after": String(attempt.retryAfter) });
 
     // Respond independently of account lookup and SMTP to avoid disclosing registered addresses.
-    void db.findUserByEmail(email, { consistent: true })
+    void drain.track(db.findUserByEmail(email, { consistent: true })
       .then((user) => user && issueEmailCode(email, "password-reset", passwordResetBinding(user)))
       .catch((error) => { if (error.status !== 429) console.warn("Password reset email delivery failed."); })
-      .finally(() => attempt.finish("failure"));
+      .finally(() => attempt.finish("failure")));
     return sendJson(res, 200, {
       ok: true, resendAfter: verificationPolicy.resendSeconds, expiresIn: verificationPolicy.ttlMs / 1000
     }, { "cache-control": "no-store" });
@@ -3960,7 +3964,7 @@ const directMessageReadMatch = url.pathname.match(/^\/api\/classmates\/([^/]+)\/
   return sendError(res, 404, "API route not found.");
 }
 
-const server = http.createServer((req, res) => aiUsage.run(null, () => trace.request(req, res, async () => {
+const server = http.createServer((req, res) => drain.request(res, () => aiUsage.run(null, () => trace.request(req, res, async () => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
@@ -3971,7 +3975,7 @@ const server = http.createServer((req, res) => aiUsage.run(null, () => trace.req
   }
   if (req.url.startsWith("/api/")) return usage.request(req, res, () => handleRequest(res, () => routeApi(req, res)));
   return handleRequest(res, () => serveStatic(req, res));
-})));
+}))));
 
 function feedbackJson(req) {
   return /^application\/json(?:;|$)/i.test(req.headers["content-type"] || "") &&
@@ -3990,42 +3994,42 @@ async function handleRequest(res, respond) {
   }
 }
 
-staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
+let stopBackups, stopWatching;
+staticAssets.prepare().then(() => !drain.stopping && server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
   console.log(`StudyBridge cloud app running on http://localhost:${server.address().port}`);
-  if (hostedBeta) void refreshBetaAccounts().catch(() => console.warn("Beta role refresh deferred until access."));
-  void db.backfillMissingSbIds().catch(() => console.warn("Legacy SB ID backfill deferred; accounts can still receive an ID on access."));
-  void classNoteImports.start().catch(() => console.warn("Classroom import recovery deferred."));
-  scheduleLocalDatabaseBackups();
-  void usage.started().catch(() => console.warn("Usage analytics initialization deferred."));
+  if (hostedBeta) void drain.track(refreshBetaAccounts()).catch(() => console.warn("Beta role refresh deferred until access."));
+  void drain.track(db.backfillMissingSbIds()).catch(() => console.warn("Legacy SB ID backfill deferred; accounts can still receive an ID on access."));
+  void drain.track(classNoteImports.start()).catch(() => console.warn("Classroom import recovery deferred."));
+  stopBackups = scheduleLocalDatabaseBackups();
+  void drain.track(usage.started()).catch(() => console.warn("Usage analytics initialization deferred."));
   mailbox.start();
   feedback.start();
   schedulePush.start();
   studyJobs.start();
-  studyTransition.watch(__dirname, () => studyJobs.drained(pendingStudyProviderRequests));
+  stopWatching = studyTransition.watch(__dirname, () => studyJobs.drained(pendingStudyProviderRequests));
   // Calendar lookup is demand-driven; saved schedule reminders remain automatic.
-  void db.compactStudyMaterials().catch(() => console.warn("Private material compaction deferred; legacy data remains readable."));
+  void drain.track(db.compactStudyMaterials()).catch(() => console.warn("Private material compaction deferred; legacy data remains readable."));
 })).catch((error) => { console.error("Static asset preparation failed."); process.exit(1); });
 
-let shuttingDown = false;
-async function shutdown() {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  mailbox.stop();
-  await feedback.stop();
-  academicCalendars.stop();
-  await schedulePush.stop();
-  await studyJobs.stop();
-  if (pendingStudyProviderRequests.size) {
-    // Job cancellation can settle before the metered provider call releases
-    // its reservations. Give those writes time to finish before restarting.
-    await Promise.race([
-      Promise.allSettled(pendingStudyProviderRequests),
-      new Promise((resolve) => setTimeout(resolve, 5000).unref())
-    ]);
-  }
-  server.close();
-  server.closeAllConnections();
-  process.exit(0);
+function shutdown() {
+  if (drain.stopping) return;
+  stopWatching?.();
+  stopBackups?.();
+  drain.stop({
+    server, store: db.dynamo ? null : db.local,
+    closeStreams() {
+      // Long-lived notifications never finish by themselves. Active chat
+      // streams instead stay with their request until its final write.
+      for (const clients of classmateStreams.values()) {
+        for (const { res } of clients) if (!res.destroyed && !res.writableEnded) res.end();
+      }
+    },
+    workers: [mailbox, feedback, academicCalendars, schedulePush, studyJobs, classNoteImports]
+      .map(worker => () => worker.stop())
+  }).then(() => process.exit(0), () => {
+    console.error("StudyBridge shutdown did not complete cleanly.");
+    process.exit(1);
+  });
 }
-process.once("SIGTERM", () => void shutdown());
-process.once("SIGINT", () => void shutdown());
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

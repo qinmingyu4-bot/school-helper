@@ -128,3 +128,22 @@ test("offline handover checks the exact current snapshot, terminal jobs and orig
   await assert.rejects(verifyBootstrap(db,directory,tag,next),/Database changed/);
   assert.deepEqual(JSON.parse(await fs.readFile(db,"utf8")),state);
 });
+
+test("ordinary handover also checks persisted claims, not just an empty live queue", async t => {
+  const { db, jobs } = await fixture(t);
+  const canceled = { id: "a", userId: "u", status: "canceled" };
+  const state = job => ({ studyJobs: { a: job } });
+  for (const sample of [
+    state({ status: "unrecognized" }),
+    state({ ...canceled, interruptions: ["unresolved"] }),
+    state({ ...canceled, receiptConflict: { id: "disputed" } }),
+    state({ ...canceled, batches: [{ status: "running", token: "missing" }] }),
+    state({ status: "completed", batches: [{ status: "unrecognized" }] }),
+    { studySlots: { a: { expiresAt: Date.now() + 50000 } } }
+  ]) {
+    db.local.read = async pick => pick(sample);
+    assert.equal(await jobs.drained(new Set()), false);
+  }
+  db.local.read = async pick => pick({ ...state(canceled), studySlots: { a: { expiresAt: 0 } } });
+  assert.equal(await jobs.drained(new Set()), true);
+});

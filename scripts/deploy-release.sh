@@ -23,7 +23,8 @@ for rev in "$previous" "$target"; do
     }
 done
 # Both sides must share the reviewed worker, request index and recovery format.
-git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,results,recovery,review-draft,transition}.js scripts/study-transition.js lib/problem-set.js || {
+git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
+  scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit}.js || {
   echo "Study task compatibility needs a newly verified rollback target." >&2
   exit 1
 }

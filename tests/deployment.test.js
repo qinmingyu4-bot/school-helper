@@ -6,7 +6,7 @@ const { execFileSync, spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
 const { test } = require("node:test");
 
-async function deployment(t, { compatible = true } = {}) {
+async function deployment(t, { compatible = true, changedModule } = {}) {
   const temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-deploy-")));
   let watcher;
   t.after(async () => {
@@ -47,6 +47,7 @@ async function deployment(t, { compatible = true } = {}) {
   git("add", "."); git("commit", "-qm", "Previous release");
   const previous = git("rev-parse", "HEAD");
   if (!compatible) await installTransition();
+  if (changedModule) await fs.writeFile(path.join(root, "lib", changedModule), "// incompatible fixture");
   await fs.writeFile(path.join(root, "package.json"), '{"version":"1.1.107"}');
   await fs.writeFile(path.join(root, "public/app.js"), 'const VERSION = "1.1.107";');
   git("add", "."); git("commit", "-qm", "New release");
@@ -265,5 +266,20 @@ test("explicit rollback backs up and keeps new writes, then reopens the guarded 
   assert.equal(copies.length, 2);
   const backup = copies.find(name => name.startsWith("release-" + d.previous.slice(0,12)));
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(d.backupRoot,backup,"database.json"), "utf8")), current);
+  await d.assertResumed();
+});
+
+test("a changed dispatcher blocks both switch directions before any live action", async t => {
+  const d = await deployment(t, { changedModule: "study-dispatch.js" });
+  const forward = d.run();
+  assert.notEqual(forward.status, 0);
+  assert.match(forward.stderr, /compatibility needs/);
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  d.git("switch", "--detach", d.target);
+  const back = d.rollback();
+  assert.notEqual(back.status, 0);
+  assert.match(back.stderr, /compatibility needs/);
+  assert.equal(d.git("rev-parse", "HEAD"), d.target);
+  assert.equal(await fs.readFile(d.log, "utf8"), "");
   await d.assertResumed();
 });

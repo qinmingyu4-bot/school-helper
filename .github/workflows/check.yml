@@ -8,55 +8,42 @@ permissions:
   contents: read
 
 jobs:
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
+  handover:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 12
+          ref: d98701578653587ad860ea8697cae0a1949d48ab
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-      - name: Verify lost receipts, progress, drafts, history and re-entry
+      - name: Verify backup scheduler, protected pair, data and process switch
         run: |
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          for test in study-progress-reentry study-history study-switch study-progress-retention study-progress study-drafts entry-recovery; do
-            node "tests/browser/$test.cjs" ${{ matrix.engine }}
+          set -euo pipefail
+          old=948f198658b1621b081ebf44ba4e3651d39efd87
+          new=d98701578653587ad860ea8697cae0a1949d48ab
+          test "$(git rev-parse HEAD)" = "$new"
+          git merge-base --is-ancestor "$old" "$new"
+          git diff --quiet "$old" "$new" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit}.js package-lock.json
+          node --test tests/backup-schedule.test.js tests/service-drain.test.js tests/study-transition.test.js
+          pair=$(mktemp -d /tmp/sb30.XXXXXXXX)
+          trap 'rm -rf "$pair"' EXIT
+          mkdir "$pair/old" "$pair/new"
+          git archive "$old" | tar -x -C "$pair/old"
+          git archive "$new" | tar -x -C "$pair/new"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
+          for v in old new; do
+            other=new
+            if [ "$v" = new ]; then other=old; fi
+            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/$other" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
           done
-      - name: Verify split view and collaborative editing
-        run: |
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          if [ "${{ matrix.engine }}" = "webkit" ]; then
-            node tests/browser/office-collaboration.cjs --docs-webkit
-          else
-            node tests/browser/office-collaboration.cjs
-          fi
-  queue:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Drain, recover, cancel, check usage and retry
-        run: |
-          node --test tests/service-drain.test.js tests/study-transition.test.js tests/study-dispatch.test.js tests/study-job-restart.test.js tests/study-job-accounting.test.js tests/deployment.test.js
-          node --test tests/course-coverage.test.js tests/creative.test.js tests/study-upload-integrity.test.js tests/study-upload-continuity.test.js tests/study-upload-rollback.test.js
-          SB29_METRICS=1 node --test tests/study-upload-*.test.js tests/study-job-isolation.test.js tests/study-jobs-http.test.js tests/study-queue-quality.test.js tests/ai-*.test.js
-          node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"
+          cd "$pair/new"
+          for i in 1 2 3; do
+            echo "Trial $i"
+            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
+          done

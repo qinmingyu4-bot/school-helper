@@ -16,13 +16,13 @@ const { cost } = require("../lib/ai-usage");
 const paper = { id: "doc:paper", kind: "text", name: "Exercises.txt",
   text: Array.from({ length: 20 }, (_, i) => (i + 1) + ". Convert " + (i + 1) +
     " kilometres.\n(a) Give metres.\n(b) Give centimetres.").join("\n") };
-const lesson = user => ({ id: "doc:unit", kind: "text", name: "Units.txt",
+const lesson = user => ({ id: "doc:unit-" + user, kind: "text", name: "Units.txt",
   text: "Course " + user + ". One kilometre is 1000 metres. One metre is 100 centimetres." });
 const stages = ["plan", "answer", "verify"];
 const levels = ["low", "medium", "high", "xhigh", "max"];
 
 for (const efforts of [["high"], levels]) {
-  test(efforts.length + " students: 20 questions, isolated sources, complete review and selective retries", async t => {
+  test(efforts.length + " student(s): 20 questions, isolated sources, complete review and selective retries", async t => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sb-quality-"));
     const db = new StudyBridgeDatabase();
     db.dynamo = null;
@@ -52,7 +52,10 @@ for (const efforts of [["high"], levels]) {
       };
     }
     const jobs = createStudyJobs({
-      db, index: createStudyIndex({ db }), loadSources: async job => [paper, lesson(job.userId)],
+      db, index: createStudyIndex({ db }), loadSources: async job => [paper,
+        ...(await db.listDocuments(job.userId, job.courseId)).map(doc => ({
+          id: "doc:" + doc.id, name: doc.title, text: doc.text, kind: "text", sourcePages: doc.sourcePages
+        }))],
       learningInstruction: () => "Use English.",
       saveQuestion: q => db.saveStudyMessage({ id: q.messageId, userId: q.user.id, courseId: q.course.id,
         conversationId: q.conversationId, role: "user", content: q.message, createdAt: q.createdAt, studyJobId: q.studyJobId },
@@ -90,6 +93,8 @@ for (const efforts of [["high"], levels]) {
     const created = [];
     for (const id of efforts) {
       const course = await db.createCourse({ userId: id, id: "c-" + id, name: "Units" });
+      await db.createDocument({ id: "unit-" + id, userId: id, courseId: course.id,
+        title: lesson(id).name, text: lesson(id).text }, { courseGuard: course });
       created.push(await jobs.create({ user: { id }, course, conversationId: "default", message,
         mode: "guided", thinkingEffort: id, attachments: [] }, set, "sample-request"));
     }
@@ -128,7 +133,7 @@ for (const efforts of [["high"], levels]) {
         for (const part of parts) {
           assert.equal(part.sources.length, 1);
           assert.equal(part.sources[0].ref, id + ".S1");
-          assert.equal(part.sources[0].sourceId, "doc:unit");
+          assert.equal(part.sources[0].sourceId, lesson(owner).id);
           assert.ok(view.content.includes(part.text));
         }
       }

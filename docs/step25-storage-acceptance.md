@@ -1,6 +1,6 @@
 # 第 25 步 · 查明真实存储与瓶颈 · 25C-3E 至 3F
 
-**本页仅签核隔离检验。第 25 步现场验收保持待核，未开始第 26 步。** 第 12 步继续 HOLD。保持当前存储，不调整分页、查询和备份周期。真实数据统计尚未启用，未发布两个环境，未对实际进程执行控制命令。
+**本页保留 3E–3F 当时的验收记录。最新安排见[手册 E57](engineering-remediation.md)及[第 32 步清单](final-acceptance.md)。第 25 步工程验证通过，现场待核，不阻塞独立分支的第 26 步。** 第 12 步继续 HOLD。保持当前存储，不调整分页、查询和备份周期。真实数据统计尚未启用，未发布两个环境，未对实际进程执行控制命令。
 
 ## 接续记录
 
@@ -53,4 +53,4 @@
 
 - 在全新隔离副本执行 `node --test tests/observation-integration.test.js tests/performance-observation.test.js tests/observation-http.test.js tests/storage-window-review.test.js`，再跑项目全量、网页和浏览器回归。结果依据 [3F 分支检查](https://github.com/qinmingyu4-bot/school-helper/actions?query=branch%3Acodex%2Fstep25c3f-observation-integration-20261218)，保留 5 项中风险依赖跟踪。第 29、30、32 步仍须持续回归。
 - 3E 从 `a3d57735` 起，反向重建目录树 `23da8e13`，重放回 `71312272`。3F 从 `4550fc91` 起，可放弃独立候选。只操作临时 Git 对象验证，不强推、不改原指针、不回写用户数据库。
-- 未取得真实峰平业务证据，不能关闭第 25 步。线上 PM2 保护、初次切换的实际可用性、性能预算和真实采样需独立核验。未创建新的桌面副本。PDF 与跟踪表待按 E40 起的补充记录统一回填。
+- 未取得真实峰平业务证据，不能签收现场验收项。线上 PM2 保护、初次切换的实际可用性、性能预算和真实采样需独立核验。未创建新的桌面副本。PDF 与跟踪表待按 E40 起的补充记录统一回填。

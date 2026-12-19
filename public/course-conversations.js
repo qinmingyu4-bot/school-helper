@@ -16,5 +16,35 @@
     return { ...conversation, updatedAt: message.createdAt,
       ...(firstQuestion ? { autoTitled: true, title: question ? question.slice(0, 40) + (question.length > 40 ? "…" : "") : "文件讨论" } : {}) };
   }
-  return { DEFAULT_ID, key, title, touch, visibleCourses };
+  function olderUrl(courseId, conversationId, before) {
+    return "/api/courses/" + encodeURIComponent(courseId) + "/messages?conversationId=" +
+      encodeURIComponent(conversationId) + "&before=" + encodeURIComponent(before);
+  }
+  function historyCursor(page) {
+    return typeof page?.nextBefore === "string" && /^[A-Za-z0-9_-]{1,1024}$/.test(page.nextBefore) ? page.nextBefore : "";
+  }
+  function prependHistory(current, page, before, context) {
+    const next = historyCursor(page);
+    if (!before || !Array.isArray(page?.messages) || page.messages.length > 80 || next === before ||
+        (page.nextBefore != null && !next)) return null;
+    const seen = new Set(current.map(row => row.id));
+    const earlier = [];
+    for (const row of page.messages) {
+      if (!row?.id || (row.userId && row.userId !== context.userId) ||
+          (row.courseId && row.courseId !== context.courseId) ||
+          (row.conversationId || DEFAULT_ID) !== context.conversationId) return null;
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      earlier.push(row);
+    }
+    // A server rolled back to the legacy API might return its newest page again.
+    if (!earlier.length) return null;
+    return { messages: earlier.concat(current), before: next };
+  }
+  function olderLabel(page, english) {
+    if (page.loading) return english ? "Loading earlier messages…" : "正在加载更早的消息…";
+    if (page.failed) return english ? "Retry loading earlier messages" : "重试加载更早的消息";
+    return english ? "Load earlier messages" : "加载更早的消息";
+  }
+  return { DEFAULT_ID, key, title, touch, visibleCourses, olderUrl, historyCursor, prependHistory, olderLabel };
 });

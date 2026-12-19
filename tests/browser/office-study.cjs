@@ -36,6 +36,29 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     await page.locator(".ds-toggle").click();
     assert.equal(await input.inputValue(), "Draft question");
 
+    const path = "**/api/courses/general/messages**";
+    let olderRequests = 0;
+    const row = id => ({ role: "user", content: id, id, userId: user.id, courseId: "general", conversationId: "default" });
+    const historyRoute = route => {
+      if (new URL(route.request().url()).searchParams.get("before") === "older") {
+        olderRequests++;
+        return route.fulfill({json:{messages:[row("Earlier question"), row("Recent question")]}});
+      }
+      return route.fulfill({json:{messages:[row("Recent question")], nextBefore:"older"}});
+    };
+    await page.route(path, historyRoute);
+    await page.locator(".ds-refresh").click();
+    await page.locator(".ds-older").click();
+    await page.locator(".ds-question").filter({hasText:"Earlier question"}).waitFor();
+    assert.equal(await page.locator(".ds-question").count(), 2);
+    assert.ok((await page.locator(".ds-question").first().textContent()).includes("Earlier question"));
+    assert.equal(await page.locator(".ds-older").count(), 0);
+    assert.equal(olderRequests, 1);
+    assert.equal(await input.inputValue(), "Draft question");
+    await page.unroute(path, historyRoute);
+    await page.locator(".ds-refresh").click();
+    await page.waitForFunction(() => document.querySelectorAll(".ds-question").length === 0 && !document.querySelector(".ds-refresh").disabled);
+
     let requests = 0;
     await page.route("**/api/courses/general/chat", async route => {
       const payload = route.request().postDataJSON();

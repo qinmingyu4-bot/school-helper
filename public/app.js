@@ -1238,6 +1238,7 @@
       ${upcomingBanner()}
       <section class="chat-area">
         <div class="messages" id="messages">
+          ${olderStudyControl()}
           ${state.studyHistoryError ? ui.html`<p class="course-chat-status" role="status">聊天记录暂时无法刷新，已显示的记录会保留。<button data-action="retry-study">重试加载</button></p>` : studyHistoryPending() ? ui.html`<p class="course-chat-status" role="status">正在加载聊天记录…</p>` : ""}${onboardingHtml()}${state.messages.length ? state.messages.map(messageHtml).join("") : studyHistoryPending() || state.studyHistoryError ? "" : `<div class="message ai"><b>AI</b><div>${isGeneralChat() ? ui.text("你好，有什么想问的？") : ui.text("欢迎回来。先保存课程资料，然后问我预习、复习、deadline、作业要求或模拟考试。")}</div></div>`}
         </div>
       </section>
@@ -3051,11 +3052,50 @@
     (buttons[Math.min(index, buttons.length - 1)] || dialog.querySelector('[data-action="close-course-materials"]'))?.focus({ preventScroll: true });
   }
 
+  let olderStudy = {};
+  function olderStudyControl() {
+    if (!olderStudy.before || state.studyHistoryKey !== studyReplyKey() || state.studyHistoryError) return "";
+    return `<p class="course-chat-status"><button type="button" data-action="study-older" ${olderStudy.loading || state.studyHistoryLoading ? "disabled" : ""}>${courseChats.olderLabel(olderStudy, ui.getLanguage() === "en")}</button></p>`;
+  }
+  async function loadOlderStudy(button) {
+    const page = olderStudy;
+    if (!page.before || page.loading || state.studyHistoryLoading || state.studyHistoryKey !== studyReplyKey()) return;
+    const context = { userId: state.user.id, courseId: state.activeCourseId, conversationId: state.activeConversationId };
+    const current = currentStudyVisit();
+    const applies = () => current() && page === olderStudy && state.studyHistoryKey === studyReplyKey();
+    page.loading = button.disabled = true;
+    button.textContent = courseChats.olderLabel(page, ui.getLanguage() === "en");
+    try {
+      const data = await studyRead(courseChats.olderUrl(context.courseId, context.conversationId, page.before));
+      if (!applies()) return;
+      const merged = courseChats.prependHistory(state.messages, data, page.before, context);
+      if (!merged) throw Error("History changed");
+      const chat = root.querySelector(".study-workspace .chat-area");
+      if (!chat) return;
+      const offset = chat.scrollHeight - chat.scrollTop;
+      state.messages = studyTasks ? studyTasks.mergeMessages(merged.messages) : merged.messages;
+      olderStudy = { before: merged.before };
+      rememberStudyHistory();
+      render();
+      cancelStudyFontWait?.();
+      const updated = root.querySelector(".study-workspace .chat-area");
+      if (updated) updated.scrollTop = updated.scrollHeight - offset;
+    } catch {
+      if (applies()) page.failed = true;
+    } finally {
+      page.loading = false;
+      const retry = applies() && root.querySelector('[data-action="study-older"]');
+      if (retry) {
+        retry.disabled = false;
+        retry.textContent = courseChats.olderLabel(page, ui.getLanguage() === "en");
+      }
+    }
+  }
   function rememberStudyHistory() {
     const key = studyReplyKey();
     if (state.studyHistoryKey !== key) return;
     studyHistoryCache.delete(key);
-    studyHistoryCache.set(key, { messages: [...state.messages], docs: [...state.docs] });
+    studyHistoryCache.set(key, { messages: [...state.messages], docs: [...state.docs], before: olderStudy.before });
     if (studyHistoryCache.size > 20) studyHistoryCache.delete(studyHistoryCache.keys().next().value);
   }
   // A switch may have cached these same two objects. Never match by text:
@@ -3072,6 +3112,7 @@
     const key = studyReplyKey(), saved = studyHistoryCache.get(key);
     state.messages = saved ? [...saved.messages] : [];
     state.docs = saved ? [...saved.docs] : [];
+    olderStudy = { before: saved?.before };
     state.studyHistoryKey = saved ? key : "";
     state.studyHistoryError = "";
     state.studyDocsError = false; state.studyDocsLoading = !isGeneralChat();
@@ -3380,6 +3421,7 @@
     if (historyResult.error) throw historyResult.error;
     const messagesData = historyResult.data;
     if (!Array.isArray(messagesData.messages)) throw new Error(ui.text("聊天记录暂时无法刷新，已显示的记录会保留。"));
+    olderStudy = { before: courseChats.historyCursor?.(messagesData) };
     state.messages = mergeStudyReply(messagesData.messages, activeStudyReply() || replyAtLoad);
     state.studyHistoryKey = studyReplyKey();
     state.studyHistoryLoading = false;
@@ -4211,6 +4253,7 @@
         await loadStudyMaterials(state.activeCourseId, () => state.user?.id === userId && pageLoadGeneration === generation && state.page === "study");
         return;
       }
+      if (action === "study-older") { await loadOlderStudy(button); return; }
       if (action === "retry-study") { await loadPage("study"); return; }
       if (action === "retry-study-status") { await retryStudyStatus(); return; }
       if (action === "select-course") {

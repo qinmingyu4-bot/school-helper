@@ -1,7 +1,7 @@
 name: Study entry recovery and draft retention
 on:
   push:
-    branches: ['codex/release-remediation-1.42.0-20261215', 'codex/step11a-rc-20261215', 'codex/studybridge-remediation-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta', 'codex/step17-study-progress-20261215', 'codex/step18-study-lifecycle-20261215', 'codex/steps19-21-remediation-20261216', 'codex/23g-*']
+    branches: ['codex/release-remediation-1.42.0-20261215', 'codex/step11a-rc-20261215', 'codex/studybridge-remediation-20261214', 'codex/step04-repairs-main', 'codex/step04-repairs-beta', 'codex/step07-progress-main', 'codex/step07-progress-beta', 'codex/step17-study-progress-20261215', 'codex/step18-study-lifecycle-20261215', 'codex/steps19-21-remediation-20261216', 'codex/23g-*', 'codex/step26-conversation-history-20261219']
     paths:
       - '.github/workflows/entry-recovery.yml'
       - 'public/**'
@@ -14,6 +14,7 @@ on:
       - 'tests/browser/first-open.cjs'
       - 'tests/browser/grade-recovery.cjs'
       - 'tests/browser/study-switch.cjs'
+      - 'tests/browser/study-history.cjs'
       - 'tests/browser/study-progress.cjs'
       - 'tests/browser/study-progress-reentry.cjs'
       - 'tests/browser/study-progress-retention.cjs'
@@ -66,6 +67,8 @@ jobs:
           done
       - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
       - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Check earlier messages and delayed course switches
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-history.cjs ${{ matrix.engine }}
       - name: Verify course navigation, attachment ownership and delayed conversation creation
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/study-switch.cjs ${{ matrix.engine }}
       - name: Check delayed acknowledgements when reopening the same course

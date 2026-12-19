@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Conversation history (26)
+
+- Load the newest 80 messages per conversation and fetch earlier pages on demand in Study and the SB Docs split view. Keep drafts, the reading position and in-progress replies when older messages arrive.
+- Scope legacy attachment reads to the displayed page, preserve bulk reads for AI and leave full archive and search access intact. Support the previous history path via STUDYBRIDGE_HISTORY_PAGING=off.
+
 ## Unreleased — Request diagnostics (24)
 
 - Keep the existing error response shape and give a safe recovery hint for unexpected server failures. Correlate request IDs, background attempts and existing AI cost entries without logging content or passing client IDs through.

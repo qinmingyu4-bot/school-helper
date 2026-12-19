@@ -123,7 +123,8 @@
     const notice = message => { find(".ds-notice").textContent = message || ""; };
     let host, workspace, project, observer, size, wanted, destroyed = false;
     let context, loaded = false, busy = false, running, quote, messages = [], version = 0, ready = false;
-    let reading, lastRead, reconcile = false;
+    let reading, lastRead, reconcile = false, older = {};
+    const historyPages = w.StudyBridgeCourseConversations;
     const live = () => !destroyed && host?.isConnected;
     const tasks = w.StudyBridgeStudyTasks.create({ request: ctx.taskRequest, getContext: () => context,
       visible: () => live() && !panel.hidden,
@@ -147,6 +148,8 @@
       course.disabled = thread.disabled = find(".ds-refresh").disabled = !!running || busy;
       find(".ds-cite").disabled = !ready || !!running;
       input.disabled = !ready || !!running;
+      const more = log.querySelector(".ds-older");
+      if (more) more.disabled = !ready || !!running || busy || !!older.loading;
       send.disabled = busy || (!ready && !active && !running);
       const stop = running || active;
       send.textContent = stop ? "■" : "↑";
@@ -239,10 +242,48 @@
       return body;
     }
 
+    async function loadOlder() {
+      if (!ready || !context || running || busy || older.loading || !older.before || panel.hidden) return;
+      const page = older, owner = context, visit = version;
+      const current = () => live() && !panel.hidden && owner === context && page === older && visit === version;
+      const button = log.querySelector(".ds-older");
+      page.loading = button.disabled = true;
+      button.textContent = historyPages.olderLabel(page, w.StudyBridgeI18n.getLanguage() === "en");
+      try {
+        const data = await ctx.read(historyPages.olderUrl(owner.courseId, owner.conversationId, page.before));
+        if (!current() || !ready || running || busy) return;
+        const merged = historyPages.prependHistory(messages, data, page.before, owner);
+        if (!merged) throw Error("History changed");
+        const offset = log.scrollHeight - log.scrollTop;
+        older = { before: merged.before };
+        messages = merged.messages;
+        renderHistory();
+        log.scrollTop = log.scrollHeight - offset;
+      } catch {
+        if (current()) page.failed = true;
+      } finally {
+        page.loading = false;
+        const retry = current() && log.querySelector(".ds-older");
+        if (retry) {
+          retry.textContent = historyPages.olderLabel(page, w.StudyBridgeI18n.getLanguage() === "en");
+          controls();
+        }
+      }
+    }
+
     function renderHistory(bottom = false) {
       const follow = bottom || log.scrollHeight - log.scrollTop - log.clientHeight < 48;
       const top = log.scrollTop;
       log.replaceChildren();
+      if (older.before) {
+        const button = document.createElement("button");
+        button.className = "ds-older";
+        button.type = "button";
+        button.textContent = historyPages.olderLabel(older, w.StudyBridgeI18n.getLanguage() === "en");
+        button.disabled = !!older.loading || !!running || busy || !ready;
+        button.onclick = loadOlder;
+        log.append(button);
+      }
       for (const m of tasks.mergeMessages(messages)) bubble(m);
       log.scrollTop = follow ? log.scrollHeight : top;
     }
@@ -261,6 +302,7 @@
       const revision = tasks.revision();
       if (!same) {
         messages = [];
+        older = {};
         input.value = "";
         showQuote(null);
         log.replaceChildren();
@@ -307,6 +349,7 @@
         if (!Array.isArray(history?.messages)) throw Error(t("请刷新对话。", "Refresh chat."));
         context = { userId, courseId: selected, conversationId };
         messages = history.messages;
+        older = { before: historyPages?.historyCursor?.(history) };
         const key = draftKey();
         input.value = drafts.get(key) || "";
         showQuote(quotes.get(key));
@@ -494,6 +537,10 @@
         loaded = true;
         void load(ctx.courseId || general, ctx.conversationId, true);
       } else if (!value) {
+        if (older.loading) {
+          older = { before: older.before };
+          if (!running) renderHistory();
+        }
         if (reading) version++;
         if (running || busy || tasks.active()) reconcile = true;
         tasks.pause();
@@ -520,6 +567,7 @@
         reading = lastRead = null;
         ready = loaded = reconcile = false;
         messages = [];
+        older = {};
         log.replaceChildren();
         if (preview.open) preview.close();
         targets.clear();

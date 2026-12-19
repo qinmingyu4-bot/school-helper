@@ -17,14 +17,15 @@ esac
 # later request IDs. Do not attempt to install over it, even if the queue is empty.
 for rev in "$previous" "$target"; do
   git cat-file -e "$rev:lib/study-transition.js" &&
-    git cat-file -e "$rev:scripts/study-transition.js" || {
+    git cat-file -e "$rev:scripts/study-transition.js" &&
+    git grep -qF 'studyTransition.acknowledgeStop(__dirname)' "$rev" -- server.js || {
       echo "Incompatible Study rollback target. Keep the current service running." >&2
       exit 1
     }
 done
 # Both sides must share the reviewed worker, request index and recovery format.
 git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
-  scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit}.js || {
+  scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js || {
   echo "Study task compatibility needs a newly verified rollback target." >&2
   exit 1
 }
@@ -42,7 +43,7 @@ recover() {
   if [ "$result" -ne 0 ] && [ "$restore_needed" -eq 1 ]; then
     echo "Release failed; restoring previous application code without restoring or deleting user data."
     if [ "$candidate_started" -eq 1 ]; then
-      if ! pm2 stop studybridge; then
+      if ! node "$staging/candidate/scripts/study-transition.js" stop-candidate "$PWD" "$target"; then
         echo "Could not stop the candidate; retained the rollback files at $staging." >&2
         exit "$result"
       fi
@@ -101,8 +102,13 @@ backup="$(mktemp -d "$backup_root/release-${target:0:12}-XXXXXXXX")"
 printf '%s\n' "$previous" > "$backup/previous-commit.txt"
 
 # Pause writes for a consistent backup of the database and authored files.
+if ! node "$staging/candidate/scripts/study-transition.js" stop "$PWD" "$target"; then
+  # Neither resume admission nor risk another process on an uncertain exit.
+  trap - EXIT
+  echo "Shutdown not confirmed. Keep admission paused and inspect the writer. Retained $staging." >&2
+  exit 1
+fi
 restore_needed=1
-pm2 stop studybridge
 # A stalled copy must trigger the existing EXIT recovery before installing code.
 node - "$backup_tool" "$PWD" "$backup" "$previous" "$target" <<'BACKUP'
 const { spawnSync } = require("node:child_process");

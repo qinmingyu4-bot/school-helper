@@ -30,6 +30,7 @@ async function deployment(t, { compatible = true, changedModule } = {}) {
   await fs.writeFile(path.join(root, "package.json"), '{"version":"1.1.106"}');
   await fs.writeFile(path.join(root, "public/app.js"), 'const VERSION = "1.1.106";');
   await fs.mkdir(path.join(root, "lib"));
+  await fs.copyFile(path.join(__dirname, "../server.js"), path.join(root, "server.js"));
   async function installTransition() {
     for (const directory of ["lib", "scripts"]) {
       await fs.copyFile(path.join(__dirname, "..", directory, "study-transition.js"), path.join(root, directory, "study-transition.js"));
@@ -75,14 +76,34 @@ if (['stop', 'restart', 'save'].includes(process.argv[2])) {
   const owner = fs.readFileSync(process.env.DEPLOY_TEST_ROOT+'/.study-transition/release', 'utf8');
   if (owner !== process.env.DEPLOY_TEST_TARGET) process.exit(1);
 }
+const stopped = process.env.DEPLOY_TEST_LOG + '.stopped';
+const active = process.env.DEPLOY_TEST_LOG + '.activated';
+if (process.argv[2] === 'restart') {
+  fs.rmSync(stopped, {force:true});
+  fs.writeFileSync(active, '1');
+}
+if (process.argv[2] === 'stop') {
+  const folder = process.env.DEPLOY_TEST_ROOT + '/.study-transition/';
+  const pid = process.env.DEPLOY_TEST_PID;
+  const token = fs.readFileSync(folder + 'stop.' + pid, 'utf8');
+  fs.writeFileSync(stopped, '1');
+  if (!process.env.DEPLOY_MISSING_RECEIPT && !(process.env.DEPLOY_FAILED_CANDIDATE_STOP && fs.existsSync(active))) {
+    fs.writeFileSync(folder + token + '.' + pid, 'drained-v1', {flag:'wx', mode:0o600});
+  }
+}
 if (process.argv[2] === 'stop' && process.env.DEPLOY_TEST_LATE_FAILURE) {
   fs.writeFileSync(process.env.DEPLOY_TEST_ROOT+'/.data/database.json', 'corrupt after preflight');
 }
 if (process.argv[2] === 'jlist') {
   const app = {name:'studybridge', pid:Number(process.env.DEPLOY_TEST_PID), pm2_env:{
-    pm_cwd:process.env.DEPLOY_TEST_ROOT, status:'online', exec_mode:'fork_mode', kill_timeout:35000,
+    pm_cwd:process.env.DEPLOY_TEST_ROOT, status:'online', exec_mode:'fork_mode', kill_timeout:process.env.DEPLOY_SHORT_TIMEOUT ? 1000 : 35000,
     env:{STUDYBRIDGE_DB:'local',LOCAL_DB_FILE:'.data/database.json',PORT:'3000'}
   }};
+  if (fs.existsSync(stopped)) {
+    app.pid = 0;
+    app.pm2_env.status = 'stopped';
+    app.pm2_env.exit_code = process.env.DEPLOY_EXIT_ERROR ? 1 : 0;
+  }
   console.log(JSON.stringify(process.env.DEPLOY_TWO_PROCESSES ? [app, app] : [app]));
 }
 `, { mode: 0o700 });
@@ -143,8 +164,8 @@ test("deployment backs up private data before installing the exact release and r
   assert.equal(manifest.mode, "local");
   assert.equal(await fs.readFile(path.join(backup, "environment.env"), "utf8"), "SESSION_SECRET=fixture-only\n");
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(backup, "database.json"), "utf8")), JSON.parse(d.data));
-  // Preflight, two hold PID checks, stopped backup and two resume PID checks.
-  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nprepare notes converter\njlist\njlist\njlist\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\njlist\njlist\n");
+  // Preflight, hold, before/after shutdown, stopped backup and resume checks.
+  assert.equal(await fs.readFile(d.log, "utf8"), "prepare dependencies\nprepare notes converter\njlist\njlist\njlist\njlist\nstop studybridge\njlist\njlist\nrestart studybridge --update-env\nsave\njlist\njlist\n");
   await d.assertResumed();
   assert.equal((await fs.readdir(d.root)).some(name => name.startsWith(".studybridge-deploy.")), false);
 });
@@ -207,7 +228,7 @@ test("failure after preflight restarts the previous version without installing n
   assert.notEqual(result.status, 0);
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), "corrupt after preflight");
-  assert.match(await fs.readFile(d.log, "utf8"), /stop studybridge\njlist\nrestart studybridge --update-env\nsave\njlist\njlist\n$/);
+  assert.match(await fs.readFile(d.log, "utf8"), /stop studybridge\njlist\njlist\nrestart studybridge --update-env\nsave\njlist\njlist\n$/);
   await d.assertResumed();
 });
 
@@ -226,7 +247,7 @@ test("failed startup verification rolls back code while preserving user data and
   assert.equal(await fs.readFile(path.join(d.root, "node_modules/previous-marker"), "utf8"), "installed");
   const calls = await fs.readFile(d.log, "utf8");
   assert.equal(calls.split("prepare dependencies\n").length - 1, 1);
-  assert.match(calls, /restart studybridge --update-env\nstop studybridge\nrestart studybridge --update-env\nsave\njlist\njlist\n$/);
+  assert.match(calls, /restart studybridge --update-env\njlist\nstop studybridge\njlist\nrestart studybridge --update-env\nsave\njlist\njlist\n$/);
   assert.equal(calls.split("restart studybridge --update-env").length - 1, 2);
   await d.assertResumed();
 });
@@ -282,4 +303,39 @@ test("a changed dispatcher blocks both switch directions before any live action"
   assert.equal(d.git("rev-parse", "HEAD"), d.target);
   assert.equal(await fs.readFile(d.log, "utf8"), "");
   await d.assertResumed();
+});
+
+test("a supervisor timeout shorter than the drain budget blocks before service interruption", async t => {
+  const d = await deployment(t);
+  const result = d.run({DEPLOY_SHORT_TIMEOUT:"yes"});
+  assert.ok(result.status > 0);
+  assert.doesNotMatch(await fs.readFile(d.log,"utf8"), /stop |restart /);
+  assert.equal(d.git("rev-parse","HEAD"), d.previous);
+  await d.assertResumed();
+});
+
+test("a successful supervisor command alone cannot start the new writer", async t => {
+  for (const flag of ["DEPLOY_MISSING_RECEIPT","DEPLOY_EXIT_ERROR"]) {
+    const d = await deployment(t);
+    const result = d.run({[flag]:"yes"});
+    assert.ok(result.status > 0);
+    assert.match(result.stderr, /Shutdown not confirmed/);
+    assert.doesNotMatch(await fs.readFile(d.log,"utf8"), /restart |save/);
+    assert.equal(d.git("rev-parse","HEAD"), d.previous);
+    assert.equal(await fs.readFile(path.join(d.root,".study-transition/release"),"utf8"), d.target);
+    const [backup] = await fs.readdir(d.backupRoot);
+    assert.deepEqual(await fs.readdir(path.join(d.backupRoot,backup)), ["previous-commit.txt"]);
+    assert.equal(await fs.readFile(path.join(d.root,".data/database.json"),"utf8"), d.data);
+  }
+});
+
+test("failed probe cannot restart the predecessor over an unconfirmed candidate", async t => {
+  const d = await deployment(t);
+  const result = d.run({DEPLOY_TEST_BAD_HEALTH:"yes",DEPLOY_FAILED_CANDIDATE_STOP:"yes"});
+  assert.ok(result.status > 0);
+  assert.match(result.stderr, /Could not stop the candidate/);
+  assert.equal(d.git("rev-parse","HEAD"), d.target);
+  assert.equal((await fs.readFile(d.log,"utf8")).split("restart studybridge").length - 1, 1);
+  assert.equal(await fs.readFile(path.join(d.root,".study-transition/release"),"utf8"), d.target);
+  assert.ok(JSON.parse(await fs.readFile(path.join(d.root,".data/database.json"),"utf8")).users.alice.savedDuringRelease);
 });

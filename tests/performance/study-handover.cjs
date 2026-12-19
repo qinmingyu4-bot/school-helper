@@ -13,7 +13,7 @@ const { root, recoveryRoot } = require("../helpers/rollback-root");
 const { backupRelease } = require("../../scripts/release-backup");
 const { verifyBootstrap } = require("../../scripts/verify-study-bootstrap");
 const { restore } = require("../../lib/local-backup");
-const { transition } = require("../../scripts/study-transition");
+const { transition, stopWriter } = require("../../scripts/study-transition");
 const { directory, paused } = require("../../lib/study-transition");
 const stamp = () => performance.now();
 const elapsed = start => Math.round(stamp() - start);
@@ -81,6 +81,17 @@ async function run() {
     assert.equal(signal, null);
     assert.equal(code, 0, "old writer must drain before activation");
   }
+  async function stopHeld(tag, candidate = false) {
+    let exited = false;
+    await stopWriter(current, tag, candidate, {
+      getPid() { return proc.pid; },
+      async stop() { await stop(); exited = true; },
+      inspect() {
+        assert.ok(exited && !proc);
+        return {pid:0, pm2_env:{status:"stopped",exit_code:0}};
+      }
+    });
+  }
   async function transfer(folder) {
     assert.equal(proc, undefined);
     assert.equal(paused(current), true);
@@ -125,7 +136,7 @@ async function run() {
     const receipts = rows(before);
     assert.ok(receipts.length > 0 && receipts.every(r => r.status !== "pending"));
     const downtime = stamp();
-    await stop();
+    await stopHeld(to);
     times.exit = elapsed(downtime);
     const archive = path.join(tmp, "backup-" + name), restored = path.join(tmp, "restore-" + name);
     const tick = stamp();
@@ -146,7 +157,7 @@ async function run() {
     assert.equal(paused(dest), true);
     if (fail) {
       const back = stamp();
-      await stop();
+      await stopHeld(to, true);
       await transfer(source);
       await start(source);
       times.fallback = elapsed(back);

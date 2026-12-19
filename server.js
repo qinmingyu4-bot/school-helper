@@ -3897,7 +3897,7 @@ const directMessageReadMatch = url.pathname.match(/^\/api\/classmates\/([^/]+)\/
       }
       const page = await require("./lib/message-history").messagePage(db, user.id, courseId, conversationId, url.searchParams.get("before"));
       const messages = await displayAttachments(user.id, courseId, page.messages);
-      return sendJson(res, 200, { messages, nextBefore: page.nextBefore });
+      return sendJson(res, 200, page.nextBefore ? { messages, nextBefore: page.nextBefore } : { messages });
     }
     if (child === "study-source" && childId && method === "GET") {
       res.setHeader("Cache-Control", "private, no-store");

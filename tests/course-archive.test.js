@@ -105,7 +105,7 @@ test("archived course history reads materials, original PDFs and more than 80 me
   assert.ok(recent.nextBefore);
   const olderUrl = pageUrl + "&before=" + encodeURIComponent(recent.nextBefore);
   const older = await (await req(olderUrl)).json();
-  assert.equal(older.nextBefore, null);
+  assert.deepEqual(Object.keys(older), ["messages"]);
   assert.deepEqual([...older.messages, ...recent.messages].map(row => row.id), Array.from({ length: 85 }, (_, i) => "m" + i));
   assert.equal((await req(olderUrl, foreign)).status, 404);
   assert.equal((await req(pageUrl + "&before=invalid")).status, 400);

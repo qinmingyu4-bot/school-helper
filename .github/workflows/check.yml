@@ -25,5 +25,87 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: bash -n scripts/deploy-release.sh
+      - name: Step 27 isolated storage measurements
+        if: github.ref_name == 'codex/step27-storage-decision-20261219'
+        timeout-minutes: 6
+        run: |
+          set -eu
+          node --version
+          node tests/performance/storage-baseline.cjs --flows
+          for repeat in 1 2 3
+          do
+            node tests/performance/storage-baseline.cjs --segments
+          done
+          node <<'NODE'
+          "use strict";
+          const assert = require("node:assert/strict");
+          const fs = require("node:fs/promises");
+          const path = require("node:path");
+          const os = require("node:os");
+          global.fetch = require("node:net").Socket.prototype.connect = () => { throw Error("offline only"); };
+          const { LocalStore } = require("./lib/local-store");
+          const { StudyBridgeDatabase } = require("./lib/database");
+          const { messagePage } = require("./lib/message-history");
+          const stats = a => {
+            const b = a.slice().sort((a,b) => a-b);
+            return { n:b.length, p50:+b[Math.ceil(b.length*.5)-1].toFixed(4), p95:+b[Math.ceil(b.length*.95)-1].toFixed(4) };
+          };
+          async function measure() {
+            const tmp = await fs.mkdtemp(path.join(os.tmpdir(),"step27-history-"));
+            try {
+              const live = path.join(tmp,"active.json"), snapshot = path.join(tmp,"copy.json"), restored = path.join(tmp,"restored.json");
+              const open = file => Object.assign(Object.create(StudyBridgeDatabase.prototype), { mode:"local", dynamo:null, local:new LocalStore(file) });
+              const db = open(live), scope=["alice","course","default"];
+              const row = (id, owner) => ({ id, userId:owner, courseId:"course", role:"user", content:"x".repeat(128),
+                createdAt:"2026-01-01T12:00:00.000Z", conversationId:"default" });
+              await db.local.write(s => {
+                for(let i=0;i<161;i++) s.messages["a"+i] = row("a"+i,"alice");
+                for(let i=0;i<1600;i++) s.messages["b"+i] = row("b"+i,"bob");
+              });
+              await fs.copyFile(live,snapshot);
+              const legacy = () => db.listMessages("alice","course",80,"default");
+              const first = () => messagePage(db,...scope);
+              const expected = await legacy();
+              const times = {legacy:[],afterWrite:[],warm:[]};
+              for(let i=0;i<32;i++) {
+                await db.local.write(s => { s.messages.b0.content = "unrelated-"+i; });
+                const measureOne = async name => {
+                  const start = performance.now();
+                  const value = name === "legacy" ? await legacy() : (await first()).messages;
+                  const elapsed = performance.now()-start;
+                  assert.deepEqual(value,expected);
+                  if(i>=2) times[name].push(elapsed);
+                };
+                for(const name of i%2 ? ["legacy","afterWrite","warm"] : ["afterWrite","warm","legacy"]) await measureOne(name);
+              }
+              const beforeFailure = await fs.readFile(live);
+              await assert.rejects(db.local.write(s=>{s.messages.a0.content="never-visible"; throw Error("synthetic");}),/synthetic/);
+              assert.deepEqual(await fs.readFile(live),beforeFailure);
+              assert.equal((await first()).messages.length,80);
+              await db.local.write(s => {s.messages.a161=row("a161","alice");});
+              await fs.copyFile(snapshot,restored);
+              assert.deepEqual(await fs.readFile(snapshot),await fs.readFile(restored));
+              for (const [file,n] of [[restored,161],[live,162]]) {
+                const reopened = open(file);
+                const all = await reopened.listMessages("alice","course",Infinity,"default");
+                let cursor = null, result = [];
+                do {
+                  const page = await messagePage(reopened,...scope,cursor);
+                  result = page.messages.concat(result);
+                  cursor = page.nextBefore;
+                } while(cursor);
+                assert.deepEqual(result,all);
+                assert.equal(all.length,n);
+                assert.equal(all.at(-1).id,"a"+(n-1));
+                assert.equal(all[0].content,"x".repeat(128));
+                const other = await reopened.listMessages("bob","course",Infinity,"default");
+                assert.equal(other.length,1600);
+                assert.equal(other[0].content,file===live?"unrelated-31":"x".repeat(128));
+              }
+              console.log("SB27-READ "+JSON.stringify({units:"ms",synthetic:true,results:Object.fromEntries(Object.entries(times).map(([k,a])=>[k,stats(a)])),restored:161,current:162,isolated:1600}));
+            } finally { await fs.rm(tmp,{recursive:true,force:true}); }
+          }
+          measure().catch(e=>{ console.error(e); process.exitCode=1; });
+          NODE
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high

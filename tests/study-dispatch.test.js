@@ -85,3 +85,57 @@ test("plans becoming dispatchable during a poll cannot jump the existing queue",
   await jobs.tick();
   assert.deepEqual(started, ["j3", "j1"]);
 });
+
+for (const afterWrite of [false, true]) {
+  test("settlement failure " + (afterWrite ? "after" : "before") + " saving a reply isolates retries", async t => {
+    const ref = "STUDYRESULT#j1#b1";
+    const item = { ...queued("a", 1), status: "running", assistantId: "reply-1",
+      questions: [{ id: "q1", number: "1", parts: ["answer"] }],
+      batches: [{ id: "b1", status: "done", allIds: ["q1"], questionIds: [], results: [ref] }] };
+    let now = 0, writes = 0, reported = 0;
+    const { db, jobs, started } = await fixture(t, [item, queued("b", 2)], {
+      now: () => now, reportOutcome() { reported++; },
+      async finalize(job, content) {
+        writes++;
+        if (writes < 3 && !afterWrite) throw new Error("simulated offline write");
+        await db.saveStudyMessage({ userId: job.userId, courseId: job.courseId, conversationId: "default",
+          id: job.assistantId, role: "assistant", studyJobId: job.id, content, createdAt: job.createdAt }, { jobGuard: job });
+      }
+    });
+    const update = db.updateStudyJob.bind(db);
+    db.updateStudyJob = async (...args) => {
+      if (afterWrite && args[2] === item.id && writes < 3) throw new Error("simulated status write failure");
+      return update(...args);
+    };
+    await db.writeMaterial("a", item.courseId, ref, { answers: [{ id: "q1", number: "1", parts: [
+      { id: "answer", status: "done", text: "Previously reviewed", sources: [] }] }] });
+    const read = () => jobs.get("a", item.courseId, item.id);
+    for (const [time, count] of [[0, 1], [999, 1], [1000, 2], [2999, 2]]) {
+      now = time;
+      await jobs.tick();
+      assert.equal(writes, count);
+      assert.deepEqual(started, ["j2"]);
+      assert.deepEqual((await read()).batches, item.batches);
+      assert.equal((await read()).status, "running");
+      assert.ok(jobs.health().lastFailure);
+      assert.equal(reported, 0);
+    }
+    now = 3000;
+    await jobs.tick();
+    await jobs.tick();
+    assert.equal((await read()).status, "completed");
+    assert.equal(writes, 3);
+    assert.equal(reported, 1);
+    const replies = await db.listMessages("a", item.courseId, 10, "default");
+    assert.equal(replies.length, 1);
+    assert.match(replies[0].content, /Previously reviewed/);
+    assert.ok(jobs.health().lastSuccess);
+  });
+}
+
+test("a queue-wide read failure still rejects the poll and alarms", async t => {
+  const { db, jobs } = await fixture(t, []);
+  db.pendingStudyJobs = async () => { throw new Error("queue offline"); };
+  await assert.rejects(jobs.tick(), /queue offline/);
+  assert.ok(jobs.health().lastFailure);
+});

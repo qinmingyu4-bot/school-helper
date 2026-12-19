@@ -267,3 +267,91 @@ for (const streaming of [false, true]) test("tracing preserves duplicate protect
   assert.equal(guard.blocked.duplicate, 1);
   assert.equal(guard.spent, 0);
 });
+
+for (const [kind, ok] of [["done-only", false], ["truncated", false], ["tool_calls", false], ["stop", true], ["responses", true]]) {
+  test("36% allowance, two successive streams: " + kind, async t => {
+    const db = await fixture(t), now = () => Date.parse(date + "T12:00:00Z");
+    await db.createUser({ id: "alice", email: "alice@example.test" });
+    const responses = kind === "responses";
+    let calls = 0;
+    const costs = createAiCosts({ db, now, env: {}, request: async u => {
+      if (u.endsWith("/input_tokens")) return Response.json({ input_tokens: 100 });
+      calls++;
+      assert.ok((await usage.status("alice")).pendingUsd > 0);
+      const packets = responses ? [
+        { type: "response.output_text.delta", delta: "part" },
+        { type: "response.completed", response: { status: "completed", usage: { input_tokens: 100, output_tokens: 20 } } }
+      ] : [
+        { choices: [{ delta: { content: "part" } }] },
+        ...(["stop", "tool_calls"].includes(kind) ? [{ choices: [{ finish_reason: kind }] }] : []),
+        { choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } }
+      ];
+      const text = packets.map(v => "data: " + JSON.stringify(v) + "\n\n").join("");
+      return new Response(text + (responses || kind === "truncated" ? "" : "data: [DONE]\n\n"));
+    } });
+    const usage = createAiUsage({ db, now, request: (u, o, meta) => costs.fetch(u, o, { ...meta, userId: "alice", source: "study" }) });
+    await usage.settle(await usage.reserve("alice", 320000), 320000);
+    const initial = await usage.status("alice");
+    assert.equal(initial.remainingUsd / initial.limitUsd, 0.36);
+    for (let n = 1; n <= 2; n++) {
+      const response = await usage.run("alice", () => usage.fetch(responses ? url : "https://api.openai.com/v1/chat/completions", {
+        method: "POST", requireReportedUsage: true,
+        body: JSON.stringify({ model: "gpt-6-luna", stream: true,
+          ...(responses ? { input: "sample" } : { messages: [{ role: "user", content: "sample" }] }) })
+      }));
+      assert.match(await response.text(), /part/);
+      const balance = await usage.status("alice"), report = await costs.report(date, date, "alice");
+      assert.equal(Math.round(balance.usedUsd * 1e6), 320000 + (ok ? 20 * n : 0));
+      assert.equal(balance.pendingUsd, 0);
+      assert.equal(balance.estimatedUsd, 0);
+      assert.equal(report.calculatedUsd, 20 * n / 1e6);
+      assert.equal(report.failedUsd, ok ? 0 : 20 * n / 1e6);
+      assert.equal(report.requests, n);
+      assert.equal(report.pendingRequests, 0);
+      assert.equal(report.unknownRequests, 0);
+      assert.equal(Object.keys((await db.getAiCostControl("guard:" + date)).holds).length, 0);
+      assert.equal(calls, n);
+    }
+  });
+}
+
+test("stream termination requires a matching completion, and failures stay terminal", () => {
+  const { streamResult } = require("../lib/ai-provider-result");
+  const stop = { choices: [{ finish_reason: "stop" }] };
+  const tool = { choices: [{ finish_reason: "tool_calls" }] };
+  const done = "[DONE]";
+  const failed = (items, options) => {
+    const state = streamResult(options);
+    for (const item of items) state.line("data:" + (item === done ? done : JSON.stringify(item)));
+    return state.failed;
+  };
+  assert.equal(failed([stop, done]), false);
+  assert.equal(failed([done, stop]), true);
+  assert.equal(failed([tool, done]), true);
+  assert.equal(failed([tool, done], { tools: [{ type: "function" }] }), false);
+  assert.equal(failed([{ choices: [{}, { finish_reason: "stop" }] }, done]), true);
+  assert.equal(failed([{ choices: [{ finish_reason: "length" }] }, stop, done]), true);
+  assert.equal(failed([{ type: "response.incomplete" }, { type: "response.completed", response: { status: "completed" } }]), true);
+  assert.equal(failed([{ type: "response.web_search_call.completed" }, done]), true);
+});
+
+test("a large input can be rejected at 36% before dispatch, without a charge or pending hold", async t => {
+  const db = await fixture(t), now = () => Date.parse(date + "T12:00:00Z");
+  await db.createUser({ id: "alice", email: "alice@example.test" });
+  let counts = 0;
+  const usage = createAiUsage({ db, now, request: async endpoint => {
+    assert.ok(endpoint.endsWith("/input_tokens"), "must stop before dispatch");
+    counts++;
+    return Response.json({ input_tokens: 2000000 });
+  } });
+  await usage.settle(await usage.reserve("alice", 320000), 320000);
+  const initial = await usage.status("alice");
+  assert.equal(initial.remainingUsd / initial.limitUsd, 0.36);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(usage.run("alice", () => usage.fetch(url, {
+      method: "POST", body: JSON.stringify({ model: "gpt-6-luna", stream: true, input: "synthetic large input" })
+    })), { statusCode: 429, usageError: true });
+    assert.deepEqual(await usage.status("alice"), initial);
+  }
+  assert.equal(counts, 2);
+});

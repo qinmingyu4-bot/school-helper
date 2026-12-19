@@ -4,6 +4,7 @@
 
 - Load the newest 80 messages per conversation and fetch earlier pages on demand in Study and the SB Docs split view. Keep drafts, the reading position and in-progress replies when older messages arrive.
 - Scope legacy attachment reads to the displayed page, preserve bulk reads for AI and leave full archive and search access intact. Support the previous history path via STUDYBRIDGE_HISTORY_PAGING=off.
+- Treat a transport terminator without reply completion as an interrupted stream. Release the user's allowance hold while retaining reported provider cost. Keep explicit function-tool flows and normal responses intact.
 
 ## Unreleased — Request diagnostics (24)
 

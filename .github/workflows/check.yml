@@ -8,45 +8,60 @@ permissions:
   contents: read
 
 jobs:
-  handover:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 12
+          fetch-depth: 1
           ref: 1c8d2c28f3aea1986e99d8e2c0921938a6498e9c
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Verify backup scheduler, protected pair, data and process switch
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Verify lost receipts, progress, drafts, history and re-entry
         run: |
-          set -euo pipefail
-          old=f4f067a473a9119b2eb405bb08ea303eb0d4b4b7
-          new=1c8d2c28f3aea1986e99d8e2c0921938a6498e9c
-          test "$(git rev-parse HEAD)" = "$new"
-          git merge-base --is-ancestor "$old" "$new"
-          git diff --quiet "$old" "$new" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js package-lock.json
-          node --test tests/deployment.test.js tests/backup-schedule.test.js tests/service-drain.test.js tests/study-transition.test.js
-          pair=$(mktemp -d /tmp/sb30.XXXXXXXX)
-          trap 'rm -rf "$pair"' EXIT
-          mkdir "$pair/old" "$pair/new"
-          git archive "$old" | tar -x -C "$pair/old"
-          git archive "$new" | tar -x -C "$pair/new"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
-          for v in old new; do
-            other=new
-            if [ "$v" = new ]; then other=old; fi
-            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/$other" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          for test in study-progress-reentry study-history study-switch study-progress-retention study-progress study-drafts entry-recovery; do
+            node "tests/browser/$test.cjs" ${{ matrix.engine }}
           done
-          cd "$pair/new"
-          for i in 1 2 3; do
-            echo "Trial $i"
-            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
-          done
+      - name: Verify split view and collaborative editing
+        run: |
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          if [ "${{ matrix.engine }}" = "webkit" ]; then
+            node tests/browser/office-collaboration.cjs --docs-webkit
+          else
+            node tests/browser/office-collaboration.cjs
+          fi
+  queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+          ref: 1c8d2c28f3aea1986e99d8e2c0921938a6498e9c
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Drain, recover, cancel, check usage and retry
+        run: |
+          node --test tests/service-drain.test.js tests/study-transition.test.js tests/study-dispatch.test.js tests/study-job-restart.test.js tests/study-job-accounting.test.js tests/deployment.test.js
+          node --test tests/course-coverage.test.js tests/creative.test.js tests/study-upload-integrity.test.js tests/study-upload-continuity.test.js tests/study-upload-rollback.test.js
+          SB29_METRICS=1 node --test tests/study-upload-*.test.js tests/study-job-isolation.test.js tests/study-jobs-http.test.js tests/study-queue-quality.test.js tests/ai-*.test.js
+          node tests/performance/study-job-baseline.cjs > "$RUNNER_TEMP/ai-baseline.json"
   supervisor:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -81,6 +96,11 @@ jobs:
           http.Server.prototype.listen = function(port,host,done){return listen.call(this,0,"127.0.0.1",done);};
           require(process.cwd()+"/tests/fixtures/echo-ai");
           require(process.cwd()+"/server");
+          // Simulate abrupt loss only inside this throwaway synthetic child.
+          if (require('node:fs').existsSync(process.cwd()+"/interrupt-next-stop")) {
+            process.removeAllListeners('SIGINT');
+            process.once('SIGINT', () => process.kill(process.pid, 'SIGKILL'));
+          }
           NODE
           pm2 start "$parent/app.cjs" --name studybridge --cwd "$PWD" --kill-timeout 35000 > /dev/null
           show_status() {
@@ -91,7 +111,15 @@ jobs:
           node scripts/study-transition.js stop "$PWD" "$tag" || { show_status; exit 1; }
           show_status
           test -d .study-transition
+          touch interrupt-next-stop
           pm2 restart studybridge > /dev/null
           timeout 30s node scripts/study-transition.js resume "$PWD" "$tag"
           test ! -e .study-transition
           echo 'SB30 isolated PM2 drain, stop and restart confirmed'
+          timeout 30s node scripts/study-transition.js hold "$PWD" "$tag"
+          if node scripts/study-transition.js stop "$PWD" "$tag"; then echo 'incorrectly accepted forced termination'; exit 1; fi
+          show_status
+          test -d .study-transition
+          test -n "$(find .study-transition -name 'stop.*' -print -quit)"
+          pm2 jlist | node -e 'const app=JSON.parse(require("fs").readFileSync(0))[0];require("node:assert/strict").equal(app.pm2_env.status, "stopped");'
+          echo 'SB30 forced termination blocked, hold preserved'

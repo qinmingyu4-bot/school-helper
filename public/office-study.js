@@ -123,7 +123,7 @@
     const notice = message => { find(".ds-notice").textContent = message || ""; };
     let host, workspace, project, observer, size, wanted, destroyed = false;
     let context, loaded = false, busy = false, running, quote, messages = [], version = 0, ready = false;
-    let reading, lastRead, reconcile = false, older = {};
+    let reading, lastRead, receiptId, reconcile = false, older = {};
     const historyPages = w.StudyBridgeCourseConversations;
     const live = () => !destroyed && host?.isConnected;
     const tasks = w.StudyBridgeStudyTasks.create({ request: ctx.taskRequest, getContext: () => context,
@@ -157,6 +157,7 @@
       send.setAttribute("aria-label", send.title);
     }
     function showQuote(value) {
+      receiptId = undefined;
       quote = value;
       find(".ds-quote").hidden = !quote;
       find(".ds-quote span").textContent = quote?.text || "";
@@ -167,7 +168,7 @@
     function remember() {
       if (!context || !project || userId !== draftOwner) return;
       const key = draftKey();
-      if (input.value) drafts.set(key, input.value);
+      if (input.value) drafts.set(key, { text: input.value, receiptId, quoted: Boolean(quote) });
       else drafts.delete(key);
       if (quote) quotes.set(key, quote);
       else quotes.delete(key);
@@ -351,8 +352,10 @@
         messages = history.messages;
         older = { before: historyPages?.historyCursor?.(history) };
         const key = draftKey();
-        input.value = drafts.get(key) || "";
+        const saved = drafts.get(key);
+        input.value = saved?.text || "";
         showQuote(quotes.get(key));
+        if (saved && saved.quoted === Boolean(quote)) receiptId = saved.receiptId;
         const synced = await tasks.load(context, Promise.resolve(jobs), applies, revision);
         if (!applies()) return;
         if (synced !== true) throw Error(t("任务状态读取失败，请刷新。", "Refresh to check task status."));
@@ -386,6 +389,8 @@
       input.focus();
     };
     find(".ds-quote button").onclick = () => { showQuote(null); notice(""); };
+
+    input.oninput = effort.onchange = () => { receiptId = undefined; };
 
     async function submit() {
       if (busy || !live()) return;
@@ -425,12 +430,18 @@
         const learningStyle = await ctx.prepare();
         if (!applies() || controller.signal.aborted) return;
         if (target && (target.editor !== editorOf(host) || target.doc !== target.editor.state.doc)) throw Error(stale());
+        // Retain the course submission ID only with its original draft.
+        // An uncertain delivery may be retried manually after a refresh.
+        if (!main && !receiptId) {
+          receiptId = w.crypto.randomUUID();
+          remember();
+        }
         const data = await api("/api/courses/" + encodeURIComponent(courseId) + "/chat", {
           method: "POST", signal: controller.signal, headers: { accept: "text/event-stream" },
           body: { message, docsQuestionLength: target ? input.value.trim().length : undefined,
             conversationId, learningStyle, thinkingEffort: effort.value,
             mode: main ? "general" : modes.getMode(mode) ? mode : modes.defaultMode,
-            background: true, stream: true, requestId: w.crypto.randomUUID() },
+            background: true, stream: true, requestId: receiptId || w.crypto.randomUUID() },
           readStream: response => readReply(response, delta => {
             if (!applies()) return;
             partial += delta;
@@ -448,7 +459,7 @@
         });
         if (!applies()) return;
         if (data.job && data.message) {
-          messages.push(data.message);
+          if (!data.message.id || !messages.some(m => m.id === data.message.id)) messages.push(data.message);
           tasks.accept(context, data.job);
         } else {
           if (data.messages?.length !== 2 || data.messages[1].role !== "assistant") {

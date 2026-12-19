@@ -51,6 +51,50 @@ test("a prior success or failure cannot erase later input, even when identical o
     assert.equal(open().get(a).text || "",text);
   }
 });
+test("a lost course receipt survives reload but never follows edits, another owner or another chat", () => {
+  const { open } = fixture();
+  const tab = open(), first = tab.begin(b, "same", [], true);
+  assert.ok(first.requestId);
+  assert.equal(open().get(b).requestId, first.requestId);
+  tab.finish(b, first, false, true);
+  const retry = open();
+  assert.equal(retry.get(b).unconfirmed, true);
+  assert.equal(open("other").get(b), undefined);
+  assert.notEqual(retry.begin(c, "same", [], true).requestId, first.requestId);
+  const second = retry.begin(b, "same", [], true);
+  assert.equal(second.requestId, first.requestId);
+  retry.finish(b, second, true);
+  const deliberate = retry.begin(b, "same", [], true);
+  assert.notEqual(deliberate.requestId, first.requestId);
+  retry.finish(b, deliberate, false, true);
+  retry.set(b, { ...retry.get(b), text: "edited" }, true);
+  assert.equal(open().get(b).requestId, undefined);
+  assert.equal(open().get(b).unconfirmed, false);
+  const failedRead = retry.begin(b, "edited", [], true);
+  retry.finish(b, failedRead, false);
+  assert.equal(open().get(b).requestId, undefined);
+});
+
+test("course retry retains only a receipt and draft flags when files must be reselected", () => {
+  const { open, rows } = fixture();
+  const tab = open(), file = { name: "private", body: "secret" };
+  const first = tab.begin(b, "same", [file], true);
+  tab.finish(b, first, false, true);
+  assert.deepEqual(JSON.parse([...rows.values()][0]), {
+    text: "same", files: true, sending: true, requestId: first.requestId
+  });
+  const retry = open();
+  retry.set(b, { ...retry.get(b), files: [{ ...file }] });
+  assert.equal(retry.get(b).requestId, first.requestId);
+  retry.set(b, { ...retry.get(b), files: [] });
+  assert.equal(open().get(b).requestId, undefined);
+  const other = retry.begin(b, "second", [], true);
+  retry.set(b, { text: "edited" }, true);
+  retry.finish(b, other, false, true);
+  assert.equal(open().get(b).requestId, undefined);
+  assert.equal(open().get(b).text, "edited");
+});
+
 test("malformed and unavailable storage do not block editing or retain stale text",()=>{
   const {open,rows}=fixture();
   open().set(a,{text:"value"},true);

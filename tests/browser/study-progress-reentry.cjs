@@ -108,6 +108,40 @@ async function run(baseURL, password) {
     await rows.locator(".study-task-status").filter({hasText:"20/20"}).first().waitFor();
     await verify("complete",finished);
     assert.equal(finalReads,1);
+
+    // The first POST reached the server, but the 202 never reached the tab.
+    // An identical manual retry must still identify that finished set.
+    const attempts = [], prompt = "Solve the twenty conversion questions";
+    await page.route("**" + prefix + "/chat", route => {
+      const body = route.request().postDataJSON();
+      attempts.push(body.requestId);
+      if (attempts.length === 1) return route.abort("failed");
+      const copy = attempts.length === 2 ? "saved" : "intentional";
+      const job = { ...finished, id: "receipt-" + copy, messageId: "q-" + copy,
+        assistantId: "a-" + copy, content: "Answer " + copy };
+      return route.fulfill({ status: 202, json: { job, message: {
+        ...message, content: prompt, id: job.messageId, studyJobId: job.id
+      } } });
+    });
+    const lost = page.waitForEvent("requestfailed", req =>
+      req.method() === "POST" && new URL(req.url()).pathname === prefix + "/chat");
+    await input.fill(prompt);
+    await send.click();
+    await lost;
+    await send.waitFor();
+    assert.equal(await input.inputValue(), prompt);
+    assert.equal(attempts.length, 1);
+    await send.click();
+    await page.locator("#messages .reply-content").filter({hasText:"Answer saved"}).waitFor();
+    assert.ok(attempts[0]);
+    assert.equal(attempts[1], attempts[0]);
+    await input.fill(prompt);
+    await send.click();
+    await page.locator("#messages .reply-content").filter({hasText:"Answer intentional"}).waitFor();
+    assert.equal(attempts.length, 3);
+    assert.ok(attempts[2] && attempts[2] !== attempts[0]);
+    assert.deepEqual(errors, []);
+    console.log("SB30D", engine, "lost receipt keeps submission ID, deliberate new set changes it");
   } finally { await browser.close(); }
 }
 withServer(path.resolve("tests/browser/entry-baseline.cjs"),run).catch(error=>{console.error(error);process.exitCode=1;});

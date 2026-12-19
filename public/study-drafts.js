@@ -24,6 +24,9 @@
           const saved = JSON.parse(storage().getItem(prefix + key));
           if (typeof saved?.text === "string") {
             row = { text:saved.text, reselect:saved.files === true, unconfirmed:saved.sending === true };
+            if (row.unconfirmed && typeof saved.requestId === "string" && /^[\w-]{8,100}$/.test(saved.requestId)) {
+              row.requestId = saved.requestId;
+            }
           }
         } catch { /* In-memory editing still works with private storage disabled. */ }
         rows.set(key, row);
@@ -33,7 +36,9 @@
     function persist(key, row, sending = false) {
       const text = row.text || "", files = attached(row) || Boolean(row.reselect);
       try {
-        if (text || files) storage().setItem(prefix + key, JSON.stringify({text, files, sending:sending || Boolean(row.unconfirmed)}));
+        if (text || files) storage().setItem(prefix + key, JSON.stringify({
+          text, files, sending: sending || Boolean(row.unconfirmed), requestId: row.requestId
+        }));
         else storage().removeItem(prefix + key);
         row.unsaved = false;
       } catch {
@@ -48,28 +53,42 @@
       const prev = get(key);
       if (!prev) return;
       if (attached(next)) next.reselect = false;
-      if (edited) next.unconfirmed = false;
+      // After a reload the files must be reselected. The original ID lets
+      // the server check their actual contents against a previously saved set.
+      const changedFiles = !prev.reselect && next.files && (next.files.length !== (prev.files?.length || 0)
+        || next.files.some((file, index) => file !== prev.files[index]));
+      if (edited || (prev.requestId && (prev.text !== next.text || changedFiles))) {
+        next.unconfirmed = false;
+        delete next.requestId;
+      }
       rows.set(key, next);
       // Clearing the composer during submission is not a user edit.
       if (pending.has(key) && !edited && !next.text && !attached(next)) return;
-      if (edited || prev.text !== next.text || attached(prev) !== attached(next) || prev.reselect !== next.reselect) {
+      if (edited || prev.requestId !== next.requestId || prev.text !== next.text || attached(prev) !== attached(next) || prev.reselect !== next.reselect) {
         pending.delete(key);
         persist(key, next);
       }
     }
-    function begin(key, text, files) {
+    function begin(key, text, files, background = false) {
       const row = get(key);
       if (!row) return;
       const ticket = { ...row, text, files };
+      // Only the course job endpoint consumes this ID. A successful receipt
+      // clears the ticket, so asking the same question again remains possible.
+      if (background) ticket.requestId = (row.text === text && row.requestId) || crypto.randomUUID();
       pending.set(key, ticket);
       persist(key, ticket, true);
       rows.set(key, {});
       return ticket;
     }
-    function finish(key, ticket, accepted) {
+    function finish(key, ticket, accepted, uncertain = false) {
       if (!ticket || !owns(key) || pending.get(key) !== ticket) return;
       pending.delete(key);
       const row = accepted ? {} : ticket;
+      if (row.requestId) {
+        if (uncertain) row.unconfirmed = true;
+        if (!row.unconfirmed) delete row.requestId;
+      }
       rows.set(key, row);
       persist(key, row);
       return !accepted;

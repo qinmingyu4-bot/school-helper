@@ -3,6 +3,9 @@
 ## Unreleased — Interrupted study tasks and handover (30)
 
 - Let students explicitly retry saving a stopped, fully reviewed set after a failed write. Keep the same reply, and never re-answer reviewed questions. Missing inputs still require clarification.
+- Reuse the same submission ID for a course task on a manual retry of an unchanged, unconfirmed draft in Study or the Docs split view. A deliberate new submission still gets its own ID.
+- Quarantine disputed usage receipts during recovery and share the durable handover checks between initial activation and later switches.
+- Drain accepted work on shutdown. Require a fresh completion receipt and a clean process-manager stop before activating a new writer or falling back.
 
 ## Unreleased — Study queue and answer delivery (29)
 

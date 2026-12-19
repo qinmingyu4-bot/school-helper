@@ -24,12 +24,12 @@
 | --- | --- | --- | --- |
 | 课程目录与归档查询 | 当前会话的账号、课程字段和首个 archived 参数 | `server.js` 分派 GET，`lib/course-directory.js` 处理请求和只读查询，`lib/database.js` 负责范围与存储分页，`lib/sample-courses.js` 仅为私测活动列表补建示例 | `tests/course-directory.test.js`、`tests/api-compatibility.test.js`、`tests/private-beta.test.js` |
 | 课程、主聊天、历史与切换 | 账号、课程、对话编号及消息记录 | `public/app.js` 的 loadStudyHistory 复核预取结果，`public/course-conversations.js` 区分对话，`lib/database.js` 保存历史 | `tests/conversations-http.test.js`、`tests/navigation-loading.test.js`、`tests/study-progress-reentry.test.js`、`tests/browser/study-progress-reentry.cjs`、`tests/browser/study-switch.cjs` |
-| 输入、听写、附件与发送 | 当前对话的草稿和发送状态，已提交消息以服务端记录为准 | `public/study-drafts.js` 负责草稿隔离，`public/app.js` 的 studySubmissionBlocked 共用发送条件，停止操作单独处理 | `tests/study-composer.test.js`、`tests/study-dictation.test.js`、`tests/study-drafts.test.js` |
+| 输入、听写、附件与发送 | 当前对话的草稿和发送状态，已提交消息以服务端记录为准 | `public/study-drafts.js` 负责草稿隔离及未确认提交编号，`public/office-study.js` 管理分栏内存中的提交编号，`public/app.js` 的 studySubmissionBlocked 共用发送条件，停止操作单独处理 | `tests/study-composer.test.js`、`tests/study-dictation.test.js`、`tests/study-drafts.test.js`、`tests/browser/study-progress-reentry.cjs`、`tests/browser/office-study.cjs` |
 | 上传、查找课件与来源定位 | 文件所属课程、资料版本、原始页和附件归属 | `lib/material-files.js` 维护文件，`lib/study-index.js` 生成索引，`lib/study-source-preview.js` 定位依据 | `tests/course-uploads-http.test.js`、`tests/study-source-preview.test.js` |
 | 聊天回复、模拟考试和总结 | 消息流、试卷及对应对话记录 | `public/chat-stream.js` 处理流数据，`lib/practice-exam.js` 维护试卷，`lib/study-chat-summary.js` 生成总结 | `tests/chat-stream.test.js`、`tests/server.test.js`、`tests/study-chat-summary.test.js` |
 | 整套题排队、列表与轮询 | 任务编号、请求别名、状态和修订号 | `lib/study-dispatch.js` 按账号和已有占用排序，`lib/study-jobs.js` 复核版本与槽位，保存失败时经 `lib/study-results.js` 单独延后，`lib/study-job-store.js` 控制并发写入，`lib/study-job-status.js` 定义服务端状态，`public/study-tasks.js` 分开管理页面轮询与在途写入，校验回执与查询结果，`public/app.js` 只更新变化的消息与进度 | `tests/study-dispatch.test.js`、`tests/study-queue-quality.test.js`、`tests/study-job-store.test.js`、`tests/study-job-dedup.test.js`、`tests/study-tasks.test.js`、`tests/study-task-order.test.js`、`tests/study-progress-view.test.js`、`tests/browser/study-progress-retention.cjs` |
 | 作答、复核与资料变更 | 计划中记录的资料版本、独立复核和已确认的分题结果 | `lib/study-jobs.js` 在作答前与写入前重读资料，`lib/study-verification.js` 复核，`lib/study-results.js` 读取有效结果 | `tests/study-jobs.test.js`、`tests/study-verification.test.js` |
-| 中断、重启、停止与继续 | 批次归属、复核草稿、已完成答案和费用记录 | `lib/study-recovery.js` 与 `lib/study-review-draft.js` 处理恢复，复核草稿不能计为最终答案 | `tests/study-job-partial-resume.test.js`、`tests/study-cancellation.test.js`、`tests/study-job-accounting.test.js` |
+| 中断、重启、停止与继续 | 批次归属、复核草稿、已完成答案和费用记录 | `lib/study-recovery.js` 与 `lib/study-review-draft.js` 处理恢复，复核草稿不能计为最终答案。`lib/study-jobs.js` 和 `lib/study-results.js` 只补存已完成回复，争议费用阻止重派 | `tests/study-dispatch.test.js`、`tests/study-job-partial-resume.test.js`、`tests/study-cancellation.test.js`、`tests/study-job-accounting.test.js` |
 | 学习模式、强度与模型路由 | 当前权益、思考档位和任务要求 | `public/study-thinking.js` 维护档位，`lib/ai-routing.js` 选择模型，执行时仍需核验权益 | `tests/study-modes.test.js`、`tests/ai-routing.test.js`、`tests/study-jobs.test.js` |
 | 练习、错题与复习计划 | 课程主题、测验记录、考试日期和可用时间 | `lib/learning-loop-store.js` 保存进度，`lib/learning-loop.js` 与 `lib/review-planner.js` 处理练习和排期 | `tests/learning-loop-http.test.js`、`tests/product-completion.test.js` |
 
@@ -59,7 +59,8 @@
 | 资源打包、缓存和旧链接 | 入口引用顺序、资源内容摘要和旧地址兼容记录 | `lib/static-assets.js` 生成资源包，`scripts/check.js` 做构建检查，退役依据见 `docs/legacy-assets.md` | `tests/static-assets.test.js`、`tests/web-performance.test.js` |
 | 待发布清单与发布检查 | 两端已部署清单、主站验收记录和候选版本 | `lib/release-queue.js` 对照清单，`scripts/check-release-policy.py` 核验发布计划。验收标记不能触发发布 | `tests/release-queue.test.js`、`tests/test_release_policy.py` |
 | 健康、备份与恢复 | 存储健康、备份清单、摘要和隔离恢复结果 | `lib/service-health.js` 监测，`lib/local-backup.js` 和 `scripts/release-backup.js` 负责备份。恢复必须另验新增数据 | `tests/health-http.test.js`、`tests/local-backup.test.js`、`tests/release-backup.test.js` |
-| 中断切换和程序回退 | 任务、费用和当前快照，适配版本见 `docs/study-rollback.md` | `lib/study-transition.js` 协调停收与恢复，`scripts/verify-study-bootstrap.js` 独立核验。历史前端归档只供查证 | `tests/study-transition.test.js`、`tests/legacy-archive.test.js` |
+| 中断切换和程序回退 | 任务、费用和当前快照，适配版本见 `docs/study-rollback.md` | `lib/study-transition.js` 协调停收与恢复，`scripts/verify-study-bootstrap.js` 复用持久化检查。历史前端归档只供查证 | `tests/study-transition.test.js`、`tests/legacy-archive.test.js` |
+| 停止服务与接管 | 在途请求、后台写入、本次关停回执、PM2 退出状态 | `server.js` 和 `lib/service-drain.js` 排空业务。`lib/study-transition.js` 在排空后回执，`scripts/study-transition.js` 与 `scripts/deploy-release.sh` 在升级和失败回退前核查，异常不启动下一进程 | `tests/service-drain.test.js`、`tests/backup-schedule.test.js`、`tests/deployment.test.js`、`tests/performance/study-handover.cjs` |
 
 ## 历史演示的边界
 

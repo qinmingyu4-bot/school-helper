@@ -43,7 +43,7 @@ async function fixture(t, items, options = {}) {
   const jobs = createStudyJobs({ db, ...options, observe(job, work) {
     // Hold a new claim before any provider call. Keep real authorization,
     // settlement, slot limits and revision checks in the polling loop.
-    if (job.status === "planning") { started.push(job.id); return; }
+    if (job.status === "planning" && !started.includes(job.id)) { started.push(job.id); return; }
     return work();
   } });
   t.after(async () => { await jobs.stop(); await fs.rm(dir, { recursive: true, force: true }); });
@@ -65,4 +65,23 @@ test("a single owner can still fill both slots but cannot take a third", async t
   const { jobs, started } = await fixture(t, [1, 2, 3].map(n => queued("a", n)));
   await jobs.tick();
   assert.deepEqual(started, ["j1", "j2"]);
+});
+
+test("plans becoming dispatchable during a poll cannot jump the existing queue", async t => {
+  const plans = [1, 2].map(n => ({ ...queued("a", n), status: "planning", leaseUntil: Date.now() + 30000 }));
+  const { db, jobs, started } = await fixture(t, [...plans, queued("b", 3)]);
+  const snapshot = db.pendingStudyJobs.bind(db);
+  db.pendingStudyJobs = async () => {
+    const pending = await snapshot();
+    // Both planners become retryable after the snapshot but before their re-read.
+    for (const plan of plans) await db.updateStudyJob("a", plan.courseId, plan.id, current => ({
+      ...current, status: "queued", leaseUntil: 0
+    }));
+    return pending;
+  };
+  await jobs.tick();
+  assert.deepEqual(started, ["j3"]);
+  db.pendingStudyJobs = snapshot;
+  await jobs.tick();
+  assert.deepEqual(started, ["j3", "j1"]);
 });

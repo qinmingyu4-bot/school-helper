@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Interrupted study tasks and handover (30)
+
+- Let students explicitly retry saving a stopped, fully reviewed set after a failed write. Keep the same reply, and never re-answer reviewed questions. Missing inputs still require clarification.
+
 ## Unreleased — Study queue and answer delivery (29)
 
 - Give waiting students a turn across courses while keeping the two worker slots available to a single student when idle.

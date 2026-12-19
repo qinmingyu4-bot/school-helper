@@ -139,3 +139,65 @@ test("a queue-wide read failure still rejects the poll and alarms", async t => {
   await assert.rejects(jobs.tick(), /queue offline/);
   assert.ok(jobs.health().lastFailure);
 });
+
+for (const saved of [false, true]) {
+  test("a canceled reviewed set resumes only publication, existing reply: " + saved, async t => {
+    const ref = "STUDYRESULT#j1#b1";
+    const item = { ...queued("a", 1), status: "running", assistantId: "reply-1",
+      questions: [{ id: "q1", number: "1", parts: ["answer"] }],
+      batches: [{ id: "b1", status: "done", allIds: ["q1"], questionIds: [], results: [ref] }] };
+    let calls = 0, publications = 0;
+    const provider = () => { calls++; throw Error("unexpected provider call"); };
+    const options = {
+      plan: provider, answer: provider, verify: provider,
+      async finalize(job, content) {
+        publications++;
+        if (saved || publications > 1) await db.saveStudyMessage({
+          userId: "a", courseId: job.courseId, conversationId: "default", id: job.assistantId,
+          role: "assistant", studyJobId: job.id, content, createdAt: job.createdAt
+        }, { jobGuard: job });
+        if (publications === 1) throw Error("interrupted publication");
+      }
+    };
+    const { db, jobs } = await fixture(t, [item], options);
+    await db.writeMaterial("a", item.courseId, ref, { answers: [{ id: "q1", number: "1", parts: [
+      { id: "answer", status: "done", text: "Reviewed once", sources: [] }] }] });
+    const read = () => db.getStudyJob("a", item.courseId, item.id);
+    const history = () => db.listMessages("a", item.courseId, 10, "default");
+    await jobs.tick();
+    assert.equal(publications, 1);
+    await jobs.cancel(await read());
+    await jobs.stop();
+    const resumed = createStudyJobs({ db, ...options });
+    try {
+      await resumed.tick();
+      const stopped = await read();
+      assert.equal(stopped.status, "canceled");
+      assert.equal(publications, 1);
+      assert.equal((await history()).length, Number(saved));
+      // Hold dispatch during the duplicate clicks and inspect the stored state.
+      await resumed.stop();
+      await resumed.retry(stopped);
+      await resumed.retry(stopped);
+      assert.equal((await read()).retryGeneration, 1);
+      assert.deepEqual((await read()).batches, item.batches);
+      const worker = createStudyJobs({ db, ...options });
+      try { await worker.tick(); await worker.tick(); } finally { await worker.stop(); }
+      assert.equal((await read()).status, "completed");
+      assert.equal(publications, 2);
+      assert.equal(calls, 0);
+      const replies = await history();
+      assert.equal(replies.length, 1);
+      assert.equal(replies[0].id, item.assistantId);
+      assert.match(replies[0].content, /Reviewed once/);
+    } finally { await resumed.stop(); }
+  });
+}
+
+test("an explicit retry cannot publish missing inputs as a complete answer", async t => {
+  const items = [{ needsInput: true }, { inputIssues: { q1: "missing" } }, { status: "needs_input" },
+    { batches: [] }].map((properties, i) => ({ ...queued("a", i + 1), status: "canceled",
+      questions: [{ id: "q1" }], batches: [{ id: "b1", status: "done" }], ...properties }));
+  const { jobs } = await fixture(t, items);
+  for (const job of items) await assert.rejects(jobs.retry(job), { statusCode: 409 });
+});

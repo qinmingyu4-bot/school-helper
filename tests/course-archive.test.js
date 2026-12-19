@@ -97,6 +97,18 @@ test("archived course history reads materials, original PDFs and more than 80 me
   let cookie = await login("alice");
   const foreign = await login("bob");
   const req = (route, auth = cookie, body) => fetch(base + route, { method: body ? "PUT" : "GET", headers: { cookie: auth, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const pageUrl = "/api/courses/eco/messages?conversationId=default";
+  const response = await req(pageUrl);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  const recent = await response.json();
+  assert.equal(recent.messages.length, 80);
+  assert.ok(recent.nextBefore);
+  const olderUrl = pageUrl + "&before=" + encodeURIComponent(recent.nextBefore);
+  const older = await (await req(olderUrl)).json();
+  assert.equal(older.nextBefore, null);
+  assert.deepEqual([...older.messages, ...recent.messages].map(row => row.id), Array.from({ length: 85 }, (_, i) => "m" + i));
+  assert.equal((await req(olderUrl, foreign)).status, 404);
+  assert.equal((await req(pageUrl + "&before=invalid")).status, 400);
   assert.equal((await req("/api/courses/eco/archive", "", { archived: true })).status, 401);
   assert.equal((await req("/api/courses/eco/archive", foreign, { archived: true })).status, 404);
   assert.equal((await req("/api/courses/eco/archive", cookie, { archived: "true" })).status, 400);

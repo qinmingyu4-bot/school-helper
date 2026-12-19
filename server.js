@@ -1289,13 +1289,23 @@ function chatAttachmentMetadata(courseId, reference, attachments) {
 
 async function chatMessagesForDisplay(userId, courseId, conversationId = courseConversations.DEFAULT_ID, limit = 80) {
   const messages = await db.listMessages(userId, courseId, limit, conversationId);
+  return displayAttachments(userId, courseId, messages);
+}
+
+async function displayAttachments(userId, courseId, messages) {
   const missing = messages.filter((item) => item.role === "user" && !item.attachments && String(item.content).includes("\n\nAttachments:\n"));
   if (!missing.length) return messages;
   // Older retained uploads already encode their originating message ID.
-  const groups = await db.listChatAttachmentGroups(userId, courseId);
+  const ids = new Set(missing.map(row => row.id));
+  const groups = await db.readChatAttachmentGroups(userId, courseId, ids);
+  const byMessage = new Map();
+  for (const group of groups) {
+    const id = group.id.split("#").at(-1);
+    if (!byMessage.has(id)) byMessage.set(id, group);
+  }
   return messages.map((item) => {
-    if (!missing.includes(item)) return item;
-    const group = groups.find((entry) => entry.id.endsWith(`#${item.id}`));
+    if (!ids.has(item.id)) return item;
+    const group = byMessage.get(item.id);
     if (!group) return item;
     const label = chatAttachmentLabel(group.attachments);
     return { ...item, displayText: item.content.endsWith(label) ? item.content.slice(0, -label.length) : item.content,
@@ -3880,7 +3890,14 @@ const directMessageReadMatch = url.pathname.match(/^\/api\/classmates\/([^/]+)\/
     if (child === "messages" && method === "GET") {
       const conversationId = url.searchParams.get("conversationId") || courseConversations.DEFAULT_ID;
       if (!(await db.getConversation(user.id, courseId, conversationId))) return sendError(res, 404, "Conversation not found.");
-      return sendJson(res, 200, { messages: await chatMessagesForDisplay(user.id, courseId, conversationId) });
+      res.setHeader("Cache-Control", "private, no-store");
+      if (process.env.STUDYBRIDGE_HISTORY_PAGING === "off") {
+        if (url.searchParams.has("before")) return sendError(res, 409, "请刷新对话。");
+        return sendJson(res, 200, { messages: await chatMessagesForDisplay(user.id, courseId, conversationId) });
+      }
+      const page = await require("./lib/message-history").messagePage(db, user.id, courseId, conversationId, url.searchParams.get("before"));
+      const messages = await displayAttachments(user.id, courseId, page.messages);
+      return sendJson(res, 200, { messages, nextBefore: page.nextBefore });
     }
     if (child === "study-source" && childId && method === "GET") {
       res.setHeader("Cache-Control", "private, no-store");

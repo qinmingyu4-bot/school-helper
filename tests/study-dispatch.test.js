@@ -201,3 +201,62 @@ test("an explicit retry cannot publish missing inputs as a complete answer", asy
   const { jobs } = await fixture(t, items);
   for (const job of items) await assert.rejects(jobs.retry(job), { statusCode: 409 });
 });
+
+test("an interrupted task with conflicting receipts stays isolated until its own settlement is verified", async t => {
+  const work = { ...queued("a", 1), interruptions: ["token-1"] };
+  let now = 10;
+  const { db, jobs, started } = await fixture(t, [work, queued("b", 2)], { now: () => now });
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const hold = { operationId: work.id, studyToken: "token-1", account: "a", amount: 100 };
+  const valid = { ...hold, userId: "a", id: "ok", status: "calculated", amountMicros: 40 };
+  const disputed = { ...valid, id: "wrong", userId: "unrelated" };
+  const guard = id => ({ spent: 0, userSpent: {}, holds: { [id]: { ...hold } } });
+  const guards = { ["guard:" + today]: guard("ok"), ["guard:" + yesterday]: guard("wrong") };
+  let usageWrites = 0;
+  db.getAiCostControl = key => guards[key];
+  db.getStudyCost = (day, id) => id === "ok" ? valid : disputed;
+  db.changeAiCostControl = (key, change) => change(guards[key]);
+  db.getAiUsage = () => ({ periods: { one: { holds: { self: hold } } } });
+  db.changeAiUsage = (id, change) => { usageWrites++; return change(db.getAiUsage()); };
+  await jobs.tick();
+  assert.deepEqual(started, ["j2"]);
+  assert.ok(jobs.health().lastFailure);
+  const current = () => jobs.get("a", work.courseId, work.id);
+  const paused = await current();
+  assert.deepEqual(paused.interruptions, work.interruptions);
+  assert.equal(paused.receiptConflict.id, "wrong");
+  const view = await jobs.publicJob(paused);
+  assert.match(view.error, /费用/);
+  assert.doesNotMatch(JSON.stringify(view), /token-1|wrong|unrelated/);
+  assert.equal(usageWrites, 0);
+  assert.equal(guards["guard:" + today].spent, 0);
+  assert.ok(guards["guard:" + yesterday].holds.wrong);
+  await jobs.stop();
+  // Guard expiry, a restart and even matching ownership alone cannot
+  // bypass a known conflict. The matching receipt must leave pending.
+  delete guards["guard:" + yesterday].holds.wrong;
+  const worker = createStudyJobs({ db, now: () => now, observe(job, work) {
+    if (job.status === "planning") return;
+    return work();
+  } });
+  try {
+    await worker.tick();
+    assert.equal((await current()).status, "queued");
+    Object.assign(disputed, { userId: "a", status: "pending" });
+    now += 1000;
+    await worker.tick();
+    assert.equal(usageWrites, 0);
+    disputed.status = "unknown";
+    now += 2000;
+    await worker.tick();
+    assert.equal(usageWrites, 0);
+    disputed.status = "calculated";
+    now += 4000;
+    await worker.tick();
+    assert.equal((await current()).status, "planning");
+    assert.equal((await current()).receiptConflict, undefined);
+    assert.equal(usageWrites, 1);
+    assert.equal(guards["guard:" + today].spent, 40);
+  } finally { await worker.stop(); }
+});

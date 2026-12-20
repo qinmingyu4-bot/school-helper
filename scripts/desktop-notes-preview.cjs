@@ -7,7 +7,7 @@ function buildDesktopPreview(root, comparison) {
   const read = file => fs.readFileSync(path.join(dir, file), 'utf8');
   const app = read('app.js');
   // Evaluate the same template functions that render the logged-in tools route.
-  const functions = ['sidebarHtml', 'scheduleSubtitle', 'navButton', 'classmateUnreadDot', 'shellHtml', 'pageHeader',
+  const functions = ['sidebarHtml', 'scheduleSubtitle', 'navButton', 'classmateUnreadDot', 'shellHtml', 'headerDailyEntry', 'pageHeader',
     'profileAvatarHtml'].map(name => {
     const begin = app.indexOf('  function ' + name + '(');
     const end = app.indexOf('\n  }', begin);
@@ -28,6 +28,7 @@ function buildDesktopPreview(root, comparison) {
     ui, state, esc:value=>String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s])),
     initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true, canAccessAdminConsole:()=>true,
     nextDue:()=>null, canManageInvites:()=>true, classmateNotifications:{hasUnread:()=>false},
+    dailyChecklist:require(path.join(dir,'daily-checklist')),
     createToolsPage:require(path.join(dir,'tools-page')),
     officeTools:{supports:()=>false}, creativeTools:{videoEnabled:()=>false},
     usageView,

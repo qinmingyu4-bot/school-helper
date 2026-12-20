@@ -8,7 +8,7 @@ test("the classroom preview renders its editor inside the current tools and sche
   const root = path.resolve(__dirname, "..");
   const comparison = fs.readFileSync(path.join(root, "previews/StudyBridge_Compact_Notes.html"), "utf8");
   const html = buildDesktopPreview(root, comparison);
-  for (const selector of ['data-page="tools"', 'data-page="schedule"', 'id="courseNotesSlot"']) {
+  for (const selector of ['data-page="tools"', 'data-page="schedule"', 'data-action="daily-study-open"', 'id="courseNotesSlot"']) {
     assert.ok(html.includes(selector), "Preview is missing " + selector);
   }
 });

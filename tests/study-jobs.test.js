@@ -31,6 +31,7 @@ async function fixture(t, options = {}) {
       resolveThinkingEffort: options.resolveThinkingEffort,
       learningInstruction: () => "Use Chinese explanations and English final answers.",
       saveQuestion: async (context) => {
+        options.inspectQuestion?.(context);
         const attachmentRef = await db.saveChatAttachments(context.user.id, context.course.id, context.messageId, context.attachments, `CHAT#${context.createdAt}#${context.messageId}`);
         return db.saveStudyMessage({ id: context.messageId, userId: context.user.id, courseId: context.course.id, conversationId: context.conversationId,
           role: "user", content: context.message, attachmentRef, studyJobId: context.studyJobId, createdAt: context.createdAt });
@@ -620,4 +621,26 @@ test("retrying planning does not relabel the first solution batches", async t =>
   await waitFor(read, j => j.status === "completed");
   assert.deepEqual(plans, [["initial", false, "plan"], ["manual", true, "plan"]]);
   assert.deepEqual(batches, Array(4).fill("initial"));
+});
+
+test("32G references survive job acceptance and changed chips do not reuse an accepted request", async t => {
+  const observed = [];
+  const f = await fixture(t,{inspectQuestion:context => observed.push(context)});
+  const service = f.service(), requestId = "reference-32G", fileReferences = [{number:3,name:"paper.txt"}];
+  const context = {...f.context,fileReferences,displayText:"",thinkingEffort:"medium"};
+  const first = await service.create(context,f.detected,requestId);
+  assert.deepEqual(observed[0].fileReferences,fileReferences);
+  assert.equal(observed[0].displayText,"");
+  assert.equal((await service.create(context,f.detected,requestId)).id,first.id);
+  await assert.rejects(service.create({...context,fileReferences:[{number:4,name:"paper.txt"}]},f.detected,requestId), {statusCode:409});
+  assert.equal(observed.length,1);
+});
+
+test("32G empty selection keeps the pre-chip task identity", async t => {
+  const f = await fixture(t), service = f.service(), requestId = "legacy-32G";
+  const {message,mode,attachments,user} = f.context;
+  const expected = require("node:crypto").createHash("sha256").update(JSON.stringify([message,mode,attachments,user.preferences])).digest("hex");
+  const old = await service.create(f.context,f.detected,requestId);
+  assert.equal(old.fingerprint,expected);
+  assert.equal((await service.create({...f.context,fileReferences:[]},f.detected,requestId)).id,old.id);
 });

@@ -13,7 +13,7 @@ const sizes = [
 const controls = {
   study: ["#chatInput", '.compose-row [data-action="send-chat"]', '.compose-row [data-action="pick-chat-file"]',
     "#studyThinkingEffort", '.compose-row [data-action="study-voice"]'],
-  schedule: ['.schedule-page-actions [data-action="daily-open"]', "#scheduleManual > summary"],
+  schedule: ['#workspace [data-action="daily-open"]:visible', "#scheduleManual > summary"],
   classmates: ["#classmateSbId", '[data-action="add-classmate"]'],
   tools: ['.tools-tabs [data-tool="notes"]', '.tools-tabs [data-tool="docs"]'],
   admin: ["#coAdminPlusEmail", '[data-action="coadmin-invite"]', '[data-action="coadmin-upgrade"]']

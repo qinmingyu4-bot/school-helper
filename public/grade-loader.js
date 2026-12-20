@@ -34,10 +34,14 @@
     const message = document.createElement("p");
     message.setAttribute("role", "status");
     message.textContent = en() ? "Loading grade planner…" : "正在打开成绩规划…";
-    host.replaceChildren(message);
+    // The slotted checklist belongs to the workspace, not the lazy-loaded planner.
+    const daily = host.querySelector?.(":scope > .daily-entry");
+    const status = (...nodes) => host.replaceChildren(...(daily ? [daily] : []), ...nodes);
+    status(message);
     try {
       const planner = await load();
       if (!current()) return;
+      message.remove();
       await planner.mount(host);
     } catch {
       if (!current()) return;
@@ -61,7 +65,7 @@
         delete host.dataset.gradeLoad;
         void mount(host);
       };
-      host.replaceChildren(message, retry, refresh);
+      status(message, retry, refresh);
     }
   }
 

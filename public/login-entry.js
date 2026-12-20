@@ -36,7 +36,35 @@
   google.onclick = () => location.assign("/api/auth/google/start?mode=login");
   fetch("/api/auth/google/config", { signal: timeoutSignal(10000) })
     .then(response => response.ok ? response.json() : null)
-    .then(config => { google.disabled = !config?.enabled; })
+    .then(config => {
+      google.disabled = !config?.enabled;
+      if (!config?.wechatEnabled) return;
+      const wechat = document.createElement("button");
+      wechat.type = "button";
+      wechat.className = "auth-google";
+      wechat.dataset.action = "wechat-login";
+      wechat.textContent = ui.text("使用微信继续");
+      const note = document.createElement("p");
+      note.className = "auth-code-help";
+      note.textContent = ui.text("首次使用微信会创建账号。已有账号请先按原方式登录，再到设置绑定微信。");
+      wechat.onclick = async () => {
+        if (wechat.disabled || submit.disabled) return;
+        wechat.disabled = true;
+        show("");
+        try {
+          const response = await fetch("/api/auth/wechat/start", {
+            method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ mode: "login" }), signal: timeoutSignal(10000)
+          });
+          const result = await response.json();
+          if (!response.ok || !result?.location) throw new Error();
+          if (!submit.disabled) location.assign(result.location);
+        } catch {
+          show(ui.text("微信授权未完成，请重试。"));
+        } finally { wechat.disabled = false; }
+      };
+      google.after(wechat, note);
+    })
     .catch(() => { google.disabled = true; });
 
   form.addEventListener("submit", async event => {

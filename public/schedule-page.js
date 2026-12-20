@@ -11,10 +11,10 @@
   function schedulePage() {
     if (state.dailyView === "today") return ui.html`
       <header class="page-header checklist-page-header">
-        <div><h1>今日清单</h1></div>
+        <div><h1 id="dailyTimelineTitle" tabindex="-1">${ui.getLanguage() === "en" ? "Today’s timeline" : "今日时间线"}</h1></div>
         <button type="button" data-action="daily-back">返回月历</button>
       </header>
-      ${dailyChecklist.render(state.scheduleItems, state.courses)}
+      ${dailyChecklist.render(state.scheduleItems, state.courses, deps.dailyOptions)}
     `;
     const model = scheduleMonthModel();
     state.scheduleMonth = model.month;
@@ -26,7 +26,6 @@
       ${pageHeader("SCHEDULE", ui.text("日程"), ui.text("一个月历，收好你的课程、作业与生活安排。"))}
       <section class="schedule-layout">
         <div class="schedule-push-entry schedule-page-actions">
-          ${dailyChecklist.entry()}
           <button type="button" data-action="open-push-settings">系统提醒设置</button>
         </div>
         <div id="scheduleCalendarView" class="planner-view">${parts.calendar}</div>

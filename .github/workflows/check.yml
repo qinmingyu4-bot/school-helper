@@ -24,8 +24,34 @@ jobs:
           npm audit --audit-level=moderate
           npm ls exceljs archiver archiver-utils zip-stream glob --all
           grep -nRE 'glob[.(]|require\(.glob.' node_modules/{archiver-utils,zip-stream/node_modules/archiver-utils}/ --include='*.js' || true
-          node -e 'let u=require("archiver-utils"); const r=u.expandMapping(["tests/office-*.test.js"],"out"); if(!r.length) throw Error("no matches");console.log("Archive mapping",r.length)'
+          node - <<'MAP'
+          for (const dir of ["archiver-utils","zip-stream/node_modules/archiver-utils"]) {
+            const lib = require("./node_modules/" + dir + "/file");
+            console.log(dir, Object.keys(lib));
+            const files = lib.expand(["tests/office-*.test.js", "!tests/office-routes.test.js"]);
+            if (!files.length || files.includes("tests/office-routes.test.js")) throw Error("unexpected archive selection");
+            console.log("Archive file selection",dir,files.length);
+          }
+          MAP
           npm run build:office
           git diff --stat
           git diff --exit-code -- public
           node --test tests/office*.test.js tests/deployment.test.js tests/local-backup.test.js tests/release-backup.test.js
+  replies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: a4bb37f5702f4698728dd930534753049eb5fdb9
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          npm ci
+          npm run check
+          git diff --check f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6 HEAD
+          node --test tests/ai-costs.test.js tests/chat-stream.test.js tests/ai-usage*.test.js tests/alipay*.test.js tests/billing*.test.js tests/static-assets.test.js tests/request-trace.test.js

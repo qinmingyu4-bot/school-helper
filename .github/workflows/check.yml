@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  recovery:
+  pm2_rehearsal:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -19,10 +19,163 @@ jobs:
           node-version: 22
       - run: |
           set -euo pipefail
-          git restore --source="$GITHUB_SHA" tests/local-backup.test.js scripts/release-backup.js scripts/deploy-release.sh tests/deployment.test.js
-          npm ci
-          bash -n scripts/deploy-release.sh
-          node --test --test-reporter=tap tests/*backup*.test.js tests/deployment.test.js | tee "$RUNNER_TEMP/restore"
-          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/restore"; done
-          grep -E 'ok [0-9]+ - a changed external file blocks' "$RUNNER_TEMP/restore"
-          grep -E 'ok [0-9]+ - 32H frozen .* none' "$RUNNER_TEMP/restore"
+          OLD=c5426a36b18f812b5f9e89be64abd4080f28a88a
+          NEW=6315f7c0f4e45a301d0973f2da2bc46b17a6b210
+          set -euo pipefail
+          umask 077
+          parent="$(mktemp -d /tmp/sb32h.XXXXXXXX)"
+          mkdir -p "$parent"/{bin,home,tools,backups,state,pm}
+          git clone -q --no-hardlinks --no-checkout "$PWD" "$parent/work"
+          git -C "$parent/work" remote remove origin
+          git -C "$parent/work" checkout --quiet --detach "$OLD"
+          test -z "$(git -C "$parent/work" remote)"
+          test ! -f /etc/nginx/sites-available/studybridge-domain
+          test ! -f /etc/nginx/sites-available/studybridge-ip
+          npm install --prefix "$parent/tools" --no-audit --no-fund --ignore-scripts pm2@6.0.8
+          (cd "$parent/work" && npm ci --omit=dev --no-audit --no-fund --cache "$parent/cache")
+          cat > "$parent/bin/dpkg-query" <<'FAKE'
+          #!/bin/sh
+          printf 'install ok installed\ninstall ok installed\ninstall ok installed\n'
+          FAKE
+          cat > "$parent/bin/sudo" <<'FAKE'
+          #!/bin/sh
+          test "$1" = -n || exit 60
+          case "$2" in
+            tee) cat >/dev/null ;;
+            systemctl|install) : ;;
+            *) exit 60 ;;
+          esac
+          FAKE
+          cat > "$parent/bin/curl" <<'PROBE'
+          #!/usr/bin/env bash
+          set -eu
+          [[ "$*" == *"http://127.0.0.1:$PORT/"* ]] || exit 60
+          /usr/bin/curl "$@"
+          if [[ "$*" == *"/live-app.js" ]] && [ -f "$TRIAL/fail" ]; then
+            label=$(cat "$TRIAL/fail")
+            mv "$TRIAL/fail" "$TRIAL/injected-$label"
+            node "$TRIAL/check.cjs" "add" "$label"
+            printf 'probe-only mismatch' > "${!#}"
+          fi
+          PROBE
+          chmod 700 "$parent"/bin/*
+          cat > "$parent/server.cjs" <<'APP'
+          const http=require("node:http"),listen=http.Server.prototype.listen;
+          http.Server.prototype.listen=function(port,host,done){return listen.call(this,Number(process.env.PORT),"127.0.0.1",done)};
+          require(process.cwd()+"/tests/fixtures/echo-ai");
+          require(process.cwd()+"/server");
+          APP
+          cat > "$parent/check.cjs" <<'CHECK'
+          const fs=require("node:fs/promises"),a=require("node:assert/strict"),p=require("node:path");
+          const {TRIAL,PORT,LOCAL_DB_FILE:db,STUDYBRIDGE_RELEASE_BACKUP_ROOT:back}=process.env;
+          const here=process.cwd(), snap=require(here+"/lib/local-backup");
+          const mat=require(here+"/lib/material-files");
+          const [action,label,n,m]=process.argv.slice(2);
+          const read=async file=>JSON.parse(await fs.readFile(file,"utf8"));
+          const url="http://127.0.0.1:"+PORT;
+          (async()=>{
+            let meta=action==="init"?{docs:[]}:await read(TRIAL+"/meta");
+            const api=async(path,body,status=200)=>{
+              const res=await fetch(url+path,{method:body?"POST":"GET",redirect:"error",headers:{"content-type":"application/json",cookie:meta.cookie||""},body:body?JSON.stringify(body):undefined});
+              a.equal(res.status,status,"synthetic "+path.split("/").at(-1)+" status "+res.status);
+              if(path.endsWith("register"))meta.cookie=res.headers.get('set-cookie').split(';')[0];
+              return res.json();
+            };
+            if(action==="init"){
+              const password=require('node:crypto').randomUUID();
+              meta.user=(await api("/api/auth/register",{name:"Trial",email:"trial@example.test",password,passwordConfirm:password},201)).user.id;
+              meta.path="/api/courses/"+(await api("/api/courses",{name:"Rollback lab"},201)).course.id;
+            }
+            const source=(await fs.readFile(here+"/tests/fixtures/schedule-full.pdf")).toString("base64");
+            const verify=async(file,count)=>{
+              const state=await read(file);
+              a.equal(Object.keys(state.documents).length,count);
+              a.ok(state.users[meta.user]);
+              for(const id of meta.docs.slice(0,count)){
+                a.ok(state.documents[id]);
+                const row=Object.values(state.materials).find(x=>x.id==="DOCFILE#"+id+"#PDF");
+                a.ok(row&&row.file&&!row.value);
+                a.equal(row.userId,meta.user);
+                const copy=await mat.read(file,row.userId,row.courseId,row.id,row.file);
+                a.equal(copy.dataUrl==="data:application/pdf;base64,"+source,true);
+              }
+            };
+            if(action==="init"||action==="add"){
+              const result=await api(meta.path+"/documents",{title:label,fileName:label+".pdf",fileType:"application/pdf",fileData:source},201);
+              a.equal(result.document.hasSourcePdf,true);
+              meta.docs.push(result.document.id);
+              await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
+              await verify(db,meta.docs.length);
+              console.log("SB32H accepted and read back external PDF", label,meta.docs.length);
+              return;
+            }
+            const {documents}=await api(meta.path+"/documents");
+            a.deepEqual(documents.map(d=>d.id).sort(),[...meta.docs].sort());
+            a.equal((await api("/api/me")).user.id,meta.user);
+            await verify(db,Number(n));
+            await snap.verifyLive(db);
+            const names=(await fs.readdir(back)).filter(x=>x.startsWith("release-")).sort();
+            const seen=meta.seen||[],fresh=names.filter(k=>!seen.includes(k));
+            a.equal(fresh.length,1);
+            const dir=p.join(back,fresh[0]),manifest=await read(p.join(dir,"manifest.json"));
+            a.equal(manifest.previousCommit,process.env.FROM);
+            a.equal(manifest.targetCommit,process.env.TO);
+            a.equal((await fs.stat(dir)).mode & 0o077,0);
+            const dest=TRIAL+"/restored-"+label;
+            await snap.restore(dir,dest);
+            await verify(snap.layout(dest).db,Number(m));
+            if(label.startsWith("failed")){
+              a.ok((await read(p.join(dir,"recovered-health.json"))).ok);
+              a.ok((await fs.readFile(p.join(dir,"recovered-app.js"))).equals(await fs.readFile("public/app.js")));
+            }
+            meta.seen=names;
+            await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
+            console.log("SB32H verified",label,"live",n,"restored",m);
+          })().catch(e=>{console.error(e.stack.slice(0,650));process.exitCode=1});
+          CHECK
+          cat > "$parent/run" <<'RUN'
+          set -euo pipefail
+          umask 077
+          export PATH="$TRIAL/bin:$TRIAL/tools/node_modules/.bin:$PATH"
+          export PM2_HOME="$TRIAL/pm" HOME="$TRIAL/home" npm_config_cache="$TRIAL/cache" npm_config_offline=true npm_config_audit=false npm_config_fund=false
+          export NODE_ENV=test PORT=32871 STUDYBRIDGE_DB=local LOCAL_DB_FILE="$TRIAL/state/db.json"
+          export LOCAL_DB_BACKUP_DISABLED=true MAILBOX_SYNC_DISABLED=true REQUIRE_INVITE_CODE=false REQUIRE_EMAIL_VERIFICATION=false
+          export SESSION_SECRET="$(node -p 'require("node:crypto").randomUUID()')" OPENAI_API_KEY=fixture OPENAI_WEB_SEARCH=false
+          export STUDYBRIDGE_RELEASE_BACKUP_ROOT="$TRIAL/backups"
+          cd "$TRIAL/work"
+          test "$(command -v sudo)" = "$TRIAL/bin/sudo"
+          test ! -e .env
+          node scripts/configure-web-push.js "$PWD/.env" https://example.invalid --ensure
+          trap 'pm2 kill >/dev/null 2>&1 || true' EXIT
+          pm2 start "$TRIAL/server.cjs" --name studybridge --cwd "$PWD" --kill-timeout 40000 > /dev/null
+          /usr/bin/curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/api/health" -o /dev/null
+          node "$TRIAL/check.cjs" init initial
+          run_case() {
+            local name="$1" mode="$2" count="$3" saved="$4" previous target result=0
+            previous="$(git rev-parse HEAD)"
+            target="$NEW"
+            if [ "$mode" = "--rollback" ]; then target="$OLD"; fi
+            test "$previous" != "$target"
+            if [[ "$name" = failed* ]]; then echo "$name" > "$TRIAL/fail"; fi
+            timeout 155s bash scripts/deploy-release.sh "$target" "$PWD" "$mode" > "$TRIAL/$name.log" 2>&1 || result=$?
+            grep -E '^SB32H|^Isolated release|^Release failed|^Verified local|^Shutdown not confirmed|^Error|^Study transition|^AssertionError|^Recovery source|^Previous service|^Release backup|^Could not stop|^npm error code' "$TRIAL/$name.log" || true
+            if [[ "$name" = failed* ]]; then
+              [ "$result" -gt 0 ] && [ "$result" -ne 124 ] && [ -f "$TRIAL/injected-$name" ] || exit 20
+              grep -Fq 'Application is not serving the expected release' "$TRIAL/$name.log"
+              test "$(git rev-parse HEAD)" = "$previous"
+            else
+              if [ "$result" != 0 ]; then tail -16 "$TRIAL/$name.log"; exit 21; fi
+              test "$(git rev-parse HEAD)" = "$target"
+              node "$TRIAL/check.cjs" add "$name"
+            fi
+            test ! -e .study-transition
+            pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0));if(a.length!==1||a[0].pm2_env.status!=="online"||a[0].pm2_env.exec_mode!=="fork_mode"||!a[0].pid)process.exit(1)'
+            FROM="$previous" TO="$target" node "$TRIAL/check.cjs" verify "$name" "$count" "$saved"
+          }
+          run_case failed-forward deploy 2 1
+          run_case forward deploy 3 2
+          run_case failed-back --rollback 4 3
+          run_case back --rollback 5 4
+          echo "SB32H PM2 and exact release scripts: all four paths passed"
+          RUN
+          env -i PATH="$PATH" TRIAL="$parent" OLD="$OLD" NEW="$NEW" bash "$parent/run"

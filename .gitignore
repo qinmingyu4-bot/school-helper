@@ -22,3 +22,7 @@ verify-live-*.png
 
 # Private PM2 transition handshake.
 .study-transition/
+
+# Locally retained entry bundles. Never commit generated client files.
+/public/assets/
+/.prior-client-*/

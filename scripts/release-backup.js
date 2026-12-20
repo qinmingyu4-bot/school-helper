@@ -112,19 +112,64 @@ async function backupRelease({ root, directory, env, previousCommit, targetCommi
   return manifest;
 }
 
-// Restore outside both live data and the retained release snapshot. The
-// calling shell owns the empty private parent and removes it even on timeout.
-async function verifyReleaseCopy(directory, privateParent, manifest) {
-  const { restore, layout } = require("../lib/local-backup");
+// Strict, stopped-writer check for release rehearsal only. Scheduled backups
+// intentionally allow unrelated writes after their point-in-time cut.
+const { isDeepStrictEqual: same } = require("node:util");
+function match(ok) {
+  if (!ok) throw new Error("Frozen snapshot mismatch.");
+}
+function inventory({ materialFiles, creativeInventory, importInventory }) {
+  return { materialFiles, creativeInventory, importInventory };
+}
+async function verifyFrozen(root, manifest) {
+  const { verifyLive } = require("../lib/local-backup");
+  match(manifest.mode === "local" && path.isAbsolute(manifest.databaseFile));
+  match(same(await verifyLive(manifest.databaseFile), inventory(manifest)));
+  const current = JSON.parse(await fs.readFile(manifest.databaseFile, "utf8"));
+  match(hash(JSON.stringify(current)) === manifest.files[0].sha256);
+  const config = await fs.readFile(path.join(root, ".env")).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  match((config && hash(config)) === manifest.environmentSha256);
+}
+
+// Independently re-read both trees after the restore. Import status files
+// alone can change, and only their timestamp and in-flight state may differ.
+async function verifyReleaseCopy(directory, privateParent, manifest, root) {
+  const { restore, layout, verifyLive } = require("../lib/local-backup");
   const restored = path.join(privateParent, "restored");
+  const target = layout(restored);
+  const started = Date.now();
   const summary = await restore(directory, restored);
-  const copy = await fs.readFile(layout(restored).db);
-  if (hash(copy) !== manifest.files[0].sha256 ||
-      summary.materials !== manifest.materialFiles.length ||
-      summary.creative !== manifest.creativeInventory.length ||
-      !require("node:util").isDeepStrictEqual(JSON.parse(copy), JSON.parse(await fs.readFile(manifest.databaseFile, "utf8")))) {
-    throw new Error("Isolated release restore does not match the stopped writer.");
+  const finished = Date.now();
+  const copy = await fs.readFile(target.db);
+  match(hash(copy) === manifest.files[0].sha256);
+  match(summary.materials === manifest.materialFiles.length &&
+    summary.creative === manifest.creativeInventory.length);
+  const after = await verifyLive(target.db);
+  match(same(after.materialFiles, manifest.materialFiles));
+  match(same(after.creativeInventory, manifest.creativeInventory));
+  match(after.importInventory.length === manifest.importInventory.length);
+  let jobs = 0;
+  for (const [i, row] of after.importInventory.entries()) {
+    const before = manifest.importInventory[i];
+    if (!row.name.endsWith("/status.json")) {
+      match(same(row, before));
+      continue;
+    }
+    jobs++;
+    match(row.name === before.name && row.owner === before.owner);
+    const saved = await fs.readFile(path.join(layout(directory).imports, row.name));
+    const current = await fs.readFile(path.join(target.imports, row.name));
+    match(hash(saved) === before.sha256 && hash(current) === row.sha256);
+    const expected = JSON.parse(saved), actual = JSON.parse(current);
+    match(Number.isSafeInteger(actual.updated) && actual.updated >= started && actual.updated <= finished);
+    expected.updated = actual.updated;
+    if (expected.state === "working") expected.state = "queued";
+    match(same(actual, expected));
   }
+  match(jobs === summary.jobs);
+  await verifyFrozen(root, manifest);
   console.log("Isolated release restore verified before code switch.");
 }
 
@@ -154,9 +199,9 @@ async function main() {
         (await fs.readdir(rehearsal)).length) throw new Error("Expected an empty private sibling.");
   }
   const manifest = await backupRelease({ root, directory, env, previousCommit, targetCommit });
-  if (phase) await verifyReleaseCopy(directory, rehearsal, manifest);
+  if (phase) await verifyReleaseCopy(directory, rehearsal, manifest, root);
   console.log(`Verified ${manifest.mode} release backup; private files remain on the server.`);
 }
 
 if (require.main === module) main().catch(() => { console.error("Release backup failed. Deployment must not continue."); process.exitCode = 1; });
-module.exports = { backupRelease, fileEnvironment };
+module.exports = { backupRelease, fileEnvironment, verifyFrozen, verifyReleaseCopy };

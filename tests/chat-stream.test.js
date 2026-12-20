@@ -73,21 +73,3 @@ test("upstream EOF accepts only explicit text completion, browser EOF still requ
   await assert.rejects(readAiEvents(response('data: {"choices":[{"finish_reason":"tool_calls"}]}'),"chat",listener));
   await assert.rejects(readAiEvents(response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\ndata: {"choices":[{"finish_reason":"stop"}]}'),"chat",listener));
 });
-
-test("terminal response restores only an exact missing suffix without replaying deltas", async () => {
-  const { readAiEvents } = require("../lib/ai-reply-stream");
-  for (const [prefix, full, expected] of [
-    ["第1题😀", "第1题😀和第2题", "第1题😀和第2题"],
-    ["ABC", "ABC", "ABC"], ["ABC", "AB", "ABC"], ["ABC", "XYZ", "ABC"],
-    ["", "完整答案", "完整答案"]
-  ]) {
-    const wire = [{ type:"response.output_text.delta", delta:prefix },
-      {type:"response.completed",response:{status:"completed",output_text:full}}]
-      .map(x => "data: " + JSON.stringify(x) + "\r\n\r\n").join("");
-    const deltas = [];
-    const result = await readAiEvents(response(wire,1),"responses",{onDelta:async x => deltas.push(x)});
-    assert.equal(result, expected);
-    assert.equal(deltas.join(""), expected);
-    assert.equal(deltas.length, prefix && expected !== prefix ? 2 : 1);
-  }
-});

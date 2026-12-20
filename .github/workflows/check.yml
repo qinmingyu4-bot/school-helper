@@ -5,7 +5,11 @@ on:
 permissions:
   contents: read
 jobs:
-  manual:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -19,40 +23,18 @@ jobs:
           node-version: 22
       - run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y poppler-utils poppler-data fonts-wqy-zenhei
-          python3 -m pip install --quiet pymupdf
-          git restore --source="$GITHUB_SHA" docs/step25-acceptance.pdf
-          git show f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6:docs/step25-acceptance.pdf > "$RUNNER_TEMP/previous.pdf"
-          pdfinfo docs/step25-acceptance.pdf | grep Pages
-          pdftotext -layout -f 42 -l 46 docs/step25-acceptance.pdf "$RUNNER_TEMP/added.txt"
-          python3 - <<'PY'
-          from pathlib import Path
-          import fitz,os,re
-          tmp=Path(os.environ['RUNNER_TEMP'])
-          doc=fitz.open('docs/step25-acceptance.pdf')
-          prev=fitz.open(tmp/'previous.pdf')
-          assert len(doc)==46 and len(prev)==41
-          for i,old in enumerate(prev):
-              assert old.get_text().replace('/ 180','/ 185')==doc[i].get_text(),i
-              assert [l.get('uri') for l in doc[i].get_links()]==[l.get('uri') for l in old.get_links()]
-          new=Path(tmp/'added.txt').read_text()
-          for i,title in enumerate(['这次检查解决了什么','回退时如何保住新增数据','一次通过之后又出现的两处问题','收款、回复中断与资料质量','还需要哪些现场证据']):
-              page=doc[41+i]
-              assert title in re.sub(r'\s','',new),repr(new[:240])
-              assert title in re.sub(r'\s','',page.get_text()),repr(page.get_text()[:220])
-              assert len(page.get_links())==3
-              pix=page.get_pixmap()
-              assert pix.width == 595 and pix.height == 842
-              blocks=page.get_text("blocks")
-              assert all(b[0]>=30 and b[2]<572 and b[1]>12 and b[3]<825 for b in blocks)
-              print("PDF OK",181+i,len(blocks),round(max(b[2] for b in blocks),2))
-          print('SB32G 41 original bodies and links retained, 5 new pages checked')
-          PY
-          git diff --exit-code 6b552747f6a25c0939b452661db8b2b52e3da7a3 8d62241a0561f14a79dfebed584c9c8d81368d5f -- scripts/deploy-release.sh lib/study-jobs.js lib/local-backup.js package.json package-lock.json
-          rc=0
-          git merge-tree --write-tree --name-only 6b552747f6a25c0939b452661db8b2b52e3da7a3 39a326ea14d3195cee3aee73807dcc5471046479 > "$RUNNER_TEMP/unmerged" || rc=$?
-          test "$rc" = 1
-          echo 'SB32G direct merge hazard'
-          sed -n '2,/^$/p' "$RUNNER_TEMP/unmerged"
-          git diff --name-only 6b552747f6a25c0939b452661db8b2b52e3da7a3 df95b22874c71e162200b9820a5595a87a7f1095 | sort
-
+          npm ci
+          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          engine=${{ matrix.engine }}
+          git restore --source=${{ github.sha }} tests/browser/office-study.cjs
+          if [ "$engine" = webkit ]; then
+            for i in 1 2 3 4 5; do echo "WebKit Docs $i"; node tests/browser/office-collaboration.cjs --docs-webkit; done
+          else
+            node tests/browser/office-collaboration.cjs
+          fi
+          node tests/browser/promotion-141.cjs "$engine"
+          git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 public | tar -x
+          node tests/browser/promotion-141.cjs "$engine"

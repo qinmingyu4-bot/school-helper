@@ -111,7 +111,17 @@ module.exports = async function checkDocsStudy(browser, base, signUp) {
     // Returning to the library awaits the document save. Reopen the persisted
     // document to verify that only the author's last edit survived.
     const card = page.locator('[data-action="office-library-open"][data-id="office_browser_split"]');
+    // The first visible card may belong to the pre-save library cache. Wait
+    // for the refresh triggered by office-view-library and check the saved
+    // server copy independently before reopening through the real UI.
     await card.waitFor();
+    await page.locator('#officeLibraryHost[aria-busy="false"] [data-library-refresh]:enabled').waitFor();
+    assert.equal(await page.locator("#officeLibraryHost .office-library-error").count(), 0);
+    const persisted = await context.request.get(base + "/api/office/office_browser_split");
+    assert.equal(persisted.status(), 200);
+    const { project } = await persisted.json();
+    assert.equal(project.id, "office_browser_split");
+    assert.equal(project.model.content.content[0].content.map(item => item.text).join(""), "Original statement. Extra");
     assert.equal(await page.locator(".docs-study").count(), 0);
     await card.click();
     await editor.waitFor();

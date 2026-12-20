@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  blind_documents:
+  private_coverage:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -20,73 +20,62 @@ jobs:
       - run: |
           set -euo pipefail
           umask 077
-          git restore --source="$GITHUB_SHA" docs/engineering-remediation-23g.html
-          sudo apt-get update -qq && sudo apt-get install -y fonts-wqy-zenhei poppler-utils
-          npm ci --no-audit --no-fund
-          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps chromium
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          export KIT="$RUNNER_TEMP/only-synthetic"
-          node tests/browser/study-acceptance-kit.cjs "$KIT"
-          cd "$KIT"
-          sha256sum --check --quiet SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" = 26
-          pdftotext -layout -f 4 -l 4 StudyBridge_23F8_23G_122-125.pdf "$RUNNER_TEMP/score.txt"
+          test "$(git rev-parse origin/codex/private-beta)" = 39a326ea14d3195cee3aee73807dcc5471046479
+          npm ci --ignore-scripts --no-audit --no-fund
+          for rev in 39a326ea14d3195cee3aee73807dcc5471046479 83823eeb829fb00f97bd3bda3521b651274c69f5 d3bf730bef98b2356feafc79444ef0c2adf4266c; do
+            root=$(mktemp -d "$RUNNER_TEMP/private-i.XXXXXX")
+            git archive "$rev" | tar -x -C "$root"
+            ln -s "$GITHUB_WORKSPACE/node_modules" "$root/node_modules"
+            (
+              cd "$root"
+              node --test --test-reporter=tap tests/beta-checkpoint.test.js tests/verify-beta-restore.test.js > "$root/report" || { grep -E '^not ok |^# fail| +error:' "$root/report"; exit 1; }
+              grep '^ok .* - a restored beta may legitimately have no payments or open imports' "$root/report"
+              grep '^ok .* - read restored data twice, reject any payload substitution and changed import ownership' "$root/report"
+              for s in fail skipped cancelled todo; do grep -Fx "# $s 0" "$root/report"; done
+              echo "SBI private restore on $rev $(grep '^# pass' "$root/report") with missing and present synthetic billing and imports"
+            )
+          done
+  verify_appendix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d05895fdf1e79de7d8cf02deb1c7ae53fb5b7296
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          umask 077
+          sudo apt-get update -qq && sudo apt-get install -y poppler-utils poppler-data fonts-wqy-zenhei
+          python3 -m pip install --quiet pymupdf
+          git show "$GITHUB_SHA:docs/step25-acceptance.pdf" > "$RUNNER_TEMP/latest.pdf"
+          pdftotext -layout -f 54 -l 55 "$RUNNER_TEMP/latest.pdf" "$RUNNER_TEMP/new.txt"
           python3 - <<'PY'
           from pathlib import Path
-          import re,os,subprocess
-          def doc(path):
-           return subprocess.check_output(['pdftotext',path,'-']).decode()
-          def clean(t):
-           return re.sub(r'\s+','',t)
-          score=clean((Path(os.environ['RUNNER_TEMP'])/'score.txt').read_text())
-          for item in ['32I','04_Blind','Scope.txt','第1、2、5讲','0.005mm','0.80V','BlindScan','BlindChart','首字','费用','超限','真机']:
-           assert item in score,item
-          print('SBI 26 kit checksums and four handbook pages, scoring instructions present')
-          q=Path('04_Blind')
-          assert {p.name for p in q.iterdir()}=={'Lecture %d.pdf'%n for n in range(1,7)}|{'Scope.txt'}
-          assert 'Lectures 1 to 5' in (q/'Scope.txt').read_text()
-          source={}
-          for n in range(1,7):
-           t=doc(q/('Lecture %d.pdf'%n))
-           assert t.count('\f')==1 and ('SB-L%d-A'%n) in t and 'Worked check' not in t
-           assert 'material.' not in t and '0.005 mm' not in t and '3.00 mm' not in t
-           source[n]=clean(t)
-           f=doc(Path('01_Course')/('Lecture %d.pdf'%n))
-           assert f.count('\f')==2 and 'Worked check' in f
-          assert '0.20V' in source[1] and '1.00V' in source[2] and '4mm' in source[2] and 'Lecture1' in source[2]
-          assert '2.048V' in source[5] and '1024' in source[5] and '0.80V' in source[3] and 'firsttwolectures' in source[3]
-          gain=(1.0-0.20)/4
-          assert abs((2.048/1024)/2/gain-.005)<1e-10 and abs((.80-.20)/gain-3)<1e-10
-          assert '0.20V' not in source[3] and '0.20V/mm' not in source[3]
-          for folder,n in [('BlindScan',1),('Scan',2)]:
-           p=Path('02_Controls')/folder/'Lecture 2.pdf'
-           assert not doc(p).strip() and doc(p).count('\f')==n
-           assert len(subprocess.check_output(['pdfimages','-list',p]).decode().splitlines()[2:])>=n
-          graph=doc(Path('02_Controls/BlindChart/Calibration.pdf'))
-          assert 'SB-CHART-A' in graph and 'Worked check' not in graph and '0.80 V' not in graph and '0.20 V/mm' not in graph
-          print('SBI scope, blind references and units, both scans, independent chart and non-leakage passed')
+          import fitz,os,re
+          tmp=Path(os.environ['RUNNER_TEMP'])
+          prev=fitz.open("docs/step25-acceptance.pdf")
+          doc=fitz.open(tmp/'latest.pdf')
+          assert not doc.is_repaired
+          assert len(prev)==53 and len(doc)==55
+          for i,old in enumerate(prev):
+           assert old.get_text().replace('/ 192','/ 194')==doc[i].get_text(),i
+           assert [l.get('uri') for l in old.get_links()]==[l.get('uri') for l in doc[i].get_links()]
+          new=re.sub(r'\s','',(tmp/'new.txt').read_text())
+          for i,title in enumerate(['现场验收能确认到哪一步','支付、回答质量与手机验收']):
+           page=doc[53+i]
+           body=re.sub(r'\s','',page.get_text())
+           assert title in new and title in body
+           assert str(193+i)+'/194' in body and '未部署' in body and 'HOLD' in body
+           assert len(page.get_links())==3
+           pix=page.get_pixmap()
+           assert pix.width==595 and pix.height==842
+           blocks=page.get_text("blocks")
+           assert all(b[0]>=30 and b[2]<572 and b[1]>12 and b[3]<825 for b in blocks)
+           print("SBI rendered",193+i,len(blocks),round(max(b[2] for b in blocks),2))
+          print("SBI 53 earlier bodies and links retained, 2 new pages checked independently")
           PY
-  simulated_billing_and_usage:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: d05895fdf1e79de7d8cf02deb1c7ae53fb5b7296
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          umask 077
-          test "$(git rev-parse origin/main)" = 202584b30a379cd677bd7bd52db96dcd57f585f9
-          npm ci --no-audit --no-fund
-          git diff --exit-code 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD -- lib/alipay-service.js lib/billing-passes.js
-          node --test --test-reporter=tap tests/alipay*.test.js tests/ai-*.test.js tests/chat-stream.test.js > "$RUNNER_TEMP/report" || { grep -E 'not ok|^# (fail|pass)' "$RUNNER_TEMP/report"; exit 1; }
-          for name in 'Alipay sandbox records never grant live access' 'new card and Alipay passes share prices' 'text reply and both ledgers agree at 36%' 'a large input can be rejected at 36%'; do grep -F "$name" "$RUNNER_TEMP/report" | grep '^ok '; done
-          for s in fail cancelled skipped todo; do grep -Fx "# $s 0" "$RUNNER_TEMP/report"; done
-          grep -E '^# (tests|pass)' "$RUNNER_TEMP/report"
-          echo 'SBI payment and interruption simulation only. No provider request or charge.'

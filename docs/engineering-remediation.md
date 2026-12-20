@@ -4,7 +4,7 @@
 
 ## 六步执行与验收约束
 
-**2026-12-20 · 32I 已核对现有证据，现场未签收，暂停发布。** [本轮核验结果](#32i-证据核验结果) · [手册第 191–194 页](step25-acceptance.pdf#page=52) · [统一验收表](final-acceptance.md) · [兼容回退与停止条件](study-rollback.md)。原计划的工作均保留，每个场景只在原表登记一次。合并编号不合并授权，不把待验项改为通过。下文 32H 和更早的记录供对照。
+**2026-12-20 · 32J 已完成现有条件下的隔离复测，暂停发布。** [本轮证据与退路](#32j-功能完整性与回退演练) · [32I 现场缺口](#32i-证据核验结果) · [手册第 195–196 页](step25-acceptance.pdf#page=56) · [统一验收表](final-acceptance.md) · [兼容回退与停止条件](study-rollback.md)。原计划的工作均保留，每个场景只在原表登记一次。合并编号不合并授权，不把待验项改为通过。下文 32H 和更早的记录供对照。
 
 | 当前步骤 | 原计划归属 | 要交付和验证的结果 |
 | --- | --- | --- |
@@ -31,6 +31,35 @@
 1. **功能或稳定性退化。** 用改前正常版本对照同一场景、角色和数据。发生崩溃、白屏、卡死、关键操作不可用、跨账号读取、漏资料、状态倒退、重复计费或无法解释的明显性能退化，立即暂停后续变更或扩大使用范围。先保护受影响的写入和未提交草稿。真实回答质量优先于成本。
 2. **恢复能力未经证明。** 源码回退点和数据备份分开。真实变更前先验证受限加密异机副本能在全新隔离目录恢复，核对聊天、笔记、文档、附件、会员、任务、账目和最新增量。记录恢复用时与容量。严禁用旧库覆盖新增记录。首次接入须从外部停写、排空在途请求和任务并确认唯一写入进程。
 3. **退路不匹配。** 最终候选与同环境回退包必须重新演练正常升级、升级失败、正常回退、回退失败和外围配置重启。新写入须继续可读且只记账一次。凡修改受保护的任务、存储、恢复或切换逻辑，须先重新选择兼容组合。若停写未确认、主库异常、两版共享故障或回退也失败，维持隔离、保全现场并向前修复。不得强制重启或盲目重试。详见[回退手册](study-rollback.md)。
+
+### 32J 功能完整性与回退演练
+
+**2026-12-20 · 隔离环境，暂停发布。** [第 195–196 页](step25-acceptance.pdf#page=56) · [统一验收清单](final-acceptance.md) · [恢复与停止条件](study-rollback.md)。本轮未连接线上主机、未读取用户库、未调用真实支付或模型。32I 现场缺口沿用原表。新配对用于复演，旧配对只作历史对照。
+
+| 核对范围 | 本轮固定来源和结果 | 不可代替的工作 |
+| --- | --- | --- |
+| 源码 | [改前 92c49b4d](https://github.com/qinmingyu4-bot/school-helper/tree/92c49b4d4ee9988e9974d636d3efd10d3adbcfd7)，备份分支 `codex/backup-32j-92c49b4d` 已回读。发布分支为 [202584b3](https://github.com/qinmingyu4-bot/school-helper/tree/202584b30a379cd677bd7bd52db96dcd57f585f9) 和 [39a326ea](https://github.com/qinmingyu4-bot/school-helper/tree/39a326ea14d3195cee3aee73807dcc5471046479) | 源码备份不含用户库。撤销改动从备份另建分支，核对差异后重验，不强推或回写数据库 |
+| 公开演练 | [7662d4d7](https://github.com/qinmingyu4-bot/school-helper/tree/7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13) 配 [89c8a4e4](https://github.com/qinmingyu4-bot/school-helper/tree/89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1)。[候选完整测试](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640351397) 1,550，[回退完整测试](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640633777) 1,545 | 最终包须以最新基线及实际签收范围重制，不能用 1.41.1 直接接管新库 |
+| 私测演练 | [fdc7bee3](https://github.com/qinmingyu4-bot/school-helper/tree/fdc7bee311176a5e6d04328129a2a56174503f2b) 配 [b1aa80ab](https://github.com/qinmingyu4-bot/school-helper/tree/b1aa80abc02d4ffad3d6e7296016a9c51876eb70)。[候选 1,584](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639681246)，[回退 1,581](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639679304) | 新旧入口、私测权限与登录跳转已隔离复测。两版只支持临时目录检查点，不含真实站点切换命令，无法从私测分支直接快进 |
+| 私测切换工具 | [旧脚本修订 98a4ebc2](https://github.com/qinmingyu4-bot/school-helper/commit/98a4ebc2c3e21d934592236910d404a8c8be4eaa)，基于 39a326ea 单独保存。[原分支套件 1,086](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640312284) | 不把旧服务或私测上线入口带入公开代码。脚本和私测组合经隔离连接验证，尚未形成获批的真实私测包 |
+
+表中测试数为每份快照各自通过的 Node 用例，专项和复跑不相加。[Linux 代理和 37 项登记回归](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115384)通过。[PDF 核验](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640633777/job/156259815734)确认前 55 页正文和链接保留，新增两页经过双解析与渲染。[四份临时归档](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115394)逐一核验提交、依赖安装、版本及摘要。各对的 23 个受保护文件和两个包清单一致，回退版是各自的祖先。四份包都标 1.42.0，必须用提交与字节核对。同环境应用差异均为回答流、费用处理及中英文显示四个文件。公开候选另改配置重启收尾与测试。撤销程序可能同时撤销这些保护。原版共同故障只能先保全增量再向前修复。
+
+**功能和版本。** [逐文件清点](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115516)对上公开 64 项与私测 70 项，两项仅来源提交不同。私测仍保留角色、清单提醒与时间线、微信、示例课、附件引用。与原私测整支试合并仍有 64 个文件冲突，路径与 [32H](step32h.md) 一致。对比两份演练候选，这些路径中 44 个文件相同、20 个有差异。相对改前新增的两处差异为 `tests/deployment.test.js` 和 `tests/private-beta.test.js`。未整支合并，不据目录推断工作台签收。
+
+[原页面与跨版本测试](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639154099)、[私测修订后的两种浏览器和 37 条登记回归](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639716155)覆盖历史页、草稿、切课、进度、附件和协作。旧页面仍先保存未发内容再主动重开，禁止强刷。配置修正没有更换公开页面和业务接口。[两轮各 91 项](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115450)复查中断、续答、账务、附件和模拟支付。旧页面实机、真实答复、费用与约 36% 的个案继续待验。
+
+[版本规则](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115409)按 Git 主线 1.41.1 核对到 1.42.0 的 MINOR 提案及 21 项范围，依赖审计本轮报零。手动校验仍拒绝过期版本记录，最后更改 package.json 的父版本已为 1.42.0。手动门禁被拒不能防止推入主线触发另一条发布流程。未改规则、未重写历史。签收后以最终版本重新核对前后端、缓存和回退祖先，禁止压缩提交丢失兼容祖先。
+
+**私测的三个反例。** [修正前](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639400103)单独的微信配置未被演练版读取。[修正后](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639563835)两版各通过 43 项。只有明确选择私测登录时才读取两项设置。缺省和公开开关均不开启私测登录。重启后检查跳转地址，不访问微信。另在[原脚本](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639293475/job/156255598713)复现程序退回却留有新配置，以及学习记录变化后仍报告成功。
+
+[修订脚本的 12 种情形](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115359)验证切换失败时恢复原设置，首次新增时撤回，遇到并发变化保留现场并报错。学习状态不一致时禁止报告成功和自动回写。初次演练曾找不到固定路径的 Node，改为在试验目录使用实际安装路径。[双向各六种情形](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640514766)串接切换脚本与两版真实隔离备份、恢复和退出核验，覆盖正常、检查点失败、探活失败、一次和两次重启失败、出现新增记录。后者保留新消息和用量，旧凭据失效。服务管理、主机权限、探测和线上命令入口使用替身。脚本报错不等于已停止外部写入，进程未确认时严禁扩大使用范围。
+
+**正式配置与恢复。** [原流程](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639495951)仅更新 Google 登录时，运行值已更新而 PM2 重启快照仍旧。现由[最终校验](../scripts/finish-release.js)在恢复整套题前核准提交、单一进程、健康与入口脚本，保存并读回 PM2 状态，再用同一进程确认暂停回执。首次校验用对象身份比较误拒相同内容，改为逐项深比较。模拟验证过早返回也曾碰到重启未就绪，保留拒绝行为并让模拟服务实际就绪后再验。
+
+[重跑配置流程](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115494)用临时 PM2 和真实配置脚本，外部通信、商户、登录及邮件服务用替身。关闭和同时启用三种设置均通过。分别注入登录、邮件、支付宝重启失败，核对配置回原值且整套题仍被拒绝。版本错误、进程未确认、页面不符、保存失败或保存结果为空时均未恢复接单。单独更新登录后重启快照一致。外部商户或回调变更不能靠恢复本地配置撤销，必须另核。**这项暂停只管整套题。首次接入到最后一次重启期间仍须在外部停止所有写入并排空。**
+
+[真实临时进程四条路径](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115446)按升级失败、正常升级、回退失败、正常回退依次新增资料。隔离工作库分别保留 2、3、4、5 份合成 PDF，四份快照各自还原 1、2、3、4 份。两套程序分别[公开交接](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50640413167/job/156259115445)和[私测交接](https://github.com/qinmingyu4-bot/school-helper/actions/runs/50639716155/job/156256946587)，升级、回退及启动探测失败各三轮，每次 20 题完成、9 份回执、无未知结果。仅合成数据。真实环境、用户验收和两项发布授权均未取得，不能据此进入 32K 发布。
 
 ### 32I 证据核验结果
 

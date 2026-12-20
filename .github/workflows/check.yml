@@ -22,19 +22,48 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Verify Unicode to CID coverage of the handbook against the installed CJK mapping
+      - run: npm ci --ignore-scripts
+      - name: Reopen and read the complete 33-page handbook supplement
         run: |
-          if ! test -f /usr/share/poppler/cMap/Adobe-GB1/UniGB-UCS2-H; then sudo apt-get update && sudo apt-get install -y poppler-data; fi
+          if ! command -v pdftotext; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
+          pdffonts docs/step25-acceptance.pdf
+          pdftotext -layout docs/step25-acceptance.pdf "$RUNNER_TEMP/manual.txt"
+          head -c 350 "$RUNNER_TEMP/manual.txt"
+          echo
+          pdftotext -f 27 -l 27 docs/step25-acceptance.pdf - | head -c 350
+          echo
+          pdftotext -bbox docs/step25-acceptance.pdf "$RUNNER_TEMP/boxes.html"
+          pdftoppm -f 27 -l 33 -scale-to 850 -png docs/step25-acceptance.pdf "$RUNNER_TEMP/new"
           python3 - <<'PY'
-          import re, pathlib
-          source=pathlib.Path('/usr/share/poppler/cMap/Adobe-GB1/UniGB-UCS2-H').read_text()
-          pdf=pathlib.Path('docs/step25-acceptance.pdf').read_text()
-          uni=[20170,20262,20843,20919,20923,21047,21697,21892,22495,23616,23618,25286,25318,25377,26869,27531,28023,28085,28216,28982,31283,31364,32416,32472,32508,32844,33394,33756,35282,36234,36992,37051,37324,38477,39030]
-          cid={}
-          for x,y,z in re.findall(r'<([0-9a-fA-F]{4})>\s*<([0-9a-fA-F]{4})>\s*(\d+)',source):
-              for u in range(int(x,16),int(y,16)+1):
-                  cid[u]=int(z)+u-int(x,16)
-          print('Unicode missing:', [hex(c) for c in uni if not cid.get(c)])
-          for i in range(0,len(uni),80):
-              print('CID-ROW',','.join(str(cid.get(u,0)) for u in uni[i:i+80]))
+          import os, glob, xml.etree.ElementTree as ET
+          tmp=os.environ['RUNNER_TEMP']
+          pages=ET.parse(tmp+'/boxes.html').findall('.//{*}page')
+          assert len(pages)==33
+          images=glob.glob(tmp+'/new-*.png')
+          assert len(images)==7 and all(os.stat(f).st_size>9500 for f in images)
+          for i,page in enumerate(pages[26:],166):
+              words=page.findall('.//{*}word')
+              bounds=[min(float(w.attrib['xMin']) for w in words),max(float(w.attrib['xMax']) for w in words),min(float(w.attrib['yMin']) for w in words),max(float(w.attrib['yMax']) for w in words)]
+              print('SB31 PAGE',i,len(words),bounds)
+              assert len(words)>32 and bounds[0]>35 and bounds[1]<562 and bounds[2]>20 and bounds[3]<822
           PY
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const { PDFDocument } = require('pdf-lib')
+          const parse = require('pdf-parse')
+          const buf = require('node:fs').readFileSync('docs/step25-acceptance.pdf')
+          ;(async () => {
+            const pdf = await PDFDocument.load(buf)
+            assert.equal(pdf.getPageCount(), 33)
+            for(const pg of pdf.getPages())assert.equal(pg.node.Annots().size(),3)
+            const extracted = await parse(buf)
+            assert.equal(extracted.numpages,33)
+            console.log("pdfjs sample",JSON.stringify(extracted.text.slice(-1500,-1200)))
+            const poppler = require('node:fs').readFileSync(process.env.RUNNER_TEMP+'/manual.txt','utf8').replace(/\s+/g, '')
+            for (const text of [poppler, extracted.text.replace(/\s+/g, '')]) {
+            for(let n=140;n<=172;n++) assert.ok(text.includes(n+'/172'),String(n))
+            for(const s of ['多个人同时交题','保存失败怎么办','逐题核对','部署后','29A','29B','29C','29D','E65','E66','E67','E68','E69','E70','E71','E72','E73','E74','30A-B','30C','30D','30E','30F','30F-1','原稿','九次切换','现场补验','停止','回执','E75','E76','E77','E78','E79','E80','E81','原报告A1','个人额度','分批重选','WebKit','5998','1526','九次切换','最终验收清单']) assert.ok(text.includes(s),s)
+            }
+            console.log('33 pages and all recent records read back')
+          })().catch(e=>{ console.error(e); process.exitCode=1 })
+          NODE

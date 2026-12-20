@@ -5,69 +5,48 @@ on:
 permissions:
   contents: read
 jobs:
-  inventory:
+  manual:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
+          ref: fb6e3b095c54fee967d4f1fd964af334636371f9
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
           set -euo pipefail
-          set -euo pipefail
-          BASE=fb6e3b095c54fee967d4f1fd964af334636371f9
-          SAFE=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-          PROD=fb6e3b095c54fee967d4f1fd964af334636371f9
-          BETA=39a326ea14d3195cee3aee73807dcc5471046479
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          test "$(git rev-parse origin/codex/private-beta)" = "$BETA"
-          git diff --exit-code "$BETA" -- releases/beta-updates.json
-          git diff --exit-code origin/main "$PROD" -- releases/beta-updates.json
-          git merge-base --is-ancestor "$SAFE" "$PROD"
-          r=0
-          git merge-tree --write-tree --name-only "$BASE" "$BETA" > "$RUNNER_TEMP/overlap" || r=$?
-          test "$r" = 1
-          sed -n '2,/^$/p' "$RUNNER_TEMP/overlap" | sed '/^$/d' > "$RUNNER_TEMP/list"
-          wc -l "$RUNNER_TEMP/list"
-          r=0
-          git merge-tree --write-tree --name-only 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 "$BETA" > "$RUNNER_TEMP/old-overlap" || r=$?
-          test "$r" = 1
-          sed -n '2,/^$/p' "$RUNNER_TEMP/old-overlap" | sed '/^$/d' > "$RUNNER_TEMP/old-list"
-          test "$(wc -l < "$RUNNER_TEMP/old-list")" = 62
-          { cat "$RUNNER_TEMP/old-list"; echo lib/backup-imports.js; echo scripts/deploy-release.sh; } | LC_ALL=C sort > "$RUNNER_TEMP/expected"
-          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/list"
-          test "$(wc -l < "$RUNNER_TEMP/list")" = 64
-          git diff --name-only "$PROD" HEAD > "$RUNNER_TEMP/moved"
-          echo 'SB32G conflict triage - same as reviewed candidate'
-          comm -23 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
-          echo 'SB32G conflict triage - targeted integration'
-          comm -12 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
-          if git grep -nE '^(<{7} |>{7} )' HEAD -- public lib tests server.js; then exit 1; fi
-          git show "$PROD:releases/beta-updates.json" > "$RUNNER_TEMP/pre.json"
-          node <<'CAT'
-          const a=require('node:assert/strict'),rows=require('./releases/beta-updates.json'),prod=require(process.env.RUNNER_TEMP+'/pre.json');
-          const ids=x=>new Set(x.map(t=>t.id));
-          a.equal(rows.length,70);a.equal(prod.length,64);a.equal(ids(rows).size,70);a.equal(ids(prod).size,64);
-          const diffs=[];
-          for(const p of prod){const q=rows.find(x=>x.id===p.id);a.ok(q);const {commit:pc,...pv}=p,{commit:qc,...qv}=q;a.deepEqual(qv,pv);if(pc!==qc)diffs.push(p.id)}
-          a.deepEqual(diffs.sort(),['first-visit-sign-in','stripe-plus-pass-checkout']);
-          a.deepEqual(rows.filter(t=>!ids(prod).has(t.id)).map(t=>t.id).sort(),["beta-sample-courses","chat-file-reference-chips","daily-checklist-header-ddl","sb-fix-03-role","study-daily-checklist-timeline","wechat-web-signin"]);
-          console.log("SB32G inventory OK: 64 common and 6 accounted separately");
-          CAT
-          git diff --exit-code "$PROD" HEAD -- scripts/deploy-release.sh scripts/stage-client-assets.js scripts/release-backup.js lib/local-backup.js lib/backup-imports.js package.json package-lock.json release-plan.json
-          git diff --exit-code 83823eeb829fb00f97bd3bda3521b651274c69f5 HEAD -- lib/study-jobs.js lib/private-beta.js lib/sample-courses.js lib/database.js lib/verify-beta-restore.js scripts/beta-study-state.js scripts/beta-checkpoint.js
-          if git diff --quiet "$PROD" HEAD -- lib/study-jobs.js; then exit 1; fi
-          git diff --exit-code 284f7ff8e6851217edc63fa5084ed8fd29580f59 HEAD -- public server.js lib/sample-courses.js lib/study-jobs.js
-          npm ci
-          npm audit --audit-level=moderate
-          node --test tests/private-beta.test.js tests/{study-drafts,wechat-login,daily-checklist,study-jobs,api-compatibility,navigation-loading,release-queue,regression-role-quota,coadmin-plus,pdf-study-http}.test.js
-          node --test tests/{beta-checkpoint,beta-study-state,verify-beta-restore,auth-continuity,regression-hosted-roles,sample-courses}.test.js
-          mkdir "$RUNNER_TEMP/old-base" "$RUNNER_TEMP/pair"
-          git archive 39a326ea14d3195cee3aee73807dcc5471046479 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/old-base"
-          git archive 83823eeb829fb00f97bd3bda3521b651274c69f5 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/pair"
-          node tests/asset-cutover.cjs "$RUNNER_TEMP/old-base" "$RUNNER_TEMP/pair"
+          sudo apt-get update -qq && sudo apt-get install -y poppler-utils poppler-data fonts-wqy-zenhei
+          python3 -m pip install --quiet pymupdf
+          git restore --source="$GITHUB_SHA" docs/step25-acceptance.pdf
+          git show 6315f7c0f4e45a301d0973f2da2bc46b17a6b210:docs/step25-acceptance.pdf > "$RUNNER_TEMP/previous.pdf"
+          pdfinfo docs/step25-acceptance.pdf | grep Pages
+          pdftotext -layout -f 48 -l 51 docs/step25-acceptance.pdf "$RUNNER_TEMP/added.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import fitz,os,re
+          tmp=Path(os.environ['RUNNER_TEMP'])
+          doc=fitz.open('docs/step25-acceptance.pdf')
+          prev=fitz.open(tmp/'previous.pdf')
+          assert len(doc)==51 and len(prev)==47
+          for i,old in enumerate(prev):
+              assert old.get_text().replace('/ 186','/ 190')==doc[i].get_text(),i
+              assert [l.get('uri') for l in doc[i].get_links()]==[l.get('uri') for l in old.get_links()]
+          new=Path(tmp/'added.txt').read_text()
+          for i,title in enumerate(["部署前能确认到哪一步","用户数据如何验证","切换失败时如何安全退回","放行前还缺哪些证据"]):
+              page=doc[47+i]
+              assert title in re.sub(r'\s','',new),repr(new[:240])
+              assert title in re.sub(r'\s','',page.get_text()),repr(page.get_text()[:220])
+              assert len(page.get_links())==3
+              pix=page.get_pixmap()
+              assert pix.width == 595 and pix.height == 842
+              blocks=page.get_text("blocks")
+              assert all(b[0]>=30 and b[2]<572 and b[1]>12 and b[3]<825 for b in blocks)
+              print("PDF OK",187+i,len(blocks),round(max(b[2] for b in blocks),2))
+          for check in ['fb6e3b09','89c8a4e4','d3bf730b','83823eeb','190/190','E96','E99']:
+              assert check in re.sub(r'\s','',new),check
+          print('SB32H 47 previous bodies and links retained, 4 new pages checked')
+          PY

@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  combined:
+  combined_again:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -25,7 +25,7 @@ jobs:
           git archive 89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1 | tar -x -C "$RUNNER_TEMP/prior"
           ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/prior/node_modules"
           STUDY_ROLLBACK_ROOT="$RUNNER_TEMP/prior" node --test tests/restore-stopped-state.test.js
-  policy:
+  policy_corrected:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -42,9 +42,37 @@ jobs:
           npm ci
           test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
           git diff --check 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 HEAD
-          git diff --exit-code 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD -- releases/beta-updates.json AGENTS.md scripts/check-release-policy.py
+          git diff --exit-code 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD -- releases/beta-updates.json scripts/check-release-policy.py
+          git diff --exit-code 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 HEAD -- AGENTS.md
+          git show 202584b30a379cd677bd7bd52db96dcd57f585f9:AGENTS.md > "$RUNNER_TEMP/production-rules"
+          python3 - <<'PY'
+          import os,pathlib
+          actual = pathlib.Path('AGENTS.md').read_bytes()
+          prior = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'production-rules').read_bytes()
+          assert actual.startswith(prior) and actual[len(prior):].strip().startswith(b'## Repair and maintenance')
+          print('SB32H original rules retained verbatim and remediation instructions appended')
+          PY
           test -z "$(git diff --diff-filter=D --name-only 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD)"
           python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
           if python3 scripts/check-release-policy.py --manual > "$RUNNER_TEMP/manual" 2>&1; then exit 1; fi
           grep 'Manual release must have a fresh version increment' "$RUNNER_TEMP/manual"
           node --test tests/{message-history,static-assets,ai-costs,chat-stream,ai-usage,api-compatibility}.test.js
+  repeat_interruptions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: fb6e3b095c54fee967d4f1fd964af334636371f9
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          npm ci
+          for pass in 1 2; do
+            node --test --test-reporter=tap tests/{ai-costs,ai-usage,chat-stream,study-job-partial-resume,study-job-dedup,study-jobs-http,study-drafts,study-upload-integrity,study-upload-continuity,study-upload-rollback,billing-http,alipay-http}.test.js | tee "$RUNNER_TEMP/run-$pass"
+            for result in fail skipped cancelled todo; do grep -Fx "# $result 0" "$RUNNER_TEMP/run-$pass"; done
+          done

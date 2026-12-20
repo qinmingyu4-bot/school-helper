@@ -22,12 +22,13 @@ jobs:
           npm view archiver-utils version
           npm view glob version engines
           npm view minimatch version
-          npm pkg set 'overrides.exceljs.archiver=7.0.1' 'overrides.exceljs.glob=^14.0.6'
+          npm pkg set 'overrides.exceljs.archiver=7.0.1' 'overrides.archiver-utils.glob=15.0.9'
           npm install --package-lock-only --ignore-scripts --no-fund --no-audit
           npm ci --ignore-scripts --no-fund
           npm ls archiver archiver-utils zip-stream glob minimatch --all || true
           npm audit --omit=dev --json | node -e 'const r=JSON.parse(require("fs").readFileSync(0));console.log("AUD",r.metadata.vulnerabilities);for(let v of Object.values(r.vulnerabilities))console.log("AUD",v.name,v.range,v.via.map(x=>x.range||x))' || true
-          grep -n 'glob' node_modules/archiver-utils/index.js
+          grep -n 'glob' node_modules/archiver-utils/index.js || true
+          node -e 'let g=require("glob");console.log("API",Object.keys(g));'
           node -e 'let a=require("archiver")("zip"); console.log(typeof a.glob); console.log(require("exceljs").Workbook.name)'
           node - <<'NODE'
           const fs=require("fs"),before=JSON.parse(require("child_process").execSync("git show HEAD:package-lock.json")),after=require("./package-lock.json");

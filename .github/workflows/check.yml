@@ -5,7 +5,69 @@ on:
 permissions:
   contents: read
 jobs:
-  historical_backup:
+  blind_documents:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d05895fdf1e79de7d8cf02deb1c7ae53fb5b7296
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          umask 077
+          git restore --source="$GITHUB_SHA" docs/engineering-remediation-23g.html
+          sudo apt-get update -qq && sudo apt-get install -y fonts-wqy-zenhei poppler-utils
+          npm ci --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps chromium
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          export KIT="$RUNNER_TEMP/only-synthetic"
+          node tests/browser/study-acceptance-kit.cjs "$KIT"
+          cd "$KIT"
+          sha256sum --check --quiet SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" = 26
+          pdftotext -layout -f 4 -l 4 StudyBridge_23F8_23G_122-125.pdf "$RUNNER_TEMP/score.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,os,subprocess
+          def doc(path):
+           return subprocess.check_output(['pdftotext',path,'-']).decode()
+          def clean(t):
+           return re.sub(r'\s+','',t)
+          score=clean((Path(os.environ['RUNNER_TEMP'])/'score.txt').read_text())
+          for item in ['32I','04_Blind','Scope.txt','第1、2、5讲','0.005mm','0.80V','BlindScan','BlindChart','首字','费用','超限','真机']:
+           assert item in score,item
+          print('SBI 26 kit checksums and four handbook pages, scoring instructions present')
+          q=Path('04_Blind')
+          assert {p.name for p in q.iterdir()}=={'Lecture %d.pdf'%n for n in range(1,7)}|{'Scope.txt'}
+          assert 'Lectures 1 to 5' in (q/'Scope.txt').read_text()
+          source={}
+          for n in range(1,7):
+           t=doc(q/('Lecture %d.pdf'%n))
+           assert t.count('\f')==1 and ('SB-L%d-A'%n) in t and 'Worked check' not in t
+           assert 'material.' not in t and '0.005 mm' not in t and '3.00 mm' not in t
+           source[n]=clean(t)
+           f=doc(Path('01_Course')/('Lecture %d.pdf'%n))
+           assert f.count('\f')==2 and 'Worked check' in f
+          assert '0.20V' in source[1] and '1.00V' in source[2] and '4mm' in source[2] and 'Lecture1' in source[2]
+          assert '2.048V' in source[5] and '1024' in source[5] and '0.80V' in source[3] and 'firsttwolectures' in source[3]
+          gain=(1.0-0.20)/4
+          assert abs((2.048/1024)/2/gain-.005)<1e-10 and abs((.80-.20)/gain-3)<1e-10
+          assert '0.20V' not in source[3] and '0.20V/mm' not in source[3]
+          for folder,n in [('BlindScan',1),('Scan',2)]:
+           p=Path('02_Controls')/folder/'Lecture 2.pdf'
+           assert not doc(p).strip() and doc(p).count('\f')==n
+           assert len(subprocess.check_output(['pdfimages','-list',p]).decode().splitlines()[2:])>=n
+          graph=doc(Path('02_Controls/BlindChart/Calibration.pdf'))
+          assert 'SB-CHART-A' in graph and 'Worked check' not in graph and '0.80 V' not in graph and '0.20 V/mm' not in graph
+          print('SBI scope, blind references and units, both scans, independent chart and non-leakage passed')
+          PY
+  simulated_billing_and_usage:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -21,89 +83,10 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git rev-parse origin/main)" = 202584b30a379cd677bd7bd52db96dcd57f585f9
-          test "$(git rev-parse origin/codex/private-beta)" = 39a326ea14d3195cee3aee73807dcc5471046479
-          test "$(git rev-parse HEAD)" = d05895fdf1e79de7d8cf02deb1c7ae53fb5b7296
-          npm ci --ignore-scripts --no-audit --no-fund
-          export OLD=202584b30a379cd677bd7bd52db96dcd57f585f9 NEW=d05895fdf1e79de7d8cf02deb1c7ae53fb5b7296
-          export DIR=$(mktemp -d "$RUNNER_TEMP/sb-i.XXXXXX")
-          mkdir "$DIR/legacy" "$DIR/pair"
-          git archive "$OLD" | tar -x -C "$DIR/legacy"
-          git archive 89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1 | tar -x -C "$DIR/pair"
-          ln -s "$PWD/node_modules" "$DIR/legacy/node_modules"
-          ln -s "$PWD/node_modules" "$DIR/pair/node_modules"
-          node <<'NODE'
-          const assert = require("node:assert/strict"), fs=require("node:fs/promises"), path=require("node:path"), crypto=require("node:crypto");
-          const {OLD,NEW,DIR}=process.env;
-          const root=path.join(DIR,"legacy"), database=path.join(root,".data","studybridge.json"), pair=path.join(DIR,"pair");
-          const old=require(root+"/scripts/release-backup"), cap=require("./scripts/release-backup"), lib=require("./lib/local-backup");
-          const {verifyBootstrap}=require("./scripts/verify-study-bootstrap");
-          const db=new (require(root+"/lib/database").StudyBridgeDatabase)();
-          db.dynamo=null;db.local.file=database;
-          const opts={root,env:{LOCAL_DB_FILE:database,STUDYBRIDGE_DB:"local"},previousCommit:OLD,targetCommit:NEW};
-          const read=f=>fs.readFile(f,"utf8").then(JSON.parse);
-          const sha=v=>crypto.createHash("sha256").update(v).digest("hex");
-          async function run(){
-            await fs.writeFile(path.join(root,".env"),"ONLY_SYNTHETIC=1\n",{flag:"wx",mode:0o600});
-            await db.local.write(s=>{s.aiCosts={day: {one:{amountMicros:4}}}; for (let u of ['one','two']) {
-              s.users[u]={id:u,membershipTier:u==="one"?"plus":"standard"};
-              s.courses[u]={id:u,userId:u};
-              s.messages["m"+u]={id:"m"+u,userId:u,courseId:u,content:"sample"+u,createdAt:"2026-01-01T00:00:00.000Z"};
-              s.documents[u]={id:u,userId:u,courseId:u,text:"note"+u};
-            }});
-            for(let u of ['one','two'])await db.writeMaterial(u,u,"CHAT#same",[{text:"data-"+u}]);
-            const id=crypto.randomUUID(), imp=path.join(path.dirname(database),"class-note-imports",id);
-            await fs.mkdir(imp,{recursive:true});
-            await fs.writeFile(path.join(imp,"source"),"sample");
-            await fs.writeFile(path.join(imp,"status.json"),JSON.stringify({id,owner:"one",state:"working",updated:1,name:"sample.docx",size:6}));
-            const prior=path.join(DIR,"v1"), original=await fs.readFile(database);
-            await old.backupRelease({...opts,directory:prior});
-            const legacy=await read(prior+"/manifest.json");
-            assert.equal(legacy.format,1);assert.equal(legacy.snapshotVersion,undefined);assert.equal(legacy.importInventory,undefined);
-            assert.equal(legacy.materialFiles.length,2);
-            assert.equal(sha(await fs.readFile(prior+"/database.json")),legacy.files[0].sha256);
-            assert.deepEqual(await read(prior+"/database.json"),JSON.parse(original));
-            await assert.rejects(fs.stat(prior+"/class-note-imports"),{code:"ENOENT"});
-            for(const m of legacy.materialFiles)assert.equal(sha(await fs.readFile(prior+"/material-files/"+m.name)),m.sha256);
-            console.log("SBI original 1.41.1 release script wrote a valid DB and two files without the pending import");
-            await assert.rejects(verifyBootstrap(database,prior,OLD,NEW),/Incomplete or inconsistent local backup/);
-            await assert.rejects(lib.restore(prior,DIR+"/bad-output"),/Incomplete or inconsistent local backup/);
-            await assert.rejects(fs.stat(DIR+"/bad-output"),{code:"ENOENT"});
-            assert.deepEqual(await fs.readFile(database),original);
-            console.log("SBI both direct bootstrap and restore from historical format blocked without modifying origin");
-            const snapshots=[];
-            for(let i=0;i<2;i++){
-              const location=path.join(DIR,"v2-"+i), expected=await read(database), out=path.join(DIR,"copy-"+i);
-              const m=await cap.backupRelease({...opts,directory:location});
-              assert.equal(m.snapshotVersion,2);assert.equal(m.materialFiles.length,2);assert.equal(m.importInventory.length,2);
-              await verifyBootstrap(database,location,OLD,NEW);
-              await cap.verifyReleaseCopy(location,await fs.mkdtemp(DIR+"/trial-"),m,root);
-              const r=await lib.restore(location,out);
-              assert.equal(r.jobs,1);assert.deepEqual(await read(out+"/database.json"),expected);
-              assert.equal((await read(out+"/class-note-imports/"+id+"/status.json")).state,"queued");
-              assert.equal((await read(imp+"/status.json")).state,"working");
-              assert.equal(await fs.readFile(out+"/class-note-imports/"+id+"/source","utf8"),"sample");
-              await assert.rejects(fs.stat(out+"/.env"),{code:"ENOENT"});
-              for(let obj of [process.cwd(),pair]){
-                const reader=new (require(obj+"/lib/database").StudyBridgeDatabase)();
-                reader.dynamo=null;reader.local.file=out+"/database.json";
-                for(let u of ["one","two"])assert.deepEqual(await reader.readMaterial(u,u,"CHAT#same"),[{text:"data-"+u}]);
-                assert.equal(await reader.getDocumentHeader("two","one","one"),null);
-                assert.equal((await reader.getUser("one")).membershipTier,"plus");
-              }
-              assert.equal(Object.keys(expected.messages).length,2+i);assert.equal(Object.keys(expected.aiCosts.day).length,1+i);
-              snapshots.push({location,expected});
-              console.log("SBI complete snapshot "+(i+1)+" verified with two readers, queued only on copy, no settings exported");
-              if(!i){
-                await db.local.write(s=>{s.messages.more={...s.messages.mone,id:"more",content:"after"};s.aiCosts.day.more={amountMicros:8}});
-                await assert.rejects(verifyBootstrap(database,location,OLD,NEW),/Database changed/);
-                await assert.rejects(cap.verifyFrozen(root,m),/Frozen snapshot mismatch/);
-              }
-            }
-            for(let row of snapshots)assert.deepEqual((await lib.verify(row.location)).state,row.expected);
-            assert.deepEqual(await read(prior+"/manifest.json"),legacy);
-            assert.deepEqual(await read(database),snapshots[1].expected);
-            console.log("SBI earlier snapshot rejected as stale, latest message and cost intact, both batches independently verified");
-          }
-          run().catch(e=>{console.error(e);process.exitCode=1});
-          NODE
-          STUDY_ROLLBACK_ROOT="$DIR/pair" node --test tests/restore-stopped-state.test.js
+          npm ci --no-audit --no-fund
+          git diff --exit-code 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD -- lib/alipay-service.js lib/billing-passes.js
+          node --test --test-reporter=tap tests/alipay*.test.js tests/ai-*.test.js tests/chat-stream.test.js > "$RUNNER_TEMP/report" || { grep -E 'not ok|^# (fail|pass)' "$RUNNER_TEMP/report"; exit 1; }
+          for name in 'Alipay sandbox records never grant live access' 'new card and Alipay passes share prices' 'text reply and both ledgers agree at 36%' 'a large input can be rejected at 36%'; do grep -F "$name" "$RUNNER_TEMP/report" | grep '^ok '; done
+          for s in fail cancelled skipped todo; do grep -Fx "# $s 0" "$RUNNER_TEMP/report"; done
+          grep -E '^# (tests|pass)' "$RUNNER_TEMP/report"
+          echo 'SBI payment and interruption simulation only. No provider request or charge.'

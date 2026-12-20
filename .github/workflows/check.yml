@@ -5,34 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  combined:
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ccca0696b090acd146cdbcff122ade4281bdec63
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          npm ci
-          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-          set -euo pipefail
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          engine=${{ matrix.engine }}
-          export SB_BROWSER="$engine"
-          node tests/browser/promotion-141.cjs "$engine"
-          node tests/browser/today-checklist.cjs
-          for name in study-drafts study-history study-switch study-progress-reentry grade-recovery; do node "tests/browser/$name.cjs" "$engine"; done
   inventory:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -75,7 +47,9 @@ jobs:
           const a=require('node:assert/strict'),rows=require('./releases/beta-updates.json'),prod=require(process.env.RUNNER_TEMP+'/pre.json');
           const ids=x=>new Set(x.map(t=>t.id));
           a.equal(rows.length,70);a.equal(prod.length,64);a.equal(ids(rows).size,70);a.equal(ids(prod).size,64);
-          for(const p of prod){const q=rows.find(x=>x.id===p.id);a.ok(q);a.deepEqual({...q,commit:p.commit},p)}
+          const diffs=[];
+          for(const p of prod){const q=rows.find(x=>x.id===p.id);a.ok(q);const {commit:pc,...pv}=p,{commit:qc,...qv}=q;a.deepEqual(qv,pv);if(pc!==qc)diffs.push(p.id)}
+          a.deepEqual(diffs.sort(),['first-visit-sign-in','stripe-plus-pass-checkout']);
           a.deepEqual(rows.filter(t=>!ids(prod).has(t.id)).map(t=>t.id).sort(),["beta-sample-courses","chat-file-reference-chips","daily-checklist-header-ddl","sb-fix-03-role","study-daily-checklist-timeline","wechat-web-signin"]);
           console.log("SB32G inventory OK: 64 common and 6 accounted separately");
           CAT

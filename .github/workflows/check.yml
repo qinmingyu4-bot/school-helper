@@ -5,7 +5,92 @@ on:
 permissions:
   contents: read
 jobs:
-  text:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: 9ce02c9304ac15458153ff4dd974f6c1a3f39226
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Measure Git files and actual assets with the same counting rules
+        run: |
+          set -euo pipefail
+          parent=$(mktemp -d /tmp/sb31-source.XXXXXXXX)
+          trap 'rm -rf -- "$parent"' EXIT
+          npm install --prefix "$parent" --ignore-scripts --no-fund --no-audit acorn@8.15.0
+          cat > "$parent/inspect.cjs" <<'JS'
+          const fs=require("node:fs"),p=require("node:path"),cp=require("node:child_process");
+          const root=process.cwd(), files=fs.readFileSync(process.argv[2],"utf8").trim().split("\n");
+          const src=x=>fs.readFileSync(x,"utf8"), lines=s=>s.split("\n").length-Number(s.endsWith("\n"));
+          const groups={
+           web:files.filter(f=>/^public\/.*\.js$/.test(f)&&!/^public\/(vendor|assets|fonts)\//.test(f)),
+           css:files.filter(f=>/^public\/.*\.css$/.test(f)&&!/^public\/(vendor|assets|fonts)\//.test(f)),
+           server:files.filter(f=>/^(?:lib\/.*|server)\.js$/.test(f)),
+           tests:files.filter(f=>/^tests\/.*\.(?:js|cjs)$/.test(f))};
+          const totals={},cycles=[],graph={};
+          for(const [name,items] of Object.entries(groups)){
+           const sizes=items.map(f=>[f,lines(src(f))]);totals[name]={count:sizes.length,lines:sizes.reduce((n,pair)=>n+pair[1],0),largest:sizes.sort((a,b)=>b[1]-a[1]).slice(0,3)};
+          }
+          for(const f of groups.server){
+           graph[f]=Array.from(src(f).matchAll(/\brequire\(\s*["'](\.[^"']+)["']\s*\)/g),m=>p.join(p.dirname(f),m[1]).replace(/(\.js)?$/,'.js')).filter(n=>groups.server.includes(n));
+          }
+          const seen=new Set(),trail=[];
+          function visit(n){if(trail.includes(n)){cycles.push(trail.slice(trail.indexOf(n)));return}if(seen.has(n))return;seen.add(n);trail.push(n);graph[n].forEach(visit);trail.pop()}
+          Object.keys(graph).forEach(visit);
+          const core=Object.fromEntries(['public/app.js','server.js','lib/database.js','public/course-notes.js'].map(f=>[f,lines(src(f))]));
+          const acorn=require("acorn");
+          function scan(node,f){
+           if(!node||!node.type)return;
+           if(node.type==="FunctionDeclaration"&&["routeApi","handleAction","render","loadPage","sendStudyChat"].includes(node.id?.name)){
+           const name=node.id.name,body=f.slice(node.start,node.end);
+           core[name]=Math.max(core[name]||0,node.loc.end.line-node.loc.start.line+1);
+           if(name==="routeApi")core.dbSites=(body.match(/\bdb\.\w+\s*\(/g)||[]).length;
+           }
+           for(const val of Object.values(node)) if(Array.isArray(val))val.forEach(x=>scan(x,f));else if(val?.type)scan(val,f);
+          }
+          for(const path of ["public/app.js","server.js"]){const code=src(path);scan(acorn.parse(code,{ecmaVersion:"latest",locations:true}),code)}
+          const html=src("public/index.html");
+          const old=files.filter(f=>/^public\/[^/]+\.(?:js|css)$/.test(f)&&/patch|fix|hotfix|rescue|router/i.test(p.basename(f)));
+          console.log("SB31 CORE "+JSON.stringify(core));
+          console.log("SB31 TOTAL "+JSON.stringify(totals));
+          console.log("SB31 OLD "+JSON.stringify({files:old.length,referenced:old.filter(f=>html.includes(p.basename(f))),cycles:cycles.slice(0,8)}));
+          (async()=>{
+          const make=require(p.join(root,"lib/static-assets.js")).createStaticAssets;
+          const assets=make(p.resolve("public"),{".js":"application/javascript",".css":"text/css",".html":"text/html"});
+          await assets.prepare();
+          async function get(file,enc){
+           let b;
+           const url=new URL(file,"http://127.0.0.1");
+           await assets.send({method:"GET",headers:{"accept-encoding":enc}},{writeHead(status){if(status!==200)throw Error("unexpected "+status)},end(bytes){b=bytes}},url.pathname,url);return b;
+          }
+          const main=(await get("/index.html","identity")).toString();
+          const rows={};
+          for(const f of main.matchAll(/(?:href|src)="(\/assets\/app\.[^"]+\.(?:css|js))"/g)){
+           const file=f[1];rows[file.split(".").pop()]=[(await get(file,"identity")).length,(await get(file,"br")).length]
+          }
+          console.log("SB31 BUNDLE "+JSON.stringify(rows));
+          })().catch(e=>{console.error(e.message);process.exitCode=1})
+          JS
+          for ref in ef83d02fdeb5d2cb933f13e089c7cf3bca0bc7e0 202584b30a379cd677bd7bd52db96dcd57f585f9 9ce02c9304ac15458153ff4dd974f6c1a3f39226; do
+            mkdir "$parent/$ref"
+            git archive "$ref" public lib tests server.js package.json | tar -x -C "$parent/$ref"
+            git ls-tree -r --name-only "$ref" > "$parent/paths"
+            echo "SB31 REF $ref"
+            (cd "$parent/$ref" && node "$parent/inspect.cjs" "$parent/paths")
+            echo "SB31 CHURN $(git log -30 --first-parent --format=%H "$ref" | while read sha; do git diff --name-only "$sha^1" "$sha" -- public/app.js server.js; done | sort | uniq -c | xargs)"
+          done
+          git grep -nE 'readAiEvents|extractResponsesText|usage_cost|ai-provider-result|chat-stream' -- tests | cut -c1-140 | head -40
+          git diff --name-only ef83d02fdeb5d2cb933f13e089c7cf3bca0bc7e0 9ce02c9304ac15458153ff4dd974f6c1a3f39226 -- public | grep -Ei '^public/[^/]*(patch|fix|hotfix|rescue|router)[^/]*\.(js|css)$' || true
+          echo 'SB31 package deltas'
+          git diff --stat 202584b30a379cd677bd7bd52db96dcd57f585f9 9ce02c9304ac15458153ff4dd974f6c1a3f39226 -- package.json package-lock.json
+  file-reselection:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -13,13 +98,27 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-          ref: 9ce02c9304ac15458153ff4dd974f6c1a3f39226
+          ref: c2029da6a6f5b2ff07967689743cb8605f7db4f5
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Read through dual accounting with stream completion and client fixtures
+      - name: Check whether a changed file can fall through to a second response
         run: |
-          node --test tests/chat-stream.test.js tests/ai-{costs,cost-controls,usage}.test.js tests/server.test.js
-          node --test tests/study-upload-*.test.js tests/conversations-http.test.js
+          node <<'JS'
+          const fs=require('node:fs');
+          const file='tests/study-jobs-http.test.js';
+          const source=fs.readFileSync(file,'utf8');
+          const index=source.indexOf('  const messages = ',source.indexOf('  const duplicate = '));
+          if(index<0)throw Error("fixture missing");
+          fs.writeFileSync('tests/reselect.local.cjs',source.slice(0,index)+`
+            const mismatch = await fetch(base+route+'/chat',{method:'POST',headers:{cookie:alice.cookie,'content-type':'application/json'},
+              body:JSON.stringify({...body,retryAttachments:true,attachments:[{...body.attachments[0],text:'Just a note.'}]})});
+            await mismatch.text();
+            const after=(await request(route+'/messages','GET',null,alice.cookie)).data.messages;
+            console.log("SB31 file",mismatch.status,"messages",after.length);
+            return;
+          ` + source.slice(index));
+          JS
+          node --test tests/reselect.local.cjs

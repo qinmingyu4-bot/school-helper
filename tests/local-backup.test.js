@@ -149,3 +149,37 @@ test("the active database directory cannot double as a retention directory",asyn
   await assert.rejects(dailySnapshot(db,path.join(path.dirname(db.local.file),"studybridge-x.json")));
   assert.deepEqual(await fs.readFile(db.local.file),original);
 });
+
+const {verifyReleaseCopy} = require("../scripts/release-backup");
+const snapshots = require("../lib/local-backup");
+
+for (const fault of ["source-import","source-creative","settings","copy-import","copy-creative","copy-status","job-count","none"]) {
+  test("32H frozen snapshot validates independently stored data " + fault, async t => {
+    const {base,db,id,release,createRelease} = await fixture(t);
+    const manifest = await createRelease();
+    const root = path.join(base,"app"), lab = path.join(base,"trial");
+    await fs.mkdir(lab,{mode:0o700});
+    const original = snapshots.restore;
+    t.mock.method(snapshots, "restore", async (...args) => {
+      const summary = await original(...args);
+      const target = fault.startsWith("copy-") ? args[1] : path.dirname(db.local.file);
+      const paths = layout(target);
+      if (fault.endsWith("-import")) await fs.writeFile(path.join(paths.imports,id,"source"), "SOURCE");
+      if (fault.endsWith("-creative")) await fs.writeFile(path.join(paths.creative,manifest.creativeInventory.find(x=>x.name.endsWith("/ref")).name),"REF");
+      if (fault==="settings") await fs.writeFile(path.join(root,".env"), "IGNORE=TEST");
+      if (fault==="job-count") summary.jobs=0;
+      if (fault==="copy-status") {
+        const item = path.join(paths.imports,id,"status.json");
+        const job = JSON.parse(await fs.readFile(item));
+        assert.equal(job.state,"queued");
+        await fs.writeFile(item, JSON.stringify({...job,owner:"b"}));
+      }
+      return summary;
+    });
+    const check=()=>verifyReleaseCopy(release,lab,manifest,root);
+    if (fault==="none") await check();
+    else await assert.rejects(check, /Frozen snapshot mismatch|Isolated release restore/);
+    await verify(release);
+    assert.equal(JSON.parse(await fs.readFile(db.local.file)).users.a.id, "a");
+  });
+}

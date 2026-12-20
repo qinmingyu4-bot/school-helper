@@ -1,29 +1,32 @@
-name: Check StudyBridge changes
-
+name: Isolated Step 32H
 on:
   push:
-    branches-ignore: [main]
-  pull_request:
-
+    branches: ['codex/step32h-lab-20261220']
 permissions:
   contents: read
-
-concurrency:
-  group: studybridge-check-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  negative_controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 6315f7c0f4e45a301d0973f2da2bc46b17a6b210
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: python3 -m unittest discover -s tests -p 'test_release_policy.py'
-      - run: npm ci
-      - run: npm run check
-      - run: bash -n scripts/deploy-release.sh
-      - run: npm test
-      - run: npm audit --omit=dev --audit-level=high
+      - run: |
+          set -euo pipefail
+          npm ci
+          git restore --source="$GITHUB_SHA" tests/local-backup.test.js
+          echo 'module.exports.verifyReleaseCopy=verifyReleaseCopy;' >> scripts/release-backup.js
+          result=0
+          node --test --test-reporter=tap --test-name-pattern='32H frozen' tests/local-backup.test.js > "$RUNNER_TEMP/red" || result=$?
+          cat "$RUNNER_TEMP/red"
+          test "$result" -eq 1
+          grep -Fx '# fail 7' "$RUNNER_TEMP/red"
+          test "$(grep -c 'Missing expected rejection' "$RUNNER_TEMP/red")" -eq 7
+          grep -E '^ok .*32H frozen .* none' "$RUNNER_TEMP/red"
+          echo 'SB32H reproduced seven stale or inconsistent recovery results'

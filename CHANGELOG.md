@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Reply completion and attachment retries (31)
+
+- Use one completion rule for streamed AI text, personal usage and cost tracking. Accept an intact final event at a clean end of the upstream stream. A blank reply, a broken stream or a transport marker alone cannot qualify as a completed answer.
+- Preserve an unconfirmed Study submission while reselecting its attachments in batches. Check existing task IDs and aliases before a changed retry can fall through to ordinary chat. Keep the decision to send a new question explicit, including on narrow screens.
+- Record the engineering reassessment, isolated recovery drills and outstanding production checks in the handbook. This release remains unapproved.
+
 ## Unreleased — Interrupted study tasks and handover (30)
 
 - Let students explicitly retry saving a stopped, fully reviewed set after a failed write. Keep the same reply, and never re-answer reviewed questions. Missing inputs still require clarification.

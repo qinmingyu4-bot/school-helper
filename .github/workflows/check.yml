@@ -5,13 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  paired_private_controls:
+  manual:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 98a4ebc2c3e21d934592236910d404a8c8be4eaa
+          ref: 92c49b4d4ee9988e9974d636d3efd10d3adbcfd7
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -20,123 +20,60 @@ jobs:
       - run: |
           set -euo pipefail
           umask 077
+          sudo apt-get update -qq && sudo apt-get install -y poppler-utils poppler-data fonts-wqy-zenhei
+          python3 -m pip install --quiet pymupdf
+          git show "$GITHUB_SHA:docs/step25-acceptance.pdf" > "$RUNNER_TEMP/latest.pdf"
+          pdftotext -layout -f 56 -l 57 "$RUNNER_TEMP/latest.pdf" "$RUNNER_TEMP/new.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import fitz,os,re
+          tmp=Path(os.environ['RUNNER_TEMP'])
+          prev=fitz.open("docs/step25-acceptance.pdf")
+          doc=fitz.open(tmp/'latest.pdf')
+          assert not doc.is_repaired
+          assert len(prev)==55 and len(doc)==57
+          for i,old in enumerate(prev):
+           assert old.get_text().replace('/ 194','/ 196')==doc[i].get_text(),i
+           assert [l.get('uri') for l in old.get_links()]==[l.get('uri') for l in doc[i].get_links()]
+          new=re.sub(r'\s','',(tmp/'new.txt').read_text())
+          for i,title in enumerate(['功能清点与私测切换','配置重启与数据回退']):
+           page=doc[55+i]
+           body=re.sub(r'\s','',page.get_text())
+           assert title in new and title in body
+           assert str(195+i)+'/196' in body and '未部署' in body and 'HOLD' in body and '32J' in body
+           assert len(page.get_links())==3
+           pix=page.get_pixmap()
+           assert pix.width==595 and pix.height==842
+           blocks=page.get_text("blocks")
+           assert all(b[0]>=30 and b[2]<572 and b[1]>12 and b[3]<825 for b in blocks)
+           print("SBI rendered",195+i,len(blocks),round(max(b[2] for b in blocks),2))
+          print("SBI 55 earlier bodies and links retained, 2 new pages checked independently")
+          PY
+  guard_linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 98a4ebc2c3e21d934592236910d404a8c8be4eaa
-          npm ci --no-audit --no-fund
-          for v in b1aa80abc02d4ffad3d6e7296016a9c51876eb70 fdc7bee311176a5e6d04328129a2a56174503f2b; do
-           out="$RUNNER_TEMP/$v"
-           mkdir "$out"
-           git archive "$v" | tar xf - -C "$out"
-           ln -s "$GITHUB_WORKSPACE/node_modules" "$out/node_modules"
-          done
-          for which in up down; do
-           from=b1aa80abc02d4ffad3d6e7296016a9c51876eb70; to=fdc7bee311176a5e6d04328129a2a56174503f2b
-           if [ "$which" = down ]; then from=fdc7bee311176a5e6d04328129a2a56174503f2b; to=b1aa80abc02d4ffad3d6e7296016a9c51876eb70; fi
-           export FROM="$RUNNER_TEMP/$from" TO="$RUNNER_TEMP/$to"
-           echo "SBI direction $which"
-          T=$(mktemp -d /tmp/betajXXXXXXXX)
-          cat > "$T/stubs" <<'SH'
-          set -eu
-          npm(){ [[ $* == 'ci --omit=dev' ]]; }
-          systemctl(){
-           case "$*" in
-            *WorkingDirectory*) echo "$R/app/current";; *MainPID*) echo 123;; is-active*) :;;
-            restart*) echo restart >> "$R/calls"; [[ $caseid != double && ( $caseid != once || $(wc -l < "$R/calls") -ge 2 ) ]];;
-            *) return 95;;
-           esac
-          }
-          sudo(){
-           [[ $1 == -n ]] || return 96; shift
-           case $1 in
-            /usr/bin/node) echo 4361;; chown) :;;
-            -u) if [[ $3 == /usr/bin/env ]]; then node "$R/pair.cjs" "${!#}"; fi;;
-            install) cp -- "${@: -2}";; readlink) readlink -f "$R/app/current";;
-            mkdir|mktemp|cp|chmod|cat|cmp|test|ln|mv|unlink|systemctl) "$@";; *) return 97;;
-           esac
-          }
-          curl(){
-           case ${!#} in
-            */signed-out) echo 200;; */api/health) if [[ $caseid == config || $caseid == first || $caseid == concurrent || $caseid == probe ]]; then if [[ $caseid == concurrent ]]; then echo concurrent > "$R/etc/wechat.env"; fi; echo 500; else echo 403; fi;;
-            */beta/wechat/start) printf 'location: https://open.weixin.qq.com/connect/oauth2/authorize?redirect_uri=https://beta.studybridge.ink/api/auth/wechat/callback&scope=snsapi_base\r\n';;
-            *) return 98;;
-           esac
-          }
-          SH
-          for c in success checkpoint probe once double drift; do
-           R=$T/$c; mkdir -p "$R/app/old" "$R/etc" "$R/package/scripts"
-           ln -s "$R/app/old" "$R/app/current"; echo "$from" > "$R/app/old/.release-commit"
-           cat > "$R/package/scripts/checkpoint-private-beta.sh" <<'CHECK'
-          set -eu
-          node "$R/pair.cjs" capture "$1"
-          CHECK
-           cat > "$R/pair.cjs" <<'NODE'
-          const {FROM,TO,R,caseid}=process.env, fs=require("node:fs"),assert=require("node:assert/strict");
-          const sign=require(TO+'/scripts/beta-study-state').signature;
-          const command=process.argv[2];
-          const receipt=R+'/test-only';
-          (async()=>{
-          if(command==='capture'){
-           const source=fs.readFileSync(TO+'/tests/beta-checkpoint.test.js','utf8');
-           const setup=source.slice(0,source.indexOf('\ntest("'))+'\nmodule.exports=setup';
-           const f={exports:{}};
-           new Function('require','module',setup)(require('node:module').createRequire(TO+'/tests/beta-checkpoint.test.js'),f);
-           const {opts,file}=await f.exports({after(){}});
-           opts.previous=process.argv[3];
-           if(caseid==='checkpoint')fs.writeFileSync(file,'{}');
-           const {seal}=await require(TO+'/scripts/beta-checkpoint').checkpoint(opts);
-           const saved={...opts,seal};
-           const verdict=await require(FROM+'/scripts/beta-checkpoint').verifyExit(saved);
-           assert.equal(verdict.activation,'HOLD');
-           fs.writeFileSync(receipt,JSON.stringify({saved,file}));
-           return
-          }
-          const {saved,file}=JSON.parse(fs.readFileSync(receipt));
-          const state=JSON.parse(fs.readFileSync(file));
-          if(command==='after' && caseid==='drift'){
-           state.messages.later={id:'later',userId:'a',courseId:'c'};
-           state.aiUsage.a.periods[1].used+=5;
-           fs.writeFileSync(file,JSON.stringify(state));
-          }
-          if(command==='exit'){
-           const verify=()=>require(TO+'/scripts/beta-checkpoint').verifyExit(saved);
-           if(caseid==='drift'){
-             await assert.rejects(verify);assert.equal(state.messages.later.id,'later');assert.equal(state.aiUsage.a.periods[1].used,12350);
-             console.log("SBI late message and usage retained, old receipt refused")
-           }else {assert.equal((await verify()).activation,"HOLD")}
-           return
-          }
-          process.stdout.write(sign(state, command==='before'));
-          })().catch(e=>{console.error('fixture phase',command,e.name,e.stack.match(/(?:pair.cjs|beta-checkpoint.js):[0-9]+/g));process.exitCode=1})
-          NODE
-           echo ':' > "$R/package/scripts/install-notes-converter.sh"
-           tar czf "$R/b.tar.gz" -C "$R/package" .
-           mode=repair; wx=''; if [[ $c =~ ^(config|first|concurrent|freeze|apply|symlink)$ ]]; then if [[ $c != freeze ]]; then mode=standard; fi; if [[ $c != first ]]; then echo old > "$R/etc/wechat.env"; fi; wx="$R/studybridge-beta-wx.abcdefgh"; echo new > "$wx"; fi
-           if [[ $c == symlink ]]; then mv "$R/etc/wechat.env" "$R/old"; ln -s "$R/old" "$R/etc/wechat.env"; fi
-           cat "$T/stubs" > "$R/test.sh"
-           sed -e "s|/usr/bin/node -e|$(command -v node) -e|g;s|/opt/studybridge-beta|$R/app|g;s|/etc/studybridge-beta|$R/etc|g;s|/tmp/studybridge-beta-wx|$R/studybridge-beta-wx|g" scripts/deploy-private-beta.sh >> "$R/test.sh"
-           touch "$R/calls"; rc=0; next="$to"
-           env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" FROM="$FROM" TO="$TO" R="$R" TMPDIR="$R" BETA_DEPLOY_MODE="$mode" caseid="$c" bash "$R/test.sh" "$next" "$R/b.tar.gz" "$wx" > "$R/log" 2>&1 || rc=$?
-           if [[ "$rc" = 127 ]]; then grep -E 'No such file or directory|command not found' "$R/log" || true; fi
-           active=$(cat "$R/app/current/.release-commit"); n=$(wc -l < "$R/calls")
-           if [[ $c != checkpoint ]]; then
-            if ! test -f "$R/test-only"; then grep 'fixture phase' "$R/log" || true; exit 1; fi
-            TMPDIR="$R" R="$R" caseid="$c" node "$R/pair.cjs" exit
-           else
-            grep -q 'fixture phase capture' "$R/log"
-           fi
-           echo "SBI beta rehearsal $c rc=$rc restart_calls=$n"
-           case $c in
-            drift|concurrent) [[ $rc != 0 && $n == 1 && $active == "$next" ]];;
-            success|apply) [[ $rc == 0 && $n == 1 && $active == "$next" ]];;
-            checkpoint|freeze|symlink) [[ $rc != 0 && $n == 0 && $active == "$from" ]];;
-            *) [[ $rc != 0 && $n == 2 && $active == "$from" ]];;
-           esac
-           if [[ $c == symlink ]]; then test -L "$R/etc/wechat.env"; grep -qx old "$R/old"; fi
-           if [[ $c == config ]]; then grep -qx old "$R/etc/wechat.env"; echo 'SBI configuration restored'; fi
-           if [[ $c == concurrent ]]; then grep -qx concurrent "$R/etc/wechat.env"; echo 'SBI concurrent change retained under hold'; fi
-           if [[ $c == apply ]]; then grep -qx new "$R/etc/wechat.env"; fi
-           if [[ $c == first ]]; then test ! -e "$R/etc/wechat.env"; fi
-           if [[ $c == freeze ]]; then grep -qx old "$R/etc/wechat.env"; echo 'SBI repair prevents config drift'; fi
-           if [[ $c == drift ]]; then grep -q 'Hold further releases' "$R/log"; echo 'SBI drift held without rolling back data'; fi
-          done
-          done
+          set -euo pipefail
+          npm ci
+          set -euo pipefail
+          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
+          python3 -m unittest discover -s tests -p 'test_release_policy.py'
+          sudo apt-get update -qq && sudo apt-get install -y nginx
+          npm run check
+          NGINX_BIN=/usr/sbin/nginx REQUIRE_NGINX_TEST=1 TZ=UTC npm test | tee "$RUNNER_TEMP/all"
+          grep -Ei '^ok [0-9]+ - real Nginx negotiates HTTP/2' "$RUNNER_TEMP/all"
+          grep -E '^ok [0-9]+ - 23F exam mode ' "$RUNNER_TEMP/all"
+          grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$RUNNER_TEMP/all"
+          for db in local memoryDynamo; do grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$RUNNER_TEMP/all"; done
+          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/all"; done
+          npm audit --audit-level=moderate

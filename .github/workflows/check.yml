@@ -5,11 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
+  storage:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -23,18 +19,14 @@ jobs:
           node-version: 22
       - run: |
           set -euo pipefail
+          git restore --source=${{ github.sha }} tests/deployment.test.js
+          git ls-tree HEAD scripts/deploy-release.sh
           npm ci
-          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-          set -euo pipefail
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          engine=${{ matrix.engine }}
-          git restore --source=${{ github.sha }} tests/browser/office-study.cjs
-          if [ "$engine" = webkit ]; then
-            for i in 1 2 3 4 5; do echo "WebKit Docs $i"; node tests/browser/office-collaboration.cjs --docs-webkit; done
-          else
-            node tests/browser/office-collaboration.cjs
-          fi
-          node tests/browser/promotion-141.cjs "$engine"
-          git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 public | tar -x
-          node tests/browser/promotion-141.cjs "$engine"
+          rc=0
+          node --test --test-reporter=tap --test-name-pattern='failed activation preserves|changed private material reader' tests/deployment.test.js > "$RUNNER_TEMP/before.tap" || rc=$?
+          cat "$RUNNER_TEMP/before.tap"
+          test "$rc" = 1
+          grep -Fx '# fail 2' "$RUNNER_TEMP/before.tap"
+          git restore --source=${{ github.sha }} scripts/deploy-release.sh
+          bash -n scripts/deploy-release.sh
+          node --test --test-reporter=tap tests/deployment.test.js

@@ -25,10 +25,21 @@ for rev in "$previous" "$target"; do
 done
 # Both sides must share the reviewed worker, request index and recovery format.
 git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
-  scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js || {
+  scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js \
+  lib/{material-files,database,local-backup}.js scripts/{deploy-release.sh,release-backup.js} || {
   echo "Study task compatibility needs a newly verified rollback target." >&2
   exit 1
 }
+# Refuse an older deployment tool that could resume after a failed recovery.
+for rev in "$previous" "$target"; do
+  git cat-file -e "$rev:lib/material-files.js" &&
+    git grep -qF 'require("./material-files").read(' "$rev" -- lib/database.js &&
+    git grep -qF 'verify_recovery_source()' "$rev" -- scripts/deploy-release.sh &&
+    git grep -qF 'verifyLive,' "$rev" -- lib/local-backup.js || {
+      echo "Recovery verification missing. No changes made." >&2
+      exit 1
+    }
+done
 staging="$(mktemp -d "$PWD/.studybridge-deploy.XXXXXXXX")"
 backup=""
 rehearsal=""
@@ -37,6 +48,50 @@ dependencies_changed=0
 push_config_changed=0
 candidate_started=0
 held=0
+
+verify_running() {
+local phase="$1" port
+port="$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).port" "$backup/manifest.json")" || return 1
+[[ "$port" =~ ^[0-9]+$ ]] && (( port > 0 && port <= 65535 )) || return 1
+curl --connect-timeout 2 --max-time 5 --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/api/health" -o "$backup/$phase-health.json" || return 1
+curl --connect-timeout 2 --max-time 5 --fail --silent --show-error "http://127.0.0.1:$port/app.js" -o "$backup/$phase-app.js" || return 1
+node - "$backup" "$phase" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const backup = process.argv[2];
+const manifest = JSON.parse(fs.readFileSync(path.join(backup, 'manifest.json'), 'utf8'));
+const health = JSON.parse(fs.readFileSync(path.join(backup, process.argv[3] + '-health.json'), 'utf8'));
+assert.equal(health.ok, true);
+assert.equal(health.schedulePush?.configured, true, 'Schedule push keys are not loaded.');
+assert.equal(health.schedulePush?.workerEnabled, true, 'Schedule push worker is not running.');
+assert.equal(health.db, manifest.mode, 'Application switched database mode.');
+assert.ok(fs.readFileSync(path.join(backup, process.argv[3] + '-app.js')).equals(fs.readFileSync('public/app.js')), 'Application is not serving the expected release.');
+NODE
+}
+
+# Never reopen a writer over a damaged live store. The retained snapshot is
+# evidence, not a replacement for records created while the candidate ran.
+verify_recovery_source() {
+  test "$(git rev-parse HEAD)" = "$previous" || return 1
+  node - "$backup" "$previous" "$target" <<'CHECK'
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const snapshots = require("./lib/local-backup");
+const [directory, previous, target] = process.argv.slice(2);
+(async () => {
+  const m = JSON.parse(await fs.readFile(path.join(directory, "manifest.json"), "utf8"));
+  if (m.previousCommit !== previous || m.targetCommit !== target || m.mode !== "local" ||
+      !Number.isInteger(m.port) || m.port < 1 || m.port > 65535 || !path.isAbsolute(m.databaseFile)) throw Error();
+  await snapshots.verify(directory);
+  await snapshots.verifyLive(m.databaseFile);
+  if (m.environmentSha256) {
+    const digest = require("node:crypto").createHash("sha256").update(await fs.readFile(".env")).digest("hex");
+    if (digest !== m.environmentSha256) throw Error();
+  }
+})().catch(() => { process.exitCode = 1; });
+CHECK
+}
 
 recover() {
   result=$?
@@ -50,13 +105,8 @@ recover() {
         exit "$result"
       fi
     fi
-    if [ "$candidate_started" -eq 1 ] && [ -f "$backup/manifest.json" ] && git cat-file -e "$target:scripts/material-compat.js" 2>/dev/null; then
-      git show "$target:scripts/material-compat.js" > "$backup/material-compat.cjs"
-      if ! node "$backup/material-compat.cjs" "$PWD" "$backup/manifest.json"; then
-        echo "Retaining current code and private data; compatibility recovery requires inspection."
-        exit "$result"
-      fi
-    fi
+    # Both readers are identical and support private files. Preserve the current
+    # references in place. verify_recovery_source checks every file before restart.
     if [ "$(git rev-parse HEAD)" != "$previous" ]; then
       git switch --detach "$previous"
     fi
@@ -72,7 +122,14 @@ recover() {
       cp "$backup/environment.env" .env
       chmod 600 .env
     fi
-    pm2 restart studybridge --update-env
+    if ! verify_recovery_source; then
+      echo "Recovery source unverified. Keep writes paused, retain the backup and inspect $staging." >&2
+      exit "$result"
+    fi
+    if ! pm2 restart studybridge --update-env || ! verify_running recovered; then
+      echo "Previous service not verified. Keep admission paused and inspect $staging." >&2
+      exit "$result"
+    fi
     pm2 save
   fi
   if [ "$held" -eq 1 ] && { [ "$result" -ne 0 ] || [ "$mode" != "--keep-paused" ]; }; then
@@ -163,23 +220,7 @@ push_config_changed=1
 node scripts/configure-web-push.js "$PWD/.env" "https://studybridge.ink" --ensure
 candidate_started=1
 pm2 restart studybridge --update-env
-port="$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).port" "$backup/manifest.json")"
-[[ "$port" =~ ^[0-9]+$ ]] || exit 1
-curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/api/health" -o "$backup/live-health.json"
-curl --fail --silent --show-error "http://127.0.0.1:$port/app.js" -o "$backup/live-app.js"
-node - "$backup" <<'NODE'
-const fs = require('node:fs');
-const path = require('node:path');
-const assert = require('node:assert/strict');
-const backup = process.argv[2];
-const manifest = JSON.parse(fs.readFileSync(path.join(backup, 'manifest.json'), 'utf8'));
-const health = JSON.parse(fs.readFileSync(path.join(backup, 'live-health.json'), 'utf8'));
-assert.equal(health.ok, true);
-assert.equal(health.schedulePush?.configured, true, 'Schedule push keys are not loaded.');
-assert.equal(health.schedulePush?.workerEnabled, true, 'Schedule push worker is not running.');
-assert.equal(health.db, manifest.mode, 'Application switched database mode.');
-assert.ok(fs.readFileSync(path.join(backup, 'live-app.js')).equals(fs.readFileSync('public/app.js')), 'Application is not serving the expected release.');
-NODE
+verify_running live
 # Apply to existing app virtual hosts only, after application verification. The
 # installer validates and restores Nginx on failure; recover() restores app code.
 if [ -f /etc/nginx/sites-available/studybridge-domain ] || [ -f /etc/nginx/sites-available/studybridge-ip ]; then

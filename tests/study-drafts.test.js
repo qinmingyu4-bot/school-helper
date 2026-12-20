@@ -145,6 +145,26 @@ test("reselection never forces a changed attachment or an explicit new draft to 
   }
 });
 
+test("the recovered attachment notice and explicit new-question choice respect owner and language", t => {
+  const ui = require("../public/i18n");
+  const source = require("node:fs").readFileSync(require.resolve("../public/app"),"utf8");
+  const notice = source.slice(source.indexOf("  function draftNotice("), source.indexOf("  function composerHtml("));
+  const {open} = fixture(), first = open();
+  first.finish(b, first.begin(b, "same", [{name:"one.txt"}], true), false, true);
+  t.after(() => ui.setLanguage("zh-CN"));
+  function render(owner) {
+    return require("node:vm").runInNewContext(notice + "\ndraftNotice()", {
+      ui, studyDrafts:open(owner), studyReplyKey:() => b
+    });
+  }
+  ui.setLanguage("zh-CN");
+  assert.match(render("student"), /改为新提问/);
+  ui.setLanguage("en");
+  assert.match(render("student"), /Check your conversation before resending/);
+  assert.match(render("student"), /Prepare a new question/);
+  assert.doesNotMatch(render("other"), /new-draft-submission|unconfirmed/);
+});
+
 test("malformed and unavailable storage do not block editing or retain stale text",()=>{
   const {open,rows}=fixture();
   open().set(a,{text:"value"},true);

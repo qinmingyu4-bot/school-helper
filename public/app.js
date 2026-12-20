@@ -1429,7 +1429,7 @@
     return ui.html`
       <small role="status" data-study-draft-storage ${draft?.unsaved ? "" : "hidden"}>草稿暂时无法保存，请保留当前页面。</small>
       ${draft?.reselect ? ui.html`<small role="status" data-study-draft-files>附件未保留，请重新选择。 <button type="button" data-action="dismiss-draft-files">知道了</button></small>` : ""}
-      ${draft?.unconfirmed ? ui.html`<small role="status" data-study-unconfirmed>上次发送结果未确认，请先核对聊天记录。${draft.retryFiles ? ui.html` <button type="button" data-action="new-draft-submission">改为新提问</button>` : ""}</small>` : ""}`;
+      ${draft?.unconfirmed ? ui.html`<small role="status" data-study-unconfirmed><span>上次发送结果未确认，请先核对聊天记录。</span>${draft.retryFiles ? ui.html` <button type="button" data-action="new-draft-submission">改为新提问</button>` : ""}</small>` : ""}`;
   }
 
   function composerHtml() {

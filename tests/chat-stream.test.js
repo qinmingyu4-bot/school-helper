@@ -50,3 +50,26 @@ test("browser and server use the same SSE reader", async () => {
   await browser.StudyBridgeChatStream.readEvents(response("event: delta\ndata: 中文\n\n", 2), (event) => events.push(event));
   assert.equal(JSON.stringify(events), JSON.stringify([{ event: "delta", data: "中文" }]));
 });
+
+test("upstream EOF accepts only explicit text completion, browser EOF still requires a separator", async () => {
+  const { readAiEvents } = require("../lib/ai-reply-stream");
+  const deltas = [], statuses = [];
+  const listener = {onDelta:async x => deltas.push(x), onStatus:x => statuses.push(x)};
+  const last = 'data: {"type":"response.completed","response":{"output_text":"Final"}}';
+  const browser = [];
+  await readEvents(response(last), e => browser.push(e));
+  assert.deepEqual(browser,[]);
+  assert.equal(await readAiEvents(response('data: {"type":"response.web_search_call.searching"}\n\n' + last),
+    "responses",listener),"Final");
+  assert.deepEqual(statuses,["searching"]);
+  assert.deepEqual(deltas,["Final"]);
+  for (const bad of [
+    'data: {"type":"response.completed"}',
+    'data: {"type":"response.completed","response":{"status":"incomplete","output_text":"x"}}',
+    'data: {"type":"response.cancelled"}\n\n' + last,
+    'data: {"type":"response.output_text.delta","delta":"partial"}\n\ndata: [DONE]',
+    'data: {"type":"response.completed","response":{"output_text":"x"}'
+  ]) await assert.rejects(readAiEvents(response(bad), "responses", listener));
+  await assert.rejects(readAiEvents(response('data: {"choices":[{"finish_reason":"tool_calls"}]}'),"chat",listener));
+  await assert.rejects(readAiEvents(response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\ndata: {"choices":[{"finish_reason":"stop"}]}'),"chat",listener));
+});

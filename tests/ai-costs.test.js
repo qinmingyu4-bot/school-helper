@@ -355,3 +355,74 @@ test("a large input can be rejected at 36% before dispatch, without a charge or 
   }
   assert.equal(counts, 2);
 });
+
+for (const kind of ["responses", "chat"]) {
+  test("text reply and both ledgers agree at 36% on clean EOF, interrupted and empty replies: " + kind, async t => {
+    const { readAiEvents } = require("../lib/ai-reply-stream");
+    const db = await fixture(t), now = () => Date.parse(date + "T12:00:00Z");
+    await db.createUser({id:"alice", email:"alice@example.test"});
+    const responses = kind === "responses", answer = "中文😀";
+    const usageRow = responses ? { input_tokens:100, output_tokens:20 } : { prompt_tokens:100, completion_tokens:20 };
+    const first = responses ? {type:"response.output_text.delta", delta:answer} : {choices:[{delta:{content:answer}}]};
+    const end = responses ? {type:"response.completed",response:{status:"completed",usage:usageRow}} :
+      {choices:[{finish_reason:"stop"}],usage:usageRow};
+    const data = obj => "data: " + JSON.stringify(obj);
+    let wire, calls = 0;
+    const costs = createAiCosts({ db, now, env:{}, request:async (u,o) => {
+      if (u.endsWith("/input_tokens")) return Response.json({ input_tokens:100 });
+      assert.equal(o.replyKind, undefined);
+      assert.equal(JSON.parse(o.body).replyKind, undefined);
+      calls++;
+      const bytes = new TextEncoder().encode(wire);
+      let i = 0;
+      return new Response(new ReadableStream({pull(c) {
+        if (i === bytes.length) c.close();
+        else c.enqueue(bytes.slice(i, ++i));
+      }}));
+    }});
+    const usage = createAiUsage({db, now, request:(u,o,meta) =>
+      costs.fetch(u,o,{...meta,userId:"alice",source:"study"})});
+    await usage.settle(await usage.reserve("alice",320000),320000);
+    const initial = await usage.status("alice");
+    assert.equal(initial.remainingUsd / initial.limitUsd,0.36);
+    let paid = 0, failures = 0;
+    const chunk = data(first) + "\r\n\r\n";
+    const cases = [
+      [chunk + data(end), true],
+      [chunk + data(end) + "\n", true],
+      [chunk + data(end) + "\r\n\r\n", true],
+      [data(end) + "\n\n", false],
+      [chunk + data({usage:usageRow}) + "\n\ndata: [DONE]", false],
+      [chunk + data({usage:usageRow}) + "\n\ndata: {", false],
+      [chunk + data(responses ? {type:"response.incomplete",response:{usage:usageRow}} :
+        {choices:[{finish_reason:"length"}],usage:usageRow}), false]
+    ];
+    for (const [body,ok] of cases) {
+      wire = body;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await usage.run("alice", () => usage.fetch(responses ? url : "https://api.openai.com/v1/chat/completions", {
+          method:"POST", requireReportedUsage:true, replyKind:kind, body:JSON.stringify({model:"gpt-6-luna", stream:true,
+            ...(responses ? {input:"example"} : {messages:[{role:"user",content:"example"}]})})
+        }));
+        const deltas = [];
+        const read = readAiEvents(response,kind,{onDelta:async x => deltas.push(x)});
+        if (ok) {
+          assert.equal(await read,answer);
+          assert.deepEqual(deltas,[answer]);
+          paid += 20;
+        } else {
+          await assert.rejects(read);
+          failures += 20;
+        }
+        const balance = await usage.status("alice"), report = await costs.report(date,date,"alice");
+        assert.equal(balance.pendingUsd,0);
+        assert.equal(Math.round(balance.usedUsd * 1e6),320000 + paid);
+        assert.equal(report.requests,calls);
+        assert.equal(Math.round(report.calculatedUsd * 1e6),paid + failures);
+        assert.equal(Math.round(report.failedUsd * 1e6),failures);
+        assert.equal(report.pendingRequests,0);
+      }
+    }
+    assert.equal(calls,14);
+  });
+}

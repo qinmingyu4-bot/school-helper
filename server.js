@@ -75,7 +75,7 @@ const courseConversations = require("./public/course-conversations");
 const scheduleInput = require("./lib/schedule-input");
 const scheduleTranscription = require("./lib/schedule-transcription");
 const { createCalendarService, timetableScope, calendarScopes } = require("./lib/academic-calendar");
-const { readEvents } = require("./public/chat-stream");
+const { readAiEvents, extractResponsesText } = require("./lib/ai-reply-stream");
 const { createCreativeService } = require("./lib/creative-service");
 const { VIDEO_POLICY } = require("./lib/product-policy");
 const { courseContext } = require("./lib/creative-context");
@@ -1592,18 +1592,6 @@ function chooseAiModel(context) {
   return selectAiModel(context, { simpleModel: simpleAiModel, complexModel: complexAiModel });
 }
 
-function extractResponsesText(payload) {
-  if (typeof payload?.output_text === "string" && payload.output_text.trim()) return payload.output_text;
-  const parts = [];
-  for (const item of payload?.output || []) {
-    for (const content of item.content || []) {
-      if (typeof content.text === "string") parts.push(content.text);
-      if (typeof content.output_text === "string") parts.push(content.output_text);
-    }
-  }
-  return parts.join("\n").trim();
-}
-
 function toResponsesContent(content) {
   if (!Array.isArray(content)) return content;
   return content.map((part) => {
@@ -1642,52 +1630,6 @@ function toChatContent(content) {
   });
 }
 
-async function readAiEvents(response, kind, stream) {
-  let content = "";
-  let completed = false;
-  try {
-    await readEvents(response, async ({ data }) => {
-      if (data === "[DONE]") return false;
-      const payload = JSON.parse(data);
-      if (payload.error || ["error", "response.failed", "response.incomplete"].includes(payload.type)) {
-        throw new Error(`AI stream failed: ${JSON.stringify(payload.error || payload.response?.error || payload.response?.incomplete_details || payload.type)}`);
-      }
-      let delta;
-      if (kind === "responses") {
-        if (["response.output_text.delta", "response.refusal.delta"].includes(payload.type)) delta = payload.delta;
-        if (["response.web_search_call.in_progress", "response.web_search_call.searching"].includes(payload.type)) stream.onStatus("searching");
-        if (payload.type === "response.web_search_call.completed") stream.onStatus("integrating");
-        if (payload.type === "response.completed") {
-          completed = true;
-          const finalText = extractResponsesText(payload.response);
-          if (!content && finalText) delta = finalText;
-        }
-      } else {
-        const choice = payload.choices?.[0];
-        delta = choice?.delta?.content;
-        if (choice?.finish_reason) {
-          if (choice.finish_reason !== "stop") throw new Error(`AI stream interrupted: ${choice.finish_reason}`);
-          completed = true;
-        }
-      }
-      if (typeof delta === "string" && delta) {
-        content += delta;
-        await stream.onDelta(delta);
-      }
-      if (completed && kind === "responses") return false;
-    });
-    if (!completed) throw new Error("AI stream ended before completion.");
-    if (!content) {
-      content = "AI 没有返回内容，请稍后再试。";
-      await stream.onDelta(content);
-    }
-    return content;
-  } catch (error) {
-    error.delivered = Boolean(content);
-    throw error;
-  }
-}
-
 async function callAiWithResponses(messages, model, toolType = "web_search", stream = null, thinkingEffort) {
   const level = studyThinking.levels[thinkingEffort];
   const response = await aiUsage.fetch("https://api.openai.com/v1/responses", {
@@ -1697,7 +1639,7 @@ async function callAiWithResponses(messages, model, toolType = "web_search", str
       authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
       "content-type": "application/json"
     },
-    ...(stream ? { signal: stream.signal } : {}),
+    ...(stream ? { signal: stream.signal, replyKind: "responses" } : {}),
     body: JSON.stringify({
       model,
       input: messages.map((item) => ({
@@ -1742,7 +1684,7 @@ async function callAiWithChatCompletions(messages, model, stream = null, { signa
       authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
       "content-type": "application/json"
     },
-    ...(stream ? { signal: stream.signal } : signal ? { signal } : {}),
+    ...(stream ? { signal: stream.signal, replyKind: "chat" } : signal ? { signal } : {}),
     body: JSON.stringify({
       model,
       ...(store === false ? { store: false } : {}),

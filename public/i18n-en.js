@@ -17,6 +17,9 @@
 课程列表暂时无法加载。|Could not load courses right now.
 任务组件未加载，请保留草稿并刷新页面。|Task checks could not load. Keep a copy of your draft and refresh the page.
 知道了|Got it
+改为新提问|Prepare a new question
+请先选齐原附件，或改为新提问。|Select all original attachments or prepare a new question.
+保留当前草稿并改为新提问？下次发送可能重新消耗额度。|Keep this draft as a new question? Sending again may use more of your allowance.
 草稿暂时无法保存，请保留当前页面。|Draft could not be saved. Keep this page open.
 附件未保留，请重新选择。|Please select attachments again. Files were not saved.
 上次发送结果未确认，请先核对聊天记录。|Check your conversation before resending. The previous submission is unconfirmed.

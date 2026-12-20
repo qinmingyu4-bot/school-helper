@@ -121,6 +121,11 @@ test("HTTP problem sets persist through restart, restore progress and isolate ac
   assert.ok(view.timings.firstResultAt && view.timings.completedAt);
   const duplicate = await request(route + "/chat", "POST", body, alice.cookie); assert.equal(duplicate.data.job.id, view.id);
   assert.equal((await request(route + "/chat", "POST", { ...body, thinkingEffort: "low" }, alice.cookie)).status, 409);
+  // Reselecting a same-name file with different content must never return the old answer.
+  const changed = { ...body.attachments[0], text:body.attachments[0].text.replace("opportunity", "different") };
+  const mismatch = await request(route + "/chat", "POST", { ...body, attachments:[changed] }, alice.cookie);
+  assert.equal(mismatch.status, 409);
+  assert.equal(mismatch.data.job, undefined);
   const messages = (await request(route + "/messages", "GET", null, alice.cookie)).data.messages;
   assert.equal(messages.length, 2); assert.match(messages[1].content, /已完成 20\/20/);
   const state = JSON.parse(await fs.readFile(database, "utf8")); assert.ok(!JSON.stringify(state.materials).includes("MATH_TASK_FIXTURE"), "Task result payloads are persisted outside the resident material manifest");

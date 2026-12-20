@@ -142,6 +142,68 @@ async function run(baseURL, password) {
     assert.ok(attempts[2] && attempts[2] !== attempts[0]);
     assert.deepEqual(errors, []);
     console.log("SB30D", engine, "lost receipt keeps submission ID, deliberate new set changes it");
+
+    // Use the course composer at phone width on WebKit. The POSTs remain local mocks.
+    if (engine === "webkit") await page.setViewportSize({width:390,height:844});
+    const sent = [], picker = page.locator("#chatFile");
+    const pair = ["first page","second page"].map(text => ({
+      name:"same.txt", mimeType:"text/plain", buffer:Buffer.from(text)
+    }));
+    const newDraft = page.locator('[data-action="new-draft-submission"]');
+    await page.route("**" + prefix + "/chat", route => {
+      const body = route.request().postDataJSON();
+      sent.push(body);
+      if (sent.length === 1) return route.abort("failed");
+      if (sent.length === 2) return route.fulfill({status:409,json:{error:"Synthetic mismatch"}});
+      return route.fulfill({status:201,json:{messages:[
+        {id:"fresh-q",role:"user",content:prompt}, {id:"fresh-a",role:"assistant",content:"New deliberate reply"}
+      ]}});
+    });
+    await input.fill(prompt);
+    await picker.setInputFiles(pair);
+    await page.locator(".upload-pill").nth(1).waitFor();
+    await send.click();
+    await send.waitFor();
+    await page.locator("[data-study-unconfirmed]").waitFor();
+    assert.equal(sent.length, 1);
+    assert.ok(sent[0].requestId);
+    await page.reload({waitUntil:"domcontentloaded"});
+    await page.waitForFunction(() => performance.getEntriesByName("studybridge:initial-page-settled").length);
+    if (!await send.isVisible()) {
+      if (engine === "webkit") await page.locator('.mobile-page-bar [data-mobile-action="study-panel"]').click();
+      await folder.click();
+    }
+    await send.waitFor();
+    assert.equal(await input.inputValue(), prompt);
+    await page.locator('[data-action="dismiss-draft-files"]').click();
+    await picker.setInputFiles(pair[0]);
+    await page.locator(".upload-pill").first().waitFor();
+    await send.click();
+    await page.locator(".toast").filter({hasText:/选齐原附件|Select all original attachments/}).waitFor();
+    assert.equal(sent.length, 1, "no partial submission after losing a receipt");
+    await picker.setInputFiles(pair[1]);
+    await page.locator(".upload-pill").nth(1).waitFor();
+    await send.click();
+    await send.waitFor();
+    await page.locator(".toast").filter({hasText:"Synthetic mismatch"}).waitFor();
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].requestId, sent[0].requestId);
+    assert.deepEqual(sent[1].attachments, sent[0].attachments);
+    page.once("dialog", dialog => dialog.dismiss());
+    await newDraft.click();
+    await newDraft.waitFor();
+    page.once("dialog", dialog => dialog.accept());
+    await newDraft.click();
+    await newDraft.waitFor({state:"hidden"});
+    assert.equal(sent.length, 2, "changing intent must not send");
+    assert.equal(await input.inputValue(), prompt);
+    assert.equal(await page.locator(".upload-pill").count(), 2);
+    await send.click();
+    await page.locator("#messages .reply-content").filter({hasText:"New deliberate reply"}).waitFor();
+    assert.equal(sent.length, 3);
+    assert.notEqual(sent[2].requestId, sent[0].requestId);
+    assert.deepEqual(errors, []);
+    console.log("SB31A", engine, "receipt preserved after dismissal and incremental reattachment; new draft sends only on request");
   } finally { await browser.close(); }
 }
 withServer(path.resolve("tests/browser/entry-baseline.cjs"),run).catch(error=>{console.error(error);process.exitCode=1;});

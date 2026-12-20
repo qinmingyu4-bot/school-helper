@@ -19,6 +19,10 @@
     "Page older history in Study and Docs while preserving existing attachment, export, search and course boundaries",
     "Dispatch question sets fairly, preserve verified partial work, isolate save failures and reconcile interrupted provider usage",
     "Match streamed text completion with usage accounting, preserve submission IDs on attachment reselection and require explicit new submissions",
-    "Check single-writer handover, fresh isolated recovery and preservation of new records before switching compatible releases"
+    "Check single-writer handover, fresh isolated recovery and preservation of new records before switching compatible releases",
+    "Protect the live store and recheck the prior service before resuming, re-test the pinned recovery pair and block legacy rollback",
+    "Recover matching final response suffixes, preserve cancellation evidence and prompt users to check conversation history before resending",
+    "Distinguish live pass charges and test payments in both privacy notices and purchase confirmation, keeping merchant settings unchanged",
+    "Refresh the scoped archive file matcher and preserve authenticated workbook imports, exports and streaming writes"
   ]
 }

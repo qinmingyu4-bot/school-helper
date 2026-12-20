@@ -96,6 +96,12 @@
 | R22 | 分栏展示半条回答为完成 | `public/office-study.js` | `tests/office-study.test.js` | Docs never treats partial streams or service errors as a finished response |
 | R23 | 关闭提示并分批重选时丢掉原编号 | `public/study-drafts.js` | `tests/study-drafts.test.js` | unconfirmed attachment retries survive notice dismissal and incremental reselection |
 | R24 | 未实际恢复本次备份就切换代码 | `scripts/release-backup.js` | `tests/deployment.test.js` | a corrupted rehearsal copy prevents installation and preserves the original snapshot and service |
+| R25 | 主库受损后自动重启 | `scripts/deploy-release.sh` | `tests/deployment.test.js` | live data corruption after preflight leaves the writer stopped and admission paused |
+| R26 | 旧版未通过健康校验就恢复接单 | `scripts/deploy-release.sh` | `tests/deployment.test.js` | recovery requires a healthy predecessor with the expected database and frontend before resume |
+| R27 | 完整终帧仍只显示部分回答 | `lib/ai-reply-stream.js` | `tests/chat-stream.test.js` | terminal response restores only an exact missing suffix without replaying deltas |
+| R28 | 依赖替换导致流式工作簿写入失败 | `package.json` | `tests/office-routes.test.js` | streaming workbook archive reopens with formulas, cached answers and styles |
+| R29 | 隐私页中英文混淆测试与实际扣款 | `public/privacy.html` | `tests/static-assets.test.js` | local landing preview serves the privacy page styles and keeps non-preview routes closed |
+| R30 | 内测示例课程误计为可发布项 | `lib/release-queue.js` | `tests/release-queue.test.js` | read live deployments on subsequent checks and distinguish missing evidence from empty |
 
 ## 修改时怎么检查
 

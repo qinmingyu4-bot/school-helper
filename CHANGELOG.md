@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Restore validation and repeatable release checks (32)
+
+- Rehearse the current local snapshot in a separate private directory before a guarded version change. Check free space for both copies and stop the switch on a failed restore.
+- Require all 24 registered regression cases. Check course uploads, split view, error correlation and unconfirmed attachment retries on the release path.
+- Expand the existing 1.42.0 candidate scope and record deferred field work in the [step 32 review](docs/step32-review.md). Owner acceptance, release approvals and field observations remain open.
+
 ## Unreleased — Reply completion and attachment retries (31)
 
 - Use one completion rule for streamed AI text, personal usage and cost tracking. Accept an intact final event at a clean end of the upstream stream. A blank reply, a broken stream or a transport marker alone cannot qualify as a completed answer.

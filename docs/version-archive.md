@@ -1,9 +1,14 @@
 # StudyBridge Version Archive
 
-## 1.42.0 — 2026-12-15 — Study reliability and recovery (candidate)
+## 1.42.0 — 2026-12-20 — Study remediation (provisional, HOLD)
+
+- MINOR from 1.41.1 (202584b). The existing candidate also includes complete course upload checks, the Docs split, history pagination, tracing, queue recovery, shared stream accounting and isolated restore checks. See [step 32](step32-review.md) and the [candidate scope](../release-plan.json).
+- No deployment or owner sign-off. Revalidate the current version, cache keys, production catalog, payment notices, recovery pair and both environments before requesting release approval. The manual version guard rejects this working tree after post-version application changes.
+
+### Step 11 history — 2026-12-15
 
 - MINOR from verified production 1.41.1 (202584b). Adds same-tab draft restoration, task progression and retry accounting. Retains the production catalog, user rights, signup, provider routes and prices. No deployment or owner sign-off.
-- The candidate continues the isolated project at d7a911c. Its tested rollback target must be f698b9fc903501be05c0e616b9dfe37334c739cf. First entry from the live baseline needs a separately approved maintenance window and a current recovery drill. See [Study handover](study-rollback.md).
+- The candidate continues the isolated project at d7a911c. Its historical fallback f698b9fc903501be05c0e616b9dfe37334c739cf is incompatible with the current worker set and must not be used. First entry from the live baseline needs a separately approved maintenance window and a current recovery drill. See [Study handover](study-rollback.md).
 - Revalidate the exact tree, browser scenarios, backup, protected pair and beta isolation whenever the project or production changes. This candidate is provisional until the remaining project work is reviewed.
 
 ## 1.41.1 — 2026-12-14 — Restore the approved location for reply sources

@@ -4,7 +4,7 @@
 })(globalThis, function createClassmatesPage(deps) {
   "use strict";
   const {
-    ui, state, esc, pageHeader, profile, initials, formatDate,
+    ui, state, esc, pageHeader, headerDailyEntry, profile, initials, formatDate,
     classmatePendingMessages, dmAttachments, directAttachments
   } = deps;
 
@@ -58,6 +58,7 @@
             <button class="dm-icon-button" data-action="back-classmates" title="返回同学列表" aria-label="返回同学列表"><svg aria-hidden="true"><use href="/classmates-icons.svg#back"></use></svg></button>
             ${active ? classmateProfileAvatar(active.peer) : ""}
             <div class="dm-peer"><h2>${esc(active?.peer?.name || ui.text("请选择一位同学"))}</h2>${active ? `<p>SB ID: ${esc(active.peer?.sbId || "")}${active.peer?.school ? ` · ${esc(active.peer.school)}` : ""}</p>` : ""}</div>
+            ${headerDailyEntry()}
             <button class="dm-icon-button" data-action="refresh-classmates" title="刷新聊天" aria-label="刷新聊天"><svg aria-hidden="true"><use href="/classmates-icons.svg#refresh"></use></svg></button>
           </header>
           <div class="dm-list" role="log" aria-label="聊天记录">${messages.length ? messages.map((msg) => `<div class="dm-row ${msg.mine ? "mine" : ""}">${!msg.mine && active ? classmateProfileAvatar(active.peer) : ""}<div class="dm ${msg.mine ? "mine" : ""}">${!msg.mine ? `<span class="dm-sender">${esc(active?.peer?.name || ui.text("同学"))}</span>` : ""}<div class="dm-content">${esc(msg.content)}</div>${msg === pending ? pending.attachmentPreview : directAttachments.render(msg.attachments)}<small>${esc(msg.pending ? ui.text("正在发送") : formatDate(msg.createdAt))}</small></div></div>`).join("") : `<p class="empty">${state.busy ? ui.text("正在加载聊天记录…") : active ? ui.text("还没有聊天记录。先打个招呼吧。") : ui.text("选择同学后，这里会显示你们的聊天。")}</p>`}</div>
@@ -85,6 +86,7 @@
         <header class="dm-header">
           <button class="dm-icon-button" data-action="back-classmate-chat" title="返回聊天" aria-label="返回聊天"><svg aria-hidden="true"><use href="/classmates-icons.svg#back"></use></svg></button>
           <div class="dm-peer"><h2>${esc(peer?.name || ui.text("同学"))}的主页</h2></div>
+          ${headerDailyEntry()}
         </header>
         <div class="peer-profile-body">
           <div class="peer-profile-cover">${peer?.backgroundUrl ? ui.html`<img src="${esc(peer.backgroundUrl)}" alt="${esc(peer.name)}的背景图片">` : ""}</div>

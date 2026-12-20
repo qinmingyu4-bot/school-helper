@@ -106,6 +106,7 @@ test("feature switches keep desktop sidebar scroll, scoped to the account and mo
   let sidebar, workspace = { scrollTop: 0 }, mobile = false;
   const context = vm.createContext({
     state, ui: require("../public/i18n"), esc: (value) => String(value ?? ""),
+    dailyChecklist: require("../public/daily-checklist"),
     dictation: { sync() {} },
     profile: () => ({}), profileSbId: () => "alice", brandMarkHtml: () => "", initials: () => "A",
     navButton: () => "", canAccessAdminConsole: () => false, isAdmin: () => false,
@@ -783,6 +784,44 @@ test("Study upcoming preview filters before taking three and keeps empty filters
     { ...items[0], startsAt: new Date(Date.now() - 86400000).toISOString() }
   ];
   assert.match(render("EVENT"), /当前筛选下没有安排[\s\S]*studyUpcomingType[\s\S]*全部类型/);
+});
+
+test("a direct workspace visit refreshes all deadline dots without replacing drafts or applying stale reads", async () => {
+  const h = harness(["/api/schedule/items"]);
+  const entries = Array.from({ length: 2 }, () => ({
+    dataset: { action: "daily-study-open" }, attributes: {},
+    setAttribute(key, value) { this.attributes[key] = value; },
+    removeAttribute(key) { delete this.attributes[key]; },
+    toggleAttribute(key, present) { this.attributes[key] = present; }
+  }));
+  h.context.root.querySelectorAll = () => entries;
+  h.context.dailyChecklist = require("../public/daily-checklist");
+  vm.runInContext(source.slice(source.indexOf("  const newDailyOptions ="), source.indexOf("  function syncStudyDaily()")), h.context);
+  h.context.updateStudySchedule = h.context.syncDailyEntries;
+  const item = { title: "Essay", kind: "DDL", startsAt: "2026-12-16T20:00" };
+  h.context.refreshDailyPreview();
+  h.context.refreshDailyPreview();
+  assert.equal(h.requests.length, 1);
+  await h.context.loadPage("grades");
+  h.context.refreshDailyPreview();
+  h.requests[1].resolve({ items: [item] });
+  await new Promise(resolve => setImmediate(resolve));
+  h.requests[0].resolve({ items: [] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.state.scheduleItems.length, 1);
+  assert.deepEqual(h.renders, ["grades"]);
+  for (const entry of entries) {
+    assert.equal(entry.attributes["data-pending-ddl"], true);
+    assert.match(entry.attributes["aria-label"], /DDL/);
+  }
+  h.state.scheduleItems[0].completedAt = "2026-12-12T10:00:00Z";
+  h.context.syncDailyEntries();
+  for (const entry of entries) {
+    assert.equal(entry.attributes["data-pending-ddl"], false);
+    assert.equal(entry.attributes["aria-label"], undefined);
+  }
+  h.context.refreshDailyPreview();
+  assert.equal(h.requests.length, 2);
 });
 
 test("only the next Study or Calendar visit may consume a fresh same-account menu preview", async () => {

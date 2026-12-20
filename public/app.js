@@ -228,6 +228,7 @@
     allDocs: [],
     scheduleItems: [],
     dailyView: "calendar",
+    dailyWriteRevision: 0,
     scheduleMonth: "",
     scheduleSelectedDate: "",
     scheduleAgendaView: "upcoming",
@@ -642,6 +643,7 @@
         <header class="side-head">
           <div class="brand-mark">${brandMarkHtml()}</div>
           <div><strong>StudyBridge</strong><span>${esc(state.user.name)} | ${esc(state.user.email)}</span></div>
+          ${state.mode === "student" ? dailyChecklist.entry() : ""}
           <button data-action="settings" aria-haspopup="dialog" title="Settings">设置</button>
         </header>
         ${state.mode === "student" && state.page === "study" ? ui.html`<button type="button" class="study-directory-back" data-action="show-main-menu">‹ 主菜单</button>` : ""}
@@ -764,10 +766,12 @@
     list.scrollTop = scrollTop;
   }
   function updateStudySchedule() {
+    syncDailyEntries();
     const menuLabel = root.querySelector('.side-nav [data-page="schedule"] small');
     if (menuLabel) menuLabel.textContent = scheduleSubtitle(pageLabels.schedule[2]);
     const banner = root.querySelector(".study-workspace > :is(.study-upcoming, .deadline-banner)");
     if (banner) banner.outerHTML = upcomingBanner();
+    refreshStudyDailyIfIdle();
   }
 
   function studyMaterialsDialogHtml() {
@@ -954,15 +958,20 @@
   function shellHtml(content) {
     const fullChat = state.mode !== "admin" && state.page === "classmates" && state.classmateChatOpen;
     const admin = state.mode === "admin";
+    const mobileDaily = admin || (state.page === "schedule" && state.dailyView === "today") ? "<span></span>" : headerDailyEntry();
     return ui.html`
       <div class="app-shell${fullChat ? " classmate-chat-shell" : ""}${admin ? " admin-shell" : ""}">
         ${sidebarHtml(fullChat)}
         <main class="workspace${state.mode !== "admin" && state.page === "study" ? " study-workspace" : state.page === "grades" ? " grades-workspace" : ""}${state.mode !== "admin" && state.page === "classmates" ? " classmates-workspace" : ""}${fullChat ? " classmate-chat-workspace" : ""}${admin ? " admin-workspace" : ""}" id="workspace" data-course-id="${esc(state.activeCourseId)}" data-conversation-id="${esc(state.activeConversationId)}">
-          <header class="mobile-page-bar">${!admin && state.page === "study" ? ui.html`<button type="button" data-mobile-action="study-panel" aria-expanded="false">‹ 课程与聊天</button><strong>学习</strong>${!isGeneralChat() && state.activeCourseId ? ui.html`<button type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料</button>` : "<span></span>"}` : `<button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong><span></span>`}</header>
+          <header class="mobile-page-bar">${!admin && state.page === "study" ? ui.html`<button type="button" data-mobile-action="study-panel" aria-expanded="false">‹ 课程与聊天</button><strong>学习</strong>${!isGeneralChat() && state.activeCourseId ? ui.html`<button type="button" data-action="show-course-materials" aria-haspopup="dialog">课程资料</button>` : "<span></span>"}` : `<button type="button" data-mobile-action="menu" aria-label="${esc(ui.text(classmateNotifications.hasUnread() ? "返回主菜单，有同学未读消息" : "返回主菜单"))}">${esc(ui.text("‹ 主菜单"))}${classmateUnreadDot()}</button><strong>${esc(ui.text(admin && !isAdmin() ? "Co-admin 工作台" : pageLabels[state.page]?.[1] || "StudyBridge"))}</strong>${mobileDaily}`}</header>
           ${content}
         </main>
       </div>
     `;
+  }
+
+  function headerDailyEntry() {
+    return dailyChecklist.entry("", { study: state.page !== "schedule" });
   }
 
   function pageHeader(kicker, title, subtitle, back = true, action = "") {
@@ -970,6 +979,7 @@
       <header class="page-header">
         <div><h1 title="${esc(subtitle || title)}" aria-describedby="pageDescription">${esc(title)}</h1><p id="pageDescription">${esc(subtitle)}</p></div>
         ${action}
+        ${state.mode === "student" ? headerDailyEntry() : ""}
         ${back && state.page !== "study" ? ui.html`<button data-page="study">返回学习</button>` : ""}
       </header>
     `;
@@ -979,9 +989,9 @@
     if (!state.user) return authHtml(state.authMode);
     if (state.mode === "admin" && canAccessAdminConsole()) return shellHtml(adminPage());
     const pages = {
-      menu: () => ui.html`<header class="page-header"><h1>主导航</h1></header>`,
+      menu: () => ui.html`<header class="page-header"><h1>主导航</h1>${headerDailyEntry()}</header>`,
       study: studyPage,
-      grades: () => `<div id="grade-module" data-user-id="${esc(state.user.id)}" aria-label="${esc(ui.text("成绩规划"))}"></div>`,
+      grades: () => `<div id="grade-module" data-user-id="${esc(state.user.id)}" aria-label="${esc(ui.text("成绩规划"))}">${headerDailyEntry()}</div>`,
       community: communityPage,
       classmates: classmatesPage,
       schedule: schedulePage,
@@ -1166,6 +1176,197 @@
     }
   }
 
+  const newDailyOptions = (courseId = "") => ({ filter: "all", completedOpen: false, pastOpen: false, courseId, notice: "", undo: null });
+  let scheduleDailyOptions = newDailyOptions();
+  let studyDaily = null;
+  const dailyWrites = new Set();
+
+  function syncDailyEntries(scope = root) {
+    if (!state.user || state.mode !== "student") return;
+    const pending = dailyChecklist.hasPendingDeadline(state.scheduleItems);
+    for (const entry of scope.querySelectorAll(".daily-entry")) {
+      entry.toggleAttribute("data-pending-ddl", pending);
+      if (entry.dataset.action === "daily-study-open") entry.setAttribute("aria-expanded", String(Boolean(currentStudyDaily())));
+      if (pending) entry.setAttribute("aria-label", ui.getLanguage() === "en" ? "Today's checklist, unfinished deadlines" : "今日清单，有未完成的 DDL");
+      else entry.removeAttribute("aria-label");
+    }
+  }
+
+  // A direct visit to another workspace may never mount Study or Calendar.
+  // Share their last successful read and never delay or repaint the current editor.
+  let dailyPreviewRequest = null;
+  function refreshDailyPreview() {
+    if (!state.user || state.mode !== "student" || dailyWrites.has(state.user.id)
+      || (state.page === "menu" && state.menuSchedule && Date.now() - state.menuSchedule.at < 10000)
+      || Date.now() - (state.scheduleLoadedAt || 0) < 30000) return;
+    const generation = pageLoadGeneration;
+    if (dailyPreviewRequest === generation) return;
+    dailyPreviewRequest = generation;
+    const userId = state.user.id;
+    const current = () => generation === pageLoadGeneration && state.user?.id === userId && !dailyWrites.has(userId);
+    void loadScheduleItems(false, false, current).then(() => {
+      if (current()) updateStudySchedule();
+    }).catch(() => { /* Keep the last successful data. The panel also offers manual refresh. */ })
+      .finally(() => { if (dailyPreviewRequest === generation) dailyPreviewRequest = null; });
+  }
+
+  function dailyCourses() {
+    return state.courses.length ? state.courses : state.scheduleCourses || [];
+  }
+
+  function dailyPanelKey() {
+    return JSON.stringify([state.user?.id, state.page, state.page === "study" ? studyReplyKey() : ""]);
+  }
+
+  function dailyTrigger() {
+    return [...root.querySelectorAll('[data-action="daily-study-open"]')].find(button => button.getClientRects().length);
+  }
+
+  function currentStudyDaily() {
+    return studyDaily && state.user && state.mode === "student" && studyDaily.key === dailyPanelKey()
+      ? studyDaily : null;
+  }
+
+  function syncStudyDaily() {
+    if (!studyDaily) return;
+    if (!currentStudyDaily()) {
+      studyDaily.panel.remove();
+      studyDaily = null;
+      return;
+    }
+    const { panel } = studyDaily;
+    const workspace = root.querySelector(".study-workspace") || root;
+    if (panel.parentNode !== workspace) workspace.append(panel);
+    syncDailyEntries();
+  }
+
+  function showStudyDaily() {
+    const session = currentStudyDaily();
+    if (!session) return;
+    const { panel, timeline, options } = session;
+    const scroll = panel.scrollTop;
+    panel.classList.toggle("is-timeline", timeline);
+    panel.innerHTML = dailyChecklist.panelHeader(timeline) + dailyChecklist.render(state.scheduleItems, dailyCourses(), { ...options, compact: !timeline });
+    panel.scrollTop = scroll;
+    syncStudyDaily();
+  }
+
+  function handleStudyDaily(action, courseId) {
+    const session = currentStudyDaily();
+    if (action === "daily-study-open") {
+      if (!state.user || state.mode !== "student" || state.page === "schedule") return;
+      if (session) { handleStudyDaily("daily-study-close"); return; }
+      const panel = document.createElement("dialog");
+      panel.className = "daily-study-panel";
+      panel.setAttribute("aria-labelledby", "dailyStudyTitle");
+      panel.open = true;
+      studyDaily = { key: dailyPanelKey(), panel, timeline: false, options: newDailyOptions(courseId) };
+      showStudyDaily();
+      refreshDailyPreview();
+      panel.querySelector("h2")?.focus({ preventScroll: true });
+      return;
+    }
+    if (!session) return;
+    if (action === "daily-study-close") {
+      session.panel.remove();
+      studyDaily = null;
+      syncDailyEntries();
+      dailyTrigger()?.focus({ preventScroll: true });
+      return;
+    }
+    if (action === "daily-study-full" || action === "daily-study-side") {
+      session.timeline = action === "daily-study-full";
+      if (session.timeline) session.options.filter = "all";
+      session.panel.scrollTop = 0;
+      showStudyDaily();
+      session.panel.querySelector(session.timeline ? "h2" : '[data-action="daily-study-full"]')?.focus({ preventScroll: true });
+    }
+  }
+
+  function refreshStudyDailyIfIdle() {
+    const session = currentStudyDaily();
+    if (session && !dailyWrites.has(state.user.id) && !session.panel.querySelector(".daily-add details[open], .daily-item-actions[open], input:focus, select:focus")) showStudyDaily();
+  }
+
+  async function handleDailyAction(button) {
+    const { action } = button.dataset;
+    if (action.startsWith("daily-study-")) { handleStudyDaily(action, button.dataset.course); return; }
+    if (action === "daily-open") {
+      if (button.closest(".side-head") && mobileNavigation.enter("schedule") === null) return;
+      scheduleDailyOptions = newDailyOptions(button.dataset.course);
+      await loadPage("schedule", { scheduleView: "today" });
+      if (state.page === "schedule" && state.dailyView === "today") $("dailyTimelineTitle")?.focus({ preventScroll: true });
+      return;
+    }
+    if (action === "daily-back") {
+      state.dailyView = "calendar";
+      render();
+      [...root.querySelectorAll(".workspace .daily-entry")].find(entry => entry.getClientRects().length)?.focus();
+      return;
+    }
+    const study = currentStudyDaily();
+    const userId = state.user?.id, generation = pageLoadGeneration;
+    const isCurrent = () => state.user?.id === userId && generation === pageLoadGeneration
+      && (study ? currentStudyDaily() === study : state.page === "schedule" && state.dailyView === "today");
+    if (!userId || !isCurrent()) return;
+    const options = study ? study.options : scheduleDailyOptions;
+    const paint = study ? showStudyDaily : render;
+    if (action === "daily-filter") {
+      if (!["all", "tasks", "events"].includes(button.dataset.filter)) return;
+      options.filter = button.dataset.filter;
+      paint();
+      root.querySelector('.daily-filters [aria-pressed="true"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (dailyWrites.has(userId)) return;
+    dailyWrites.add(userId);
+    state.dailyWriteRevision++;
+    try {
+      await dailyChecklist.handle(button, { state, courses: dailyCourses(), api, reload: (current) => loadScheduleItems(false, false, current), isCurrent: () => state.user?.id === userId,
+        renderPage: ({ item } = {}) => {
+          syncDailyEntries();
+          if (!isCurrent()) {
+            if (currentStudyDaily()) { updateStudySchedule(); showStudyDaily(); }
+            else if (state.page === "schedule" && state.dailyView === "today") render();
+            return;
+          }
+          options.notice = "";
+          options.undo = null;
+          if (item && (action === "daily-toggle" || action === "daily-progress")) {
+            const saved = state.scheduleItems.find(row => row.docId === item.docId && row.courseId === item.courseId);
+            if (saved?.completedAt && !item.completedAt) {
+              options.completedOpen = true;
+              options.undo = saved;
+              options.notice = ui.getLanguage() === "en" ? "Moved to Completed." : "已移到底部的「已完成」。";
+            } else if (saved && item.completedAt && !saved.completedAt) {
+              if (options.filter === "events") options.filter = "all";
+              options.notice = ui.getLanguage() === "en" ? "Moved back to your tasks." : "已移回待办。";
+            }
+          }
+          if (study) updateStudySchedule();
+          paint();
+          const board = $("dailyChecklist");
+          const controls = board?.querySelectorAll('button[data-action="daily-toggle"]') || [];
+          const itemControl = item && [...controls].find(control => control.dataset.doc === item.docId && control.dataset.course === item.courseId);
+          const focus = options.notice ? board?.querySelector(".daily-notice button") || board?.querySelector('.daily-notice [role="status"]')
+            : itemControl || board?.querySelector('[data-action="daily-refresh"]');
+          focus?.focus({ preventScroll: true });
+        }
+      });
+    } catch (error) {
+      if (!isCurrent()) return;
+      const notice = $("dailyChecklist")?.querySelector(".daily-notice");
+      if (notice) {
+        notice.hidden = false;
+        notice.querySelector('[role="status"]').textContent = error.message;
+      }
+    } finally {
+      // Invalidate reads started during the write, even after a page switch.
+      if (state.user?.id === userId) state.dailyWriteRevision++;
+      dailyWrites.delete(userId);
+    }
+  }
+
   function isStudyToolPreviewCurrent(dialog) {
     return state.user && state.page === "study" && state.mode === "student"
       && dialog.dataset.studyContext === studyReplyKey();
@@ -1173,9 +1374,8 @@
 
   function openStudyToolPreview(button) {
     if (!state.user || state.page !== "study" || state.mode !== "student" || $("studyToolPreview")) return;
-    const checklist = button.dataset.action === "preview-daily-checklist";
     const course = state.courses.find((item) => item.id === button.dataset.id);
-    if (!checklist && (!course || course.id !== state.activeCourseId)) return;
+    if (!course || course.id !== state.activeCourseId) return;
 
     const dialog = document.createElement("dialog");
     dialog.id = "studyToolPreview";
@@ -1184,27 +1384,17 @@
     dialog.setAttribute("aria-labelledby", "studyToolPreviewTitle");
     dialog.setAttribute("aria-describedby", "studyToolPreviewDescription");
 
-    const { tasks, events, done } = checklist ? dailyChecklist.model(state.scheduleItems) : {};
-    const summary = checklist
-      ? tasks.length || events.length
-        ? ui.message`待完成 ${tasks.length - done} 项 · 今日活动 ${events.length} 项`
-        : ui.text("查看今天的待办和活动。")
-      : ui.text("打开本课程的笔记，或新建笔记、批注资料。");
-    const rows = checklist ? tasks.filter((item) => !item.completedAt).slice(0, 3) : [];
     dialog.innerHTML = ui.html`
       <header class="dialog-heading">
-        <h2 id="studyToolPreviewTitle">${ui.text(checklist ? "今日清单" : "课堂笔记")}</h2>
+        <h2 id="studyToolPreviewTitle">课堂笔记</h2>
       </header>
       <div class="dialog-body">
-        ${course ? `<strong>${esc(course.name)}</strong>` : ""}
-        <p id="studyToolPreviewDescription">${esc(summary)}</p>
-        ${rows.length ? `<ul>${rows.map((item) => `<li>${esc(item.title)}</li>`).join("")}</ul>` : ""}
+        <strong>${esc(course.name)}</strong>
+        <p id="studyToolPreviewDescription">打开本课程的笔记，或新建笔记、批注资料。</p>
       </div>
       <form class="dialog-footer" method="dialog">
         <button type="submit" value="cancel" autofocus>取消</button>
-        ${checklist
-          ? ui.html`<button type="button" class="primary" data-action="daily-open" data-course="${esc(button.dataset.course || "")}">打开今日清单</button>`
-          : ui.html`<button type="button" class="primary" data-action="open-course-notes" data-id="${esc(course.id)}">进入课堂笔记</button>`}
+        <button type="button" class="primary" data-action="open-course-notes" data-id="${esc(course.id)}">进入课堂笔记</button>
       </form>
     `;
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
@@ -1226,7 +1416,7 @@
       <header class="page-header">
         <div class="study-heading-row">
           <div class="course-chat-heading">${!isGeneralChat() ? `<small>${esc(courseName || ui.text("请选择课程"))}${ui.text(" · 课程资料共享")}</small>` : ""}<h1 title="${esc(chatTitle)}">${esc(chatTitle)}</h1></div>
-          ${dailyChecklist.entry(course?.id, { preview: true })}
+          ${dailyChecklist.entry(course?.id, { study: true })}
           ${course ? ui.html`<button type="button" class="study-actions-toggle" aria-controls="studyChatActions" aria-expanded="false" aria-label="对话操作" title="对话操作">···</button>` : ""}
         </div>
         ${course ? ui.html`<div id="studyChatActions" class="course-chat-actions">
@@ -2129,7 +2319,7 @@
   }
 
   const { classmatesPage } = window.StudyBridgeClassmatesPage({
-    ui, state, esc, pageHeader, profile, initials, formatDate,
+    ui, state, esc, pageHeader, headerDailyEntry, profile, initials, formatDate,
     classmatePendingMessages, dmAttachments, directAttachments,
     get listDraft() { return classmateListDraft; },
     get requestsOpen() { return classmateRequestsOpen; }
@@ -2153,6 +2343,7 @@
   const { schedulePage } = window.StudyBridgeSchedulePage({
     ui, state, esc, pageHeader, dailyChecklist, scheduleCalendarView, scheduleMonthModel,
     scheduleClockSignature, dueText, scheduleReviewHtml, scheduleVoiceRecorder,
+    get dailyOptions() { return scheduleDailyOptions; },
     get quickPending() { return Boolean(scheduleQuickRequest); },
     get extracting() { return Boolean(scheduleExtractionRequest); }
   });
@@ -3490,14 +3681,16 @@
   }
 
   async function loadScheduleItems(refreshCourses = true, strict = false, isCurrent = () => true, preview = null) {
-    const userId = state.user?.id;
+    const userId = state.user?.id, revision = state.dailyWriteRevision;
     const usable = preview && preview.userId === userId && preview.revision === state.dailyWriteRevision
       && Date.now() - preview.at < 10000;
     if (!usable) state.menuSchedule = null;
     const data = await (usable ? preview.read : api("/api/schedule/items"));
-    if (state.user?.id !== userId || !isCurrent()) return;
+    if (state.user?.id !== userId || state.dailyWriteRevision !== revision || !isCurrent()) return;
     if (refreshCourses) state.courses = data.courses || [];
     state.scheduleItems = (data.items || []).map(scheduleImport.floating);
+    state.scheduleLoadedAt = Date.now();
+    state.scheduleCourses = data.courses || [];
   }
 
   async function ensureScheduleCourse() {
@@ -3745,6 +3938,7 @@
       }
       const template = document.createElement("template");
       template.innerHTML = classmatesPage();
+      syncDailyEntries(template.content);
       for (const selector of [".dm-header", ".peer-profile-body"]) {
         const element = root.querySelector(selector);
         const next = template.content.querySelector(selector);
@@ -3759,6 +3953,7 @@
     }
     const template = document.createElement("template");
     template.innerHTML = classmatesPage();
+    if (state.classmateChatOpen) syncDailyEntries(template.content);
     const selectors = state.classmateChatOpen ? [".dm-header", ".dm-file-queue"] : [".friend-list", ".request-box"];
     for (const selector of selectors) {
       const current = root.querySelector(selector);
@@ -3957,14 +4152,8 @@
         if (!preview.open || !isStudyToolPreviewCurrent(preview)) return;
         preview.close();
       }
-      if (action === "preview-daily-checklist" || action === "preview-course-notes") {
+      if (action === "preview-course-notes") {
         openStudyToolPreview(button);
-        return;
-      }
-      if (action === "daily-back") {
-        state.dailyView = "calendar";
-        render();
-        root.querySelector(".schedule-page-actions .daily-entry")?.focus();
         return;
       }
       if (action === "open-feedback") { feedbackView.open(); return; }
@@ -3991,12 +4180,7 @@
         return;
       }
       if (action === "user-usage") { adminUsage.toggle(button.dataset.id); return; }
-      if (action.startsWith("daily-")) {
-        const userId = state.user?.id, generation = pageLoadGeneration;
-        const isCurrent = () => state.user?.id === userId && generation === pageLoadGeneration && state.page === "schedule" && state.dailyView === "today";
-        await dailyChecklist.handle(button, { state, api, reload: (current) => loadScheduleItems(true, false, current), renderPage: render, open: () => loadPage("schedule", { scheduleView: "today" }), isCurrent });
-        return;
-      }
+      if (action.startsWith("daily-")) { await handleDailyAction(button); return; }
       if (action === "learning-open") { learningLoop.open(); return; }
       if (action === "study-open-docs" && state.page === "study") {
         state.tool = "docs";
@@ -4835,12 +5019,15 @@
         scheduleManagementUi.open({ items: state.scheduleItems, item, group, operation: action.startsWith("edit") ? "edit" : "delete", api,
           isCurrent: () => state.user?.id === userId,
           onBatch: ({ operation, batch, items }) => {
+            state.dailyWriteRevision++;
             const selected = new Set(batch.map((entry) => `${entry.courseId}/${entry.docId}`));
             state.scheduleItems = state.scheduleItems.filter((entry) => !selected.has(`${entry.courseId}/${entry.docId}`));
             if (operation === "edit") state.scheduleItems.push(...items.map(scheduleImport.floating));
+            syncDailyEntries();
             if (state.page === "schedule") render();
+            else if (currentStudyDaily()) { updateStudySchedule(); showStudyDaily(); }
           },
-          onDone: (message) => { setToast(message); if (state.page === "schedule") render(); }
+          onDone: (message) => { setToast(message); if (state.page === "schedule" || currentStudyDaily()) render(); }
         });
         return;
       }
@@ -5094,6 +5281,7 @@
   root.addEventListener("change", () => queueMicrotask(saveScheduleDraft));
 
   function render() {
+    const studyDailyFocus = studyDaily?.panel.contains(document.activeElement) ? document.activeElement : null;
     if (!state.user || state.page !== "study" || state.mode !== "student") dictation.cancel();
     const studyToolPreview = $("studyToolPreview");
     if (studyToolPreview?.open && !isStudyToolPreviewCurrent(studyToolPreview)) studyToolPreview.close();
@@ -5275,6 +5463,10 @@
       keepLatestAfterFontLoad(dm);
       if (sameChat) $("dmInput").value = previousDmDraft;
     }
+    syncStudyDaily();
+    if (!studyDaily) syncDailyEntries();
+    if (state.page !== "study" && state.page !== "schedule") refreshDailyPreview();
+    if (studyDailyFocus?.isConnected) studyDailyFocus.focus({ preventScroll: true });
     startClassmatesLive();
     updateClassmateUnreadDots();
     updateClassmateMutationButtons();
@@ -5668,6 +5860,12 @@
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.defaultPrevented) {
+      const daily = currentStudyDaily();
+      if (daily?.panel.contains(event.target)) {
+        event.preventDefault();
+        handleStudyDaily(daily.timeline ? "daily-study-side" : "daily-study-close");
+        return;
+      }
       const upcoming = event.target.closest?.("#studyUpcoming[open]");
       if (upcoming) {
         event.preventDefault();
@@ -5699,6 +5897,11 @@
   });
 
   document.addEventListener("toggle", (event) => {
+    const daily = event.target.dataset?.dailyState;
+    if (daily && event.target.isConnected) {
+      const options = currentStudyDaily()?.options || scheduleDailyOptions;
+      options[daily === "completed" ? "completedOpen" : "pastOpen"] = event.target.open;
+    }
     if (event.target?.id === "scheduleCalendarDetails" && event.target.isConnected) state.scheduleCalendarOpen = event.target.open;
     if (event.target?.id === "scheduleCalendarEditor" && event.target.isConnected) state.scheduleCalendarEditing = event.target.open;
     if (event.target.matches?.("[data-review-editor]") && event.target.isConnected) {
@@ -5817,19 +6020,26 @@
 
   document.addEventListener("visibilitychange", async () => {
     const checklist = root.querySelector("#dailyChecklist");
-    if (document.hidden || !state.user || state.busy || !checklist) return;
-    const generation = pageLoadGeneration;
-    const isCurrent = () => generation === pageLoadGeneration && state.page === "schedule" && state.dailyView === "today";
+    if (document.hidden || !state.user || state.busy) return;
+    if (!checklist) { refreshDailyPreview(); return; }
+    const generation = pageLoadGeneration, userId = state.user.id, study = currentStudyDaily();
+    const isCurrent = () => generation === pageLoadGeneration && state.user?.id === userId && !dailyWrites.has(userId)
+      && (study ? currentStudyDaily() === study : state.page === "schedule" && state.dailyView === "today");
+    if (!isCurrent()) return;
     try {
-      await loadScheduleItems(true, false, isCurrent);
-      if (isCurrent() && checklist === root.querySelector("#dailyChecklist") && !checklist.querySelector("details[open], :focus-within")) render();
+      await loadScheduleItems(!study, false, isCurrent);
+      if (isCurrent() && checklist === $("dailyChecklist") && !checklist.querySelector(".daily-add details[open], .daily-item-actions[open], input:focus, select:focus")) {
+        if (study) updateStudySchedule(); else render();
+      }
     } catch { /* Keep visible data; explicit refresh reports errors. */ }
   });
   setInterval(() => {
     const checklist = root.querySelector("#dailyChecklist");
     if (checklist && !state.busy && !checklist.querySelector("details[open], :focus-within")) {
       const { today } = dailyChecklist.model([]);
-      if (checklist.dataset.day !== today) render();
+      if (checklist.dataset.day !== today) {
+        if (currentStudyDaily()) showStudyDaily(); else render();
+      }
     }
     updateAdminActivityLabels();
     if (state.page === "schedule" && $("scheduleCalendarView")) {

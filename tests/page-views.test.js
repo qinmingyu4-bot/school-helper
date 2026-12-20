@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const ui = require("../public/i18n");
-const common = { ui, esc: value => String(value).replaceAll("<", "&lt;"), pageHeader: () => "" };
+const common = { ui, esc: value => String(value).replaceAll("<", "&lt;"), pageHeader: () => "", headerDailyEntry: () => "<button>daily</button>" };
 
 test("calendar and checklist share current drafts and live cancellation state", () => {
   const state = {

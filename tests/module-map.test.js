@@ -39,11 +39,14 @@ test("registered regressions have active named tests in the standard test suite"
     if (!cases.has(file)) {
       // Strip comments and normalize formatting without loading or running the test file.
       const { code } = transformSync(read(file), { legalComments: "none" });
-      cases.set(file, new Set([...code.matchAll(/^test\("([^"]+)", (?:async )?(?:\(|\w+ =>)/gm)].map(m => m[1])));
+      cases.set(file, new Set([...code.matchAll(/^test\("([^"]+)", (?:\{ timeout: \d+(?:e\d+)? \}, )?(?:async )?(?:\(|\w+ =>)/gm)].map(m => m[1])));
     }
     assert.ok(cases.get(file).has(title), "Missing or disabled regression " + id + " " + issue + " in " + file + ": " + title);
   }
-  for (const id of ["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08"]) {
+  // A missing row must fail too. Checking only the remaining rows hides deletions.
+  const lastRequired = 24;
+  for (let n = 1; n <= lastRequired; n++) {
+    const id = "R" + String(n).padStart(2, "0");
     assert.ok(ids.has(id), "Missing regression in docs/module-map.md: " + id);
   }
 });

@@ -88,10 +88,18 @@
 | R14 | 快速返回后旧轮询再次查进度或显示落后结果 | `public/study-tasks.js` | `tests/navigation-loading.test.js` | a quick return to Study invalidates both the previous timer and its in-flight poll |
 | R15 | 离开时丢失停止或重试的操作状态 | `public/study-tasks.js` | `tests/study-task-order.test.js` | pausing during a retry or cancel keeps the write unique and refuses a pre-write snapshot |
 | R16 | 返回后历史加载失败，任务卡停止按钮没有发出请求 | `public/study-tasks.js` | `tests/navigation-loading.test.js` | the cached task can still be stopped once if history fails on return |
+| R17 | 长讲义进入真实请求结构时被遗漏 | `lib/study-context.js` | `tests/study-upload-integrity.test.js` | 23F exam mode carries the entire course through the actual streaming request |
+| R18 | 分栏把正文中的章节误判成指令 | `public/office-study.js` | `tests/study-upload-integrity.test.js` | 23G Docs streams retain Study uploads and classify lecture references only in the question |
+| R19 | 流式出错缺请求号或泄露内部错误 | `lib/request-trace.js` | `tests/request-trace.test.js` | real HTTP and streaming failures are traceable without logging private input or returning raw errors |
+| R20 | 一份结果读取失败导致其他用户无法完成 | `lib/study-jobs.js` | `tests/study-job-isolation.test.js` | a missing result defers Alice's settlement while Bob completes three sets, then resumes without re-solving |
+| R21 | 两次不同内容的提交互相覆盖 | `lib/study-jobs.js` | `tests/study-job-dedup.test.js` | conflicting submissions never borrow a reply or overwrite another staged input |
+| R22 | 分栏展示半条回答为完成 | `public/office-study.js` | `tests/office-study.test.js` | Docs never treats partial streams or service errors as a finished response |
+| R23 | 关闭提示并分批重选时丢掉原编号 | `public/study-drafts.js` | `tests/study-drafts.test.js` | unconfirmed attachment retries survive notice dismissal and incremental reselection |
+| R24 | 未实际恢复本次备份就切换代码 | `scripts/release-backup.js` | `tests/deployment.test.js` | a corrupted rehearsal copy prevents installation and preserves the original snapshot and service |
 
 ## 修改时怎么检查
 
-1. 新页面放入对应场景，写明状态来自哪里、谁负责保存、怎样复现和验证。修复旧故障时先增加会失败的行为测试，再登记编号和用例全名。保留原编号。用例重命名要同步更新表格。
+1. 新页面放入对应场景，写明状态来自哪里、谁负责保存、怎样复现和验证。修复旧故障时先增加会失败的行为测试，再登记编号和用例全名。保留原编号。用例重命名要同步更新表格。新增时同步更新 tests/module-map.test.js 的最后保留编号，标准测试会拒绝缺号和已停用的用例。
 2. 安装锁定的开发依赖后运行 `npm run check`。脚本 `scripts/check-entry-assets.js` 从公开目录所有 HTML 查找本地引用和关联样式中的字体、图片。脚本 `scripts/check-module-cycles.js` 使用已有的 esbuild 解析根目录及 lib、public、client、scripts 内的 JS、CJS、MJS。本地循环会列出完整路径。第三方包、打包产物和测试代码不参与模块关系判断。
 3. 运行 `npm test`。目录测试 `tests/module-map.test.js` 检查入口、维护路径和登记的具名测试声明。登记项采用顶层 test 直接声明和固定名称，便于定位误删、改名或停用。功能结果以真实执行的断言为准。资源和模块检查本身的反例见 `tests/entry-assets.test.js` 与 `tests/module-cycles.test.js`。发布规则另由 Python 测试执行。
 4. 运行时拼接的地址、全局变量依赖、加载顺序以及是否允许访问，仍要用接口和浏览器验证。任何一项失败先定位原因，保留既有回归检查。目录仅列已登记的故障和风险，持续补充。

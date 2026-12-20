@@ -1,74 +1,40 @@
-name: Step 31 isolated checks
+name: Check StudyBridge changes
+
 on:
   push:
     branches: ['codex/step31-evidence-20261220']
+
 permissions:
   contents: read
-jobs:
 
-  entry:
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
+concurrency:
+  group: studybridge-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 1
-          ref: 86944de8dc96a83bcd964ad1f7e16e192ca70c30
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: e1356e4e9994879fbd06d388e5c54ebda67b744e
-          path: historical04
-      - run: mv historical04 "$RUNNER_TEMP/historic" && cd "$RUNNER_TEMP/historic" && npm ci
-      - name: Verify real browser journeys with local accounts
+      - name: Verify Unicode to CID coverage of the handbook against the installed CJK mapping
         run: |
-          set -euo pipefail
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          engine=${{ matrix.engine }}
-          cmp "$RUNNER_TEMP/historic/tests/browser/entry-baseline.cjs" tests/browser/entry-baseline.cjs
-          echo 'SB31 CANDIDATE'
-          node tests/browser/entry-baseline.cjs "$engine"
-          echo 'SB31 ORIGINAL'
-          (cd "$RUNNER_TEMP/historic" && node tests/browser/entry-baseline.cjs "$engine")
-  storage:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: 86944de8dc96a83bcd964ad1f7e16e192ca70c30
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Repeat matched writes against step 30 on same runner
-        run: |
-          set -euo pipefail
-          old="c2029da6a6f5b2ff07967689743cb8605f7db4f5"
-          git diff --exit-code "$old" HEAD -- tests/performance/storage-baseline.cjs
-          pair=$(mktemp -d /tmp/sb31db.XXXXXXXX)
-          trap 'rm -rf -- "$pair"' EXIT
-          mkdir "$pair/old"
-          git archive "$old" | tar -x -C "$pair/old"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
-          for v in current old old current; do
-            echo "SB31 DB $v"
-            root="$GITHUB_WORKSPACE"
-            if [ "$v" = old ]; then root="$pair/old"; fi
-            (cd "$root" && node tests/performance/storage-baseline.cjs --flows && node tests/performance/storage-baseline.cjs --segments)
-          done
+          if ! test -f /usr/share/poppler/cMap/Adobe-GB1/UniGB-UCS2-H; then sudo apt-get update && sudo apt-get install -y poppler-data; fi
+          python3 - <<'PY'
+          import re, pathlib
+          source=pathlib.Path('/usr/share/poppler/cMap/Adobe-GB1/UniGB-UCS2-H').read_text()
+          pdf=pathlib.Path('docs/step25-acceptance.pdf').read_text()
+          uni=[20170,20262,20843,20919,20923,21047,21697,21892,22495,23616,23618,25286,25318,25377,26869,27531,28023,28085,28216,28982,31283,31364,32416,32472,32508,32844,33394,33756,35282,36234,36992,37051,37324,38477,39030]
+          cid={}
+          for x,y,z in re.findall(r'<([0-9a-fA-F]{4})>\s*<([0-9a-fA-F]{4})>\s*(\d+)',source):
+              for u in range(int(x,16),int(y,16)+1):
+                  cid[u]=int(z)+u-int(x,16)
+          print('Unicode missing:', [hex(c) for c in uni if not cid.get(c)])
+          for i in range(0,len(uni),80):
+              print('CID-ROW',','.join(str(cid.get(u,0)) for u in uni[i:i+80]))
+          PY

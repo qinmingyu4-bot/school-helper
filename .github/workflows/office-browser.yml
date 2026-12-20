@@ -71,6 +71,8 @@ jobs:
       - run: node "$RUNNER_TEMP/office-test/node_modules/playwright/cli.js" install --with-deps chromium webkit
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/today-checklist.cjs
       - run: SB_BROWSER=webkit OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/today-checklist.cjs
+      - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/promotion-141.cjs chromium
+      - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/promotion-141.cjs webkit
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/office-collaboration.cjs
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/cheatsheet-print-preview.cjs
       - name: Verify Study reply illustrations on a phone viewport

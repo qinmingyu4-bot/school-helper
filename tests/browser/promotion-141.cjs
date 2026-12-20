@@ -200,13 +200,25 @@ async function check(browser, engine, baseURL, password) {
     assert.equal(await upcoming.locator('a[data-page="schedule"]').getAttribute("href"), "/app?page=schedule");
     await summary.click();
 
-    // Keep the existing file library's inline insertion. Structured references and
-    // the persistent daily checklist were not accepted for this release.
+    // Private compatibility build: retain both DDLs after filtering the upcoming list.
+    const deadline = page.locator('.study-workspace [data-action="daily-study-open"][data-pending-ddl]:visible');
+    await deadline.waitFor();
+    assert.equal(await deadline.count(), 1);
+    await deadline.click();
+    const panel = page.locator(".daily-study-panel");
+    await panel.locator(".daily-compact").waitFor();
+    for (const id of ["doc1", "doc4"]) {
+      assert.equal(await panel.locator('[data-action="daily-toggle"][data-doc="' + id + '"]').count(), 1);
+    }
+    await panel.locator('[data-action="daily-study-close"]').click();
+    await panel.waitFor({ state: "detached" });
+
+    // File references still use the baseline integration here.
     const library = page.locator(".chat-file-library");
     await library.locator("summary").click();
     await library.locator('[data-file-number="1"]').click();
     assert.match(await input.inputValue(), /1/);
-    assert.equal(await page.locator('.file-reference-chip, [data-action="daily-study-open"], [data-pending-ddl]').count(), 0);
+    assert.equal(await page.locator('.file-reference-chip').count(), 0);
     if (await library.evaluate(node => node.open)) await library.locator("summary").click();
 
     const effort = page.locator("#studyThinkingEffort");

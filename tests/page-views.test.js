@@ -50,6 +50,10 @@ test("classmates reads the current request form and keeps pending messages in th
   assert.match(classmatesPage(), /value="TestID"/);
   assert.match(classmatesPage(), /class="request-box" open/);
   state.classmateChatOpen = true;
+  assert.match(classmatesPage(), /<button>daily<\/button>/);
+  state.classmateProfileOpen = true;
+  assert.match(classmatesPage(), /<button>daily<\/button>/);
+  state.classmateProfileOpen = false;
   assert.match(classmatesPage(), /pending-a.*preview-a[\s\S]+draft-a/);
   state.activeClassmateId = "b";
   assert.doesNotMatch(classmatesPage(), /pending-a|preview-a|draft-a/);

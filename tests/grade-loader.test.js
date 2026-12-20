@@ -64,3 +64,20 @@ for (const failure of ["timeout", "error", "missing export"]) {
     assert.deepEqual(h.mounts, [host]);
   });
 }
+
+test("grade loading and retry keep the workspace deadline button in its original slot", async () => {
+  const h = fixture(), host = h.element(), daily = h.element();
+  host.querySelector = selector => selector === ":scope > .daily-entry" ? daily : null;
+  const ready = h.mount(host);
+  assert.equal(host.nodes[0], daily);
+  h.scripts[0].onerror();
+  await ready;
+  assert.equal(host.nodes[0], daily);
+  host.nodes[2].onclick();
+  assert.equal(host.nodes[0], daily);
+  h.success();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(host.nodes[0], daily);
+  assert.equal(host.nodes[1].removed, true);
+  assert.deepEqual(h.mounts, [host]);
+});

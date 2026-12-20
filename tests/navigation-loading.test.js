@@ -1334,3 +1334,22 @@ test("the cached task can still be stopped once if history fails on return", asy
   await ctl.action(job.id,"cancel");
   assert.equal(posts.length,1);
 });
+
+test("menu shares a single preview read with the header and a later edit wins over a slow response", async () => {
+  const h = harness(["/api/schedule/items"]);
+  h.state.dailyWriteRevision = 0;
+  vm.runInContext(source.slice(source.indexOf("  const newDailyOptions ="), source.indexOf("  function syncStudyDaily()")), h.context);
+  await h.context.loadPage("menu", { entryMenu: true });
+  h.context.refreshDailyPreview();
+  assert.equal(h.requests.length, 1);
+  h.state.dailyWriteRevision++;
+  h.state.scheduleItems = [{ docId: "kept", completedAt: "2026-12-19T14:00:00Z" }];
+  h.requests[0].resolve({ items: [{ docId: "kept" }] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(h.state.scheduleItems[0].completedAt);
+  const current = h.context.loadPage("schedule");
+  assert.equal(h.requests.length, 2);
+  h.requests[1].resolve({ items: [{ docId: "kept", completedAt: "2026-12-19T14:00:00Z" }] });
+  await current;
+  assert.ok(h.state.scheduleItems[0].completedAt);
+});

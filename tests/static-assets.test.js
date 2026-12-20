@@ -37,6 +37,11 @@ test("local landing preview serves the privacy page styles and keeps non-preview
   const get = await listen(t, createPreviewServer());
   const page = await get("/privacy.html");
   assert.equal(page.status, 200);
+  const policy = page.body.toString();
+  assert.match(policy, /测试付款不会产生真实扣款。.*正式收银台完成付款会产生实际费用。.*到期手动续费/);
+  assert.match(policy, /Test payments do not charge you.*Completing a live payment results in a real charge.*manual renewal/);
+  assert.doesNotMatch(policy, /目前仅准备测试流程|不收取真实费用|currently support test flows only|with no real charges/i);
+  assert.equal(policy.split('href="https://stripe.com/privacy"').length - 1, 2);
   const styles = [...page.body.toString().matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)];
   assert.ok(styles.some(([, url]) => url.split("?")[0] === "/privacy.css"));
   for (const [, url] of styles) {

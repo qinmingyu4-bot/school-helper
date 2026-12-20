@@ -65,7 +65,7 @@ async function fixture(t, options = {}) {
           }) });
         } finally { current--; }
       }
-    }); services.push(value); value.start(); return value;
+    }); services.push(value); if (!options.manualPoll) value.start(); return value;
   }
   const context = { user: { id: "alice", preferences: { englishAnswers: true, chineseExplanations: true } }, course: { id: "math" }, conversationId: "default", mode: "guided", message: "帮我做这套题", attachments: [paper] };
   const detected = detectSet({ message: context.message, sources: [{ ...paper, id: "upload:0" }] });
@@ -620,4 +620,29 @@ test("retrying planning does not relabel the first solution batches", async t =>
   await waitFor(read, j => j.status === "completed");
   assert.deepEqual(plans, [["initial", false, "plan"], ["manual", true, "plan"]]);
   assert.deepEqual(batches, Array(4).fill("initial"));
+});
+
+test("an accepting job has only one question writer when polling overlaps the request", async t => {
+  const f = await fixture(t, {manualPoll:true});
+  const service = f.service(), original = f.db.saveChatAttachments.bind(f.db);
+  let release, started, saves = 0;
+  const barrier = new Promise(resolve => { release = resolve; });
+  const saving = new Promise(resolve => { started = resolve; });
+  f.db.saveChatAttachments = async (...args) => {
+    if (++saves === 1) { started(); await barrier; }
+    return original(...args);
+  };
+  const request = service.create(f.context, f.detected, "save-interleaving");
+  try {
+    await Promise.race([saving, request.then(() => assert.fail("did not reach question save"))]);
+    await service.tick();
+    assert.equal(saves, 1, "two simultaneous question writers");
+  } finally {
+    release();
+    await request;
+  }
+  const job = await request;
+  assert.equal((await service.create(f.context, f.detected, "save-interleaving")).id, job.id);
+  assert.equal(saves, 1);
+  assert.equal((await f.db.listMessages("alice","math",Infinity,"default")).filter(m => m.role === "user").length, 1);
 });

@@ -115,6 +115,7 @@ Plus 学期卡|Plus semester pass
 此对话还没有已发送的附件。|No attachments have been sent in this chat.
 正在读取文件库…|Loading chat files…
 文件库暂时无法读取，重新展开可重试。|Could not load chat files. Reopen to retry.
+无效的文件编号。|Invalid file number.
 当前对话文件库中找不到该编号。|That file number does not exist in this chat.
 引用的文件已不可用。|The referenced file is no longer available.
 上传空间|Upload storage

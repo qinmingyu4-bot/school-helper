@@ -132,6 +132,7 @@ async function run(baseURL,password) {
     },(route,n)=>{
       const body=route.request().postDataJSON();
       assert.deepEqual(body.fileNumbers,[2]);
+      assert.equal(body.referenceOwnerId,"student");
       assert.equal(body.fileReferences,undefined);
       if (n===1) return route.fulfill({status:503,json:{error:"synthetic temporary failure"}});
       const messages=response(initial);

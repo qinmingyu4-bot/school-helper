@@ -79,6 +79,10 @@ test("study PDFs retain original private bytes across restart, API transports, s
   }, cookie);
   assert.equal(fromDocs.status,201);
   assert.deepEqual(fromDocs.data.messages[0].fileReferences,[{number:2,name:"questions.txt"}]);
+  const savedHistory = await request(route + "/messages","GET",null,cookie);
+  const savedChip = savedHistory.data.messages.find(item=>item.id===chip.data.messages[0].id);
+  assert.equal(savedChip.displayText,"解释第三题");
+  assert.deepEqual(savedChip.fileReferences,[{number:2,name:"questions.txt"}]);
   const unknown = await request(route + "/chat", "POST", { message: "summarize file 99" }, cookie);
   assert.equal(unknown.status, 400);
   const other = await request(route + "/conversations", "POST", { title: "other" }, cookie);
@@ -86,6 +90,10 @@ test("study PDFs retain original private bytes across restart, API transports, s
   assert.deepEqual(otherLibrary.data.files, []);
   const foreignChip = await request(route + "/chat", "POST", { fileNumbers: [2], conversationId: other.data.conversation.id, message: "解释第三题" }, cookie);
   assert.equal(foreignChip.status, 400);
+  const stale = await request(route + "/chat", "POST", { fileNumbers: [2], referenceOwnerId:"previous-session", message:"read" }, cookie);
+  assert.equal(stale.status,403);
+  const wrongCourse = await request("/api/courses/general/chat","POST",{fileNumbers:[2],message:"read"},cookie);
+  assert.equal(wrongCourse.status,400);
   const visual = await request(route + "/chat", "POST", { message: "summarize file 1" }, cookie);
   assert.equal(visual.status, 201);
   assert.equal(JSON.parse(visual.data.messages[1].content).input[1].content.find(part => part.type === "input_file").file_data, dataUrl);

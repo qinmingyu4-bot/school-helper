@@ -1845,7 +1845,7 @@
       const response = await fetch(attempt.path, {
         method: "POST", credentials: "same-origin", signal: reply.controller.signal,
         headers: { "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify({ conversationId: reply.conversationId, message: text, ...(references.length ? { fileNumbers: references.map(file => file.number) } : {}), mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
+        body: JSON.stringify({ conversationId: reply.conversationId, message: text, ...(references.length ? { fileNumbers: references.map(file => file.number), referenceOwnerId: reply.userId } : {}), mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
           thinkingEffort: reply.thinkingEffort,
           ...(practice ? { practice: { ...practice, ownerId: reply.userId, language: ui.getLanguage() } } : {}),
           ...(submission?.unconfirmed && (submission.retryFiles || references.length) ? { retryAttachments: true } : {}),

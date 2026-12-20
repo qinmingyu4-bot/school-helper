@@ -1165,7 +1165,7 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 关闭|Close
 图片|Image
 图片暂时无法加载，请重新登录或稍后重试。|Image unavailable. Sign in again or try later.
-回复可能不完整。请先查看原对话的最新记录，避免重复提交。|The reply may be incomplete. Check the latest messages in this chat before sending again.
+回复已中断，可重新提问。|The reply was interrupted. You can ask again.
 {0}，点击停止|{0}; click to stop
 正在生成|Generating
 展开全部任务|Show all tasks
@@ -1177,8 +1177,8 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 请分析我上传的文件。|Please analyze the files I uploaded.
 偏好保存失败，尚未发送问题。请点击保存偏好后重试。|Your preferences could not be saved, so the question was not sent. Save preferences and try again.
 没有收到完整回复，请重试。|The reply was incomplete. Please try again.
-回复中断，请先检查对话记录。|The reply was interrupted. Check your conversation history first.
-连接已中断，请先检查对话记录。|The connection was interrupted. Check your conversation history first.
+回复已中断，请重试。|The reply was interrupted. Please try again.
+连接已中断，请重新提问。|Connection interrupted. Please ask again.
 编辑资料|Edit profile
 仅 Plus 和 Pro 会员可使用「深度」和「极限」思考强度。|Extended and Max thinking are available only to Plus and Pro members.
 取消转写|Cancel transcription

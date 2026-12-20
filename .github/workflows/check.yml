@@ -157,7 +157,7 @@ jobs:
           node "$TRIAL/check.cjs" init initial
           test "$(git rev-parse HEAD)" = "$OLD"
           test ! -e public/assets
-          trap 'echo "SBI config failed at line $LINENO"' ERR
+          trap 'echo "SBI config failed at line $LINENO"; grep -hE "^SBI type|^SBI env mismatch" "$TRIAL"/*.log || true' ERR
           ln -s "$PWD" "$HOME/school-helper"
           cat > "$TRIAL/bin/pm2" <<'PM'
           #!/bin/bash

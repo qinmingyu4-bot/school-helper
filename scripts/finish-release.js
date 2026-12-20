@@ -21,7 +21,7 @@ function savedProcess(live, rows) {
   const env = app => ({ ...app, ...app.env });
   const before = env(live), after = env(saved);
   for (const key of new Set([...Object.keys(live.env), ...Object.keys(saved.env)])) {
-    check(before[key] === after[key]);
+    if(before[key]!==after[key])console.error("SBI env mismatch",typeof before[key],typeof after[key], JSON.stringify(before[key])===JSON.stringify(after[key]));check(before[key] === after[key]);
   }
 }
 
@@ -59,7 +59,7 @@ async function finish(tag) {
   await transition("resume", root, tag, { processId: current });
 }
 
-if (require.main === module) finish(process.argv[2]).catch(() => {
+if (require.main === module) finish(process.argv[2]).catch(e => { console.error("SBI type",e.name, e.stack.match(/finish-release[.]js:[0-9]+/g));
   console.error("Final release check failed. Maintain isolation and inspect the active process, saved configuration and hold.");
   process.exitCode = 1;
 });

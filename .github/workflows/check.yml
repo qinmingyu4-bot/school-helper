@@ -5,91 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  source:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          ref: 86944de8dc96a83bcd964ad1f7e16e192ca70c30
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Measure Git files and actual assets with the same counting rules
-        run: |
-          set -euo pipefail
-          parent=$(mktemp -d /tmp/sb31-source.XXXXXXXX)
-          trap 'rm -rf -- "$parent"' EXIT
-          npm install --prefix "$parent" --ignore-scripts --no-fund --no-audit acorn@8.15.0
-          cat > "$parent/inspect.cjs" <<'JS'
-          const fs=require("node:fs"),p=require("node:path"),cp=require("node:child_process");
-          const root=process.cwd(), files=fs.readFileSync(process.argv[2],"utf8").trim().split("\n");
-          const src=x=>fs.readFileSync(x,"utf8"), lines=s=>s.split("\n").length-Number(s.endsWith("\n"));
-          const groups={
-           web:files.filter(f=>/^public\/.*\.js$/.test(f)&&!/^public\/(vendor|assets|fonts)\//.test(f)),
-           css:files.filter(f=>/^public\/.*\.css$/.test(f)&&!/^public\/(vendor|assets|fonts)\//.test(f)),
-           server:files.filter(f=>/^(?:lib\/.*|server)\.js$/.test(f)),
-           tests:files.filter(f=>/^tests\/.*\.(?:js|cjs)$/.test(f))};
-          const totals={},cycles=[],graph={};
-          for(const [name,items] of Object.entries(groups)){
-           const sizes=items.map(f=>[f,lines(src(f))]);totals[name]={count:sizes.length,lines:sizes.reduce((n,pair)=>n+pair[1],0),largest:sizes.sort((a,b)=>b[1]-a[1]).slice(0,3)};
-          }
-          for(const f of groups.server){
-           graph[f]=Array.from(src(f).matchAll(/\brequire\(\s*["'](\.[^"']+)["']\s*\)/g),m=>p.join(p.dirname(f),m[1]).replace(/(\.js)?$/,'.js')).filter(n=>groups.server.includes(n));
-          }
-          const seen=new Set(),trail=[];
-          function visit(n){if(trail.includes(n)){cycles.push(trail.slice(trail.indexOf(n)));return}if(seen.has(n))return;seen.add(n);trail.push(n);graph[n].forEach(visit);trail.pop()}
-          Object.keys(graph).forEach(visit);
-          const core=Object.fromEntries(['public/app.js','server.js','lib/database.js','public/course-notes.js'].map(f=>[f,lines(src(f))]));
-          const acorn=require("acorn");
-          function scan(node,f){
-           if(!node||!node.type)return;
-           if(node.type==="FunctionDeclaration"&&["routeApi","handleAction","render","loadPage","sendStudyChat"].includes(node.id?.name)){
-           const name=node.id.name,body=f.slice(node.start,node.end);
-           core[name]=Math.max(core[name]||0,node.loc.end.line-node.loc.start.line+1);
-           if(name==="routeApi")core.dbSites=(body.match(/\bdb\.\w+\s*\(/g)||[]).length;
-           }
-           for(const val of Object.values(node)) if(Array.isArray(val))val.forEach(x=>scan(x,f));else if(val?.type)scan(val,f);
-          }
-          for(const path of ["public/app.js","server.js"]){const code=src(path);scan(acorn.parse(code,{ecmaVersion:"latest",locations:true}),code)}
-          const html=src("public/index.html");
-          const old=files.filter(f=>/^public\/[^/]+\.(?:js|css)$/.test(f)&&/patch|fix|hotfix|rescue|router/i.test(p.basename(f)));
-          console.log("SB31 CORE "+JSON.stringify(core));
-          console.log("SB31 TOTAL "+JSON.stringify(totals));
-          console.log("SB31 OLD "+JSON.stringify({files:old.length,referenced:old.filter(f=>html.includes(p.basename(f))),cycles:cycles.slice(0,8)}));
-          (async()=>{
-          const make=require(p.join(root,"lib/static-assets.js")).createStaticAssets;
-          const assets=make(p.resolve("public"),{".js":"application/javascript",".css":"text/css",".html":"text/html"});
-          await assets.prepare();
-          async function get(file,enc){
-           let b;
-           const url=new URL(file,"http://127.0.0.1");
-           await assets.send({method:"GET",headers:{"accept-encoding":enc}},{writeHead(status){if(status!==200)throw Error("unexpected "+status)},end(bytes){b=bytes}},url.pathname,url);return b;
-          }
-          const main=(await get("/index.html","identity")).toString();
-          const rows={};
-          for(const f of main.matchAll(/(?:href|src)="(\/assets\/app\.[^"]+\.(?:css|js))"/g)){
-           const file=f[1];rows[file.split(".").pop()]=[(await get(file,"identity")).length,(await get(file,"br")).length]
-          }
-          console.log("SB31 BUNDLE "+JSON.stringify(rows));
-          })().catch(e=>{console.error(e.message);process.exitCode=1})
-          JS
-          for ref in ef83d02fdeb5d2cb933f13e089c7cf3bca0bc7e0 202584b30a379cd677bd7bd52db96dcd57f585f9 86944de8dc96a83bcd964ad1f7e16e192ca70c30; do
-            mkdir "$parent/$ref"
-            git archive "$ref" public lib tests server.js package.json | tar -x -C "$parent/$ref"
-            git ls-tree -r --name-only "$ref" > "$parent/paths"
-            echo "SB31 REF $ref"
-            (cd "$parent/$ref" && node "$parent/inspect.cjs" "$parent/paths")
-            echo "SB31 CHURN $(git log -30 --first-parent --format=%H "$ref" | while read sha; do git diff --name-only "$sha^1" "$sha" -- public/app.js server.js; done | sort | uniq -c | xargs)"
-          done
-          git grep -nE 'readAiEvents|extractResponsesText|usage_cost|ai-provider-result|chat-stream' -- tests | cut -c1-140 | head -40
-          git diff --name-only ef83d02fdeb5d2cb933f13e089c7cf3bca0bc7e0 86944de8dc96a83bcd964ad1f7e16e192ca70c30 -- public | grep -Ei '^public/[^/]*(patch|fix|hotfix|rescue|router)[^/]*\.(js|css)$' || true
-          echo 'SB31 package deltas'
-          git diff --stat 202584b30a379cd677bd7bd52db96dcd57f585f9 86944de8dc96a83bcd964ad1f7e16e192ca70c30 -- package.json package-lock.json
+
   entry:
     strategy:
       fail-fast: false
@@ -122,111 +38,10 @@ jobs:
           export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
           engine=${{ matrix.engine }}
           cmp "$RUNNER_TEMP/historic/tests/browser/entry-baseline.cjs" tests/browser/entry-baseline.cjs
-          if [ "$engine" = chromium ]; then
-            (cd "$RUNNER_TEMP/historic" && node tests/browser/step03-browser.cjs)
-            node tests/browser/step03-browser.cjs
-          fi
-          echo 'SB31 ORIGINAL'
-          (cd "$RUNNER_TEMP/historic" && node tests/browser/entry-baseline.cjs "$engine")
           echo 'SB31 CANDIDATE'
           node tests/browser/entry-baseline.cjs "$engine"
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-          ref: 86944de8dc96a83bcd964ad1f7e16e192ca70c30
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-      - name: Verify real browser journeys with local accounts
-        run: |
-          set -euo pipefail
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          engine=${{ matrix.engine }}
-          for task in study-progress-reentry study-history study-switch study-progress-retention study-progress study-drafts entry-recovery; do
-            node "tests/browser/$task.cjs" "$engine"
-          done
-          if [ "$engine" = webkit ]; then
-            node tests/browser/office-collaboration.cjs --docs-webkit
-          else
-            node tests/browser/office-collaboration.cjs
-          fi
-  core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-          ref: 86944de8dc96a83bcd964ad1f7e16e192ca70c30
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Test step 03 role, login, grant, learning, notes, schedule and payment scenarios
-        run: |
-          for tz in UTC America/Toronto Asia/Shanghai; do
-            echo "SB31 TIME $tz"
-            TZ=$tz node --test tests/daily-checklist.test.js
-            if [ "$tz" != UTC ]; then
-              TZ=$tz node --test tests/regression-*.test.js tests/billing-http.test.js tests/alipay-http.test.js tests/private-beta.test.js
-            fi
-          done
-          node --test tests/ai-*.test.js tests/chat-stream.test.js tests/study-drafts.test.js
-          node --test tests/course-coverage.test.js tests/creative.test.js tests/study-upload-integrity.test.js tests/study-upload-continuity.test.js tests/study-upload-rollback.test.js
-          SB29_METRICS=1 node --test tests/study-job*.test.js tests/study-queue-quality.test.js tests/study-dispatch.test.js
-          node tests/performance/study-job-baseline.cjs
-  handover:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 16
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 6
-          ref: 86944de8dc96a83bcd964ad1f7e16e192ca70c30
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Check single writer handover and time each part
-        run: |
-          set -euo pipefail
-          old=ff87585f2e374f43c312ba7a09d52d94d89a5345
-          new=86944de8dc96a83bcd964ad1f7e16e192ca70c30
-          git merge-base --is-ancestor "$old" "$new"
-          git diff --quiet "$old" "$new" -- lib scripts server.js package-lock.json
-          node --test tests/deployment.test.js tests/backup-schedule.test.js tests/service-drain.test.js tests/study-transition.test.js
-          pair=$(mktemp -d /tmp/sb31pair.XXXXXXXX)
-          trap 'rm -rf -- "$pair"' EXIT
-          mkdir "$pair/old" "$pair/new"
-          git archive "$old" | tar -x -C "$pair/old"
-          git archive "$new" | tar -x -C "$pair/new"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
-          for v in old new; do
-            other=new
-            if [ "$v" = new ]; then other=old; fi
-            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/$other" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
-          done
-          cd "$pair/new"
-          for i in 1 2 3; do
-            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
-          done
+          echo 'SB31 ORIGINAL'
+          (cd "$RUNNER_TEMP/historic" && node tests/browser/entry-baseline.cjs "$engine")
   storage:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
@@ -234,17 +49,26 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0
           ref: 86944de8dc96a83bcd964ad1f7e16e192ca70c30
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Remeasure local storage and burst writes
+      - name: Repeat matched writes against step 30 on same runner
         run: |
-          node tests/performance/storage-baseline.cjs
-          node tests/performance/storage-baseline.cjs --flows
-          node tests/performance/storage-baseline.cjs --segments
-          npm audit --omit=dev --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
-          node -e 'const a = require(process.env.RUNNER_TEMP+"/audit.json");console.log("SB31 AUDIT",JSON.stringify(Object.entries(a.vulnerabilities).map(([name,x])=>[name,x.severity,x.isDirect])))'
+          set -euo pipefail
+          old="c2029da6a6f5b2ff07967689743cb8605f7db4f5"
+          git diff --exit-code "$old" HEAD -- tests/performance/storage-baseline.cjs
+          pair=$(mktemp -d /tmp/sb31db.XXXXXXXX)
+          trap 'rm -rf -- "$pair"' EXIT
+          mkdir "$pair/old"
+          git archive "$old" | tar -x -C "$pair/old"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
+          for v in current old old current; do
+            echo "SB31 DB $v"
+            root="$GITHUB_WORKSPACE"
+            if [ "$v" = old ]; then root="$pair/old"; fi
+            (cd "$root" && node tests/performance/storage-baseline.cjs --flows && node tests/performance/storage-baseline.cjs --segments)
+          done

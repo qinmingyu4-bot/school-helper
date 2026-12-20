@@ -1579,7 +1579,7 @@
     const content = practice || (message.content || message.pending ? `<div class="reply-content">${window.StudyBridgeMarkdown.render(message.content, true)}</div>` : "");
     const status = message.pending
       ? `<div class="reply-status" role="status"><span class="reply-spinner" aria-hidden="true"></span><span>${esc(ui.text(replyPhases[message.phase] || replyPhases.thinking))}</span></div>`
-      : message.interrupted ? ui.markup('<div class="reply-notice" role="status">回复可能不完整。请先查看原对话的最新记录，避免重复提交。</div>') : "";
+      : message.interrupted ? ui.markup('<div class="reply-notice" role="status">回复已中断，可重新提问。</div>') : "";
     return content + status + practiceDetailHtml(message);
   }
 
@@ -1632,7 +1632,7 @@
       status?.remove();
       if (reply.assistant.practiceGrade && !body.querySelector(".practice-exam-detail"))
         body.insertAdjacentHTML("beforeend", practiceDetailHtml(reply.assistant));
-      if (reply.assistant.interrupted && !body.querySelector(".reply-notice")) body.insertAdjacentHTML("beforeend", ui.markup('<div class="reply-notice" role="status">回复可能不完整。请先查看原对话的最新记录，避免重复提交。</div>'));
+      if (reply.assistant.interrupted && !body.querySelector(".reply-notice")) body.insertAdjacentHTML("beforeend", ui.markup('<div class="reply-notice" role="status">回复已中断，可重新提问。</div>'));
     }
     if (followLatest) chat.scrollTop = chat.scrollHeight;
     const send = root.querySelector(".compose-row .send");
@@ -1864,14 +1864,14 @@
           if (event === "done" || event === "error") {
             if (packet.messages?.[0]) { Object.assign(reply.user, packet.messages[0]); reply.userNeedsRender = true; markAccepted(); }
             if (packet.messages?.[1]) Object.assign(reply.assistant, packet.messages[1]);
-            if (event === "error") throw Object.assign(new Error(packet.error || ui.text("回复中断，请先检查对话记录。")), { status: packet.diagnosticStatus });
+            if (event === "error") throw Object.assign(new Error(packet.error || ui.text("回复已中断，请重试。")), { status: packet.diagnosticStatus });
             completed = true;
             return false;
           }
           scheduleStudyReply(reply);
         });
       }
-      if (!completed) throw new Error(ui.text("连接已中断，请先检查对话记录。"));
+      if (!completed) throw new Error(ui.text("连接已中断，请重新提问。"));
       if (!reply.started) markAccepted();
     } catch (error) {
       // The server may have completed a background set before its 202 was lost.

@@ -25,13 +25,16 @@ for rev in "$previous" "$target"; do
 done
 # Both sides must share the reviewed worker, request index and recovery format.
 git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
-  scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js || {
+  scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js \
+  lib/{material-files,database,local-backup}.js scripts/{deploy-release.sh,release-backup.js} || {
   echo "Study task compatibility needs a newly verified rollback target." >&2
   exit 1
 }
 # Refuse an older deployment tool that could resume after a failed recovery.
 for rev in "$previous" "$target"; do
-  git grep -qF 'verify_recovery_source()' "$rev" -- scripts/deploy-release.sh &&
+  git cat-file -e "$rev:lib/material-files.js" &&
+    git grep -qF 'require("./material-files").read(' "$rev" -- lib/database.js &&
+    git grep -qF 'verify_recovery_source()' "$rev" -- scripts/deploy-release.sh &&
     git grep -qF 'verifyLive,' "$rev" -- lib/local-backup.js || {
       echo "Recovery verification missing. No changes made." >&2
       exit 1
@@ -102,13 +105,8 @@ recover() {
         exit "$result"
       fi
     fi
-    if [ "$candidate_started" -eq 1 ] && [ -f "$backup/manifest.json" ] && git cat-file -e "$target:scripts/material-compat.js" 2>/dev/null; then
-      git show "$target:scripts/material-compat.js" > "$backup/material-compat.cjs"
-      if ! node "$backup/material-compat.cjs" "$PWD" "$backup/manifest.json"; then
-        echo "Retaining current code and private data; compatibility recovery requires inspection."
-        exit "$result"
-      fi
-    fi
+    # Both readers are identical and support private files. Preserve the current
+    # references in place. verify_recovery_source checks every file before restart.
     if [ "$(git rev-parse HEAD)" != "$previous" ]; then
       git switch --detach "$previous"
     fi

@@ -253,3 +253,14 @@
 | 4379 | `GET /api/courses/:courseId/study-jobs` | 登录，本人课程或主聊天 | 查询 conversationId 默认 default | 200 jobs[]，同单个任务公开字段 | 404 Conversation not found. | 取列表前 12 项及其余活动任务，不发起任务 |
 | 4387 | `GET /api/courses/:courseId/attachments/:reference` | 登录，本人课程或主聊天，引用解码后以 CHAT# 起始 | 路径编码引用，查询 index 为一或两位数字 | 200 内嵌图片字节、MIME、文件名 | 400 Invalid attachment reference.，404 Attachment not found. 或 Image preview is unavailable. | 只读对应附件图片 |
 | 4406 | `POST /api/courses/:courseId/chat` | 登录，本人现存对话，主聊天仅 default，深度及极限限 Plus、Pro、协管和开发者 | conversationId、message、mode、attachments 取前 8 项、thinkingEffort、learningStyle、stream、background、requestId，或 practice 含 ownerId、paperId、action 为 submit 或 explain、answers、language | 201 messages、model，流式 200 事件 status、start、delta、done 或 error，复用试卷 200 messages，后台 202 job、message | 400 Message is required.，403 思考强度受限，404 Conversation not found.，409 请求冲突，503 批改不可用。流内错误看 diagnosticStatus | 保存提问和附件，可调用 AI 并写回复。整套题命中时按请求编号管理后台任务，普通发送不保证去重，流中断可保留 interrupted 消息 |
+
+## 第 32 步隔离候选补录 · 微信授权
+
+上方第 21 步的 192 条历史记录保留原行号。以下四条行号对应本次候选的 [微信路由](../lib/wechat-routes.js)，由 [微信登录测试](../tests/wechat-login.test.js) 使用模拟响应复核。微信入口默认关闭，须经单独批准后按环境开启。登录配置、Google 配置与账号安全接口在当前浏览器可用时附加 `wechatEnabled`，已关联账号的安全信息另含绑定和近期验证标记。私测入口在授权前后执行独立访问资格校验，未经许可不会建立内测会话。
+
+| 行号 | 方法及路径 | 权限 | 请求 | 成功 | 失败 | 副作用 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 84 | `POST /api/auth/wechat/start` | 登录时无会话，关联或重新验证须校验本人和防伪令牌 | mode、回跳参数，可选分享信息与邀请码 | 200 location | 400 模式错误、403 会话变化、503 未配置 | 写入十分钟授权 Cookie，不把分享令牌发给微信 |
+| 29 | `GET /api/auth/wechat/callback` | 核对浏览器、会话、授权状态，内测仅允许已关联且仍有资格者登录 | state、code | 302 返回原应用，内测入口 303 | 302 返回错误提示、403 无测试权限、405 方法错误 | 清授权 Cookie，可绑定账号或创建会话，获准的普通首次注册可创建用户并核销邀请码 |
+| 99 | `POST /api/me/wechat/email-code` | 本人及防伪令牌，已有微信身份、近期验证且尚无登录邮箱 | userId、email | 200 sent | 400 无效邮箱、403 身份不符、409 邮箱占用、429 限频 | 保存与本人关联的验证码记录，发送验证邮件 |
+| 107 | `POST /api/me/wechat/email` | 同上且校验本次验证码 | userId、email、code、password | 200 email | 400 验证码或密码不符、403 身份不符、409 邮箱冲突 | 消耗验证码，原子写入唯一邮箱、账号记录及密码摘要 |

@@ -101,6 +101,8 @@ test("login from a shared document, optional email enrolment, and existing-accou
   const end = (flow, code, auth) => call("/api/auth/wechat/callback?" + new URLSearchParams({ code, state: new URL(flow.data.location).searchParams.get("state") }),
     null, auth, flow.headers["set-cookie"].split(";")[0]);
   const share = { id: "office_1", ownerId: "owner", kind: "docs", token: "ab".repeat(32) };
+  assert.equal((await call("/api/auth/wechat/callback", {})).status, 405);
+  assert.equal((await call("/api/auth/wechat/start", null)).status, 405);
   const flow = await start({ target: { page: "tools" }, share });
   assert.ok(!flow.data.location.includes(share.token));
   const first = await end(flow, "student");

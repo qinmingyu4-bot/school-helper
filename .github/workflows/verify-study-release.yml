@@ -1,7 +1,7 @@
 name: Verify Study release in Chromium and WebKit
 on:
   push:
-    branches: ['codex/step11a-rc-20261215', 'codex/release-*', 'codex/studybridge-remediation-20261214', 'codex/steps19-21-remediation-20261216', 'codex/step32-review-20261220', 'codex/step32g-safety-20261220']
+    branches: ['codex/step11a-rc-20261215', 'codex/release-*', 'codex/studybridge-remediation-20261214', 'codex/steps19-21-remediation-20261216', 'codex/step32-review-20261220', 'codex/step32g-safety-20261220', 'codex/step32h-preflight-20261220']
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Check version against current production
-        if: startsWith(github.ref_name, 'codex/release-')
+        if: startsWith(github.ref_name, 'codex/release-') || github.ref_name == 'codex/step32h-preflight-20261220' || github.ref_name == 'codex/steps19-21-remediation-20261216'
         run: python3 scripts/check-release-policy.py --base "$(git rev-parse origin/main)"
       - uses: actions/setup-node@v4
         with:
@@ -58,7 +58,7 @@ jobs:
           grep -F "SB31A $engine receipt preserved" "$RUNNER_TEMP/reentry.log"
 
       - name: Drive the previous public client against the candidate server on loopback
-        if: github.ref_name == 'codex/steps19-21-remediation-20261216' || github.ref_name == 'codex/step32g-safety-20261220'
+        if: github.ref_name == 'codex/steps19-21-remediation-20261216' || github.ref_name == 'codex/step32g-safety-20261220' || github.ref_name == 'codex/step32h-preflight-20261220' || (startsWith(github.ref_name, 'codex/release-remediation-') && github.ref_name != 'codex/release-remediation-1.42.0-20261215')
         env:
           OFFICE_PLAYWRIGHT_MODULE: ${{ runner.temp }}/entry/node_modules/playwright
         run: |
@@ -73,24 +73,28 @@ jobs:
           (cd "$cross" && node tests/browser/promotion-141.cjs ${{ matrix.engine }})
 
       - name: Rehearse the guarded Step 32 pair with disposable data
-        if: matrix.engine == 'chromium' && (github.ref_name == 'codex/steps19-21-remediation-20261216' || github.ref_name == 'codex/step32g-safety-20261220')
+        if: matrix.engine == 'chromium' && (github.ref_name == 'codex/steps19-21-remediation-20261216' || github.ref_name == 'codex/step32g-safety-20261220' || github.ref_name == 'codex/step32h-preflight-20261220' || (startsWith(github.ref_name, 'codex/release-remediation-') && github.ref_name != 'codex/release-remediation-1.42.0-20261215'))
         run: |
           set -euo pipefail
-          old=c5426a36b18f812b5f9e89be64abd4080f28a88a
+          old=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
           new="$(git rev-parse HEAD)"
           test "$old" != "$new"
           git merge-base --is-ancestor "$old" "$new"
           test "$(git rev-parse origin/main)" = "$(node -p "require('./release-plan.json').previousCommit")"
           git diff --quiet "$old" "$new" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
             scripts/{study-transition,verify-study-bootstrap,release-backup}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js \
-            scripts/deploy-release.sh lib/{database,material-files,local-backup}.js package.json package-lock.json
+            scripts/{deploy-release.sh,stage-client-assets.js} lib/{database,material-files,local-backup,backup-imports,backup-creative,static-assets}.js package.json package-lock.json
           for ref in "$old" "$new"; do
             git grep -qF 'studyTransition.acknowledgeStop(__dirname)' "$ref" -- server.js
             git grep -qF 'verify_recovery_source()' "$ref" -- scripts/deploy-release.sh
           done
           pair="$(mktemp -d /tmp/study-pair.XXXXXXXX)"
           trap 'rm -rf -- "$pair"' EXIT
-          mkdir "$pair/old" "$pair/new"
+          mkdir "$pair/old" "$pair/new" "$pair/public-base"
+          git diff --exit-code origin/main HEAD -- releases/beta-updates.json
+          git archive origin/main public lib/static-assets.js | tar -x -C "$pair/public-base"
+          git archive "$old" public lib/static-assets.js | tar -x -C "$pair/old"
+          node tests/asset-cutover.cjs "$pair/public-base" "$pair/old"
           git archive "$old" | tar -x -C "$pair/old"
           git archive "$new" | tar -x -C "$pair/new"
           ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"

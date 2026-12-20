@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  negative_controls:
+  recovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -19,14 +19,10 @@ jobs:
           node-version: 22
       - run: |
           set -euo pipefail
+          git restore --source="$GITHUB_SHA" tests/local-backup.test.js scripts/release-backup.js scripts/deploy-release.sh tests/deployment.test.js
           npm ci
-          git restore --source="$GITHUB_SHA" tests/local-backup.test.js
-          echo 'module.exports.verifyReleaseCopy=verifyReleaseCopy;' >> scripts/release-backup.js
-          result=0
-          node --test --test-reporter=tap --test-name-pattern='32H frozen' tests/local-backup.test.js > "$RUNNER_TEMP/red" || result=$?
-          cat "$RUNNER_TEMP/red"
-          test "$result" -eq 1
-          grep -Fx '# fail 7' "$RUNNER_TEMP/red"
-          test "$(grep -c 'Missing expected rejection' "$RUNNER_TEMP/red")" -eq 7
-          grep -E '^ok .*32H frozen .* none' "$RUNNER_TEMP/red"
-          echo 'SB32H reproduced seven stale or inconsistent recovery results'
+          bash -n scripts/deploy-release.sh
+          node --test --test-reporter=tap tests/*backup*.test.js tests/deployment.test.js | tee "$RUNNER_TEMP/restore"
+          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/restore"; done
+          grep -E 'ok [0-9]+ - a changed external file blocks' "$RUNNER_TEMP/restore"
+          grep -E 'ok [0-9]+ - 32H frozen .* none' "$RUNNER_TEMP/restore"

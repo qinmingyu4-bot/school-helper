@@ -26,7 +26,7 @@ done
 # Both sides must share the reviewed worker, request index and recovery format.
 git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
   scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js \
-  lib/{material-files,database,local-backup}.js scripts/{deploy-release.sh,release-backup.js} || {
+  lib/{material-files,database,local-backup,backup-imports,backup-creative}.js scripts/{deploy-release.sh,release-backup.js} || {
   echo "Study task compatibility needs a newly verified rollback target." >&2
   exit 1
 }
@@ -74,7 +74,7 @@ NODE
 # evidence, not a replacement for records created while the candidate ran.
 verify_recovery_source() {
   test "$(git rev-parse HEAD)" = "$previous" || return 1
-  node - "$backup" "$previous" "$target" <<'CHECK'
+  node - "$backup" "$previous" "$target" "$candidate_started" <<'CHECK'
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const snapshots = require("./lib/local-backup");
@@ -84,6 +84,9 @@ const [directory, previous, target] = process.argv.slice(2);
   if (m.previousCommit !== previous || m.targetCommit !== target || m.mode !== "local" ||
       !Number.isInteger(m.port) || m.port < 1 || m.port > 65535 || !path.isAbsolute(m.databaseFile)) throw Error();
   await snapshots.verify(directory);
+  // Before the candidate starts no data may drift. After it starts new
+  // records are legitimate, so verify the latest store instead of rewinding.
+  if (process.argv[5] === "0") return require("./scripts/release-backup").verifyFrozen(process.cwd(), m);
   await snapshots.verifyLive(m.databaseFile);
   if (m.environmentSha256) {
     const digest = require("node:crypto").createHash("sha256").update(await fs.readFile(".env")).digest("hex");
@@ -192,26 +195,16 @@ mv "$staging/candidate/node_modules" node_modules
 
 # Code and dependency activation must not change configuration or persisted data.
 node - "$backup" <<'NODE'
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const assert = require('node:assert/strict');
-const backup = process.argv[2];
-try {
-const manifest = JSON.parse(fs.readFileSync(path.join(backup, 'manifest.json'), 'utf8'));
-if (manifest.environmentSha256) {
-  const current = crypto.createHash('sha256').update(fs.readFileSync('.env')).digest('hex');
-  assert.equal(current, manifest.environmentSha256, 'Production configuration changed during deployment.');
-}
-if (manifest.mode === 'local') {
-  const current = JSON.parse(fs.readFileSync(manifest.databaseFile, 'utf8'));
-  const saved = JSON.parse(fs.readFileSync(path.join(backup, 'database.json'), 'utf8'));
-  assert.ok(JSON.stringify(current) === JSON.stringify(saved), 'Production data changed during code installation.');
-}
-} catch {
-  console.error('Production configuration/data verification failed. Private data is not included in this log.');
-  process.exit(1);
-}
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { verifyFrozen } = require("./scripts/release-backup");
+(async () => {
+  const manifest = JSON.parse(await fs.readFile(path.join(process.argv[2], "manifest.json"), "utf8"));
+  await verifyFrozen(process.cwd(), manifest);
+})().catch(() => {
+  console.error("Production configuration/data verification failed. Private data is not included in this log.");
+  process.exitCode = 1;
+});
 NODE
 
 # This release is authorized to enable scheduled Web Push. Generate keys only on the server,

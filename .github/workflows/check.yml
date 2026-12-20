@@ -5,56 +5,57 @@ on:
 permissions:
   contents: read
 jobs:
-  manual:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 548a927a49925e8e364919128ef2e02607dc8a05
+          ref: 6315f7c0f4e45a301d0973f2da2bc46b17a6b210
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y poppler-utils poppler-data fonts-wqy-zenhei
-          python3 -m pip install --quiet pymupdf
-          git restore --source="$GITHUB_SHA" docs/step25-acceptance.pdf
-          git show f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6:docs/step25-acceptance.pdf > "$RUNNER_TEMP/previous.pdf"
-          pdfinfo docs/step25-acceptance.pdf | grep Pages
-          pdftotext -layout -f 42 -l 47 docs/step25-acceptance.pdf "$RUNNER_TEMP/added.txt"
-          python3 - <<'PY'
-          from pathlib import Path
-          import fitz,os,re
-          tmp=Path(os.environ['RUNNER_TEMP'])
-          doc=fitz.open('docs/step25-acceptance.pdf')
-          prev=fitz.open(tmp/'previous.pdf')
-          assert len(doc)==47 and len(prev)==41
-          for i,old in enumerate(prev):
-              assert old.get_text().replace('/ 180','/ 186')==doc[i].get_text(),i
-              assert [l.get('uri') for l in doc[i].get_links()]==[l.get('uri') for l in old.get_links()]
-          new=Path(tmp/'added.txt').read_text()
-          for i,title in enumerate(['这次检查解决了什么','回退时如何保住新增数据','一次通过之后又出现的两处问题','收款、回复中断与资料质量','还需要哪些现场证据','回退脚本和文档重开的补测']):
-              page=doc[41+i]
-              assert title in re.sub(r'\s','',new),repr(new[:240])
-              assert title in re.sub(r'\s','',page.get_text()),repr(page.get_text()[:220])
-              assert len(page.get_links())==3
-              pix=page.get_pixmap()
-              assert pix.width == 595 and pix.height == 842
-              blocks=page.get_text("blocks")
-              assert all(b[0]>=30 and b[2]<572 and b[1]>12 and b[3]<825 for b in blocks)
-              print("PDF OK",181+i,len(blocks),round(max(b[2] for b in blocks),2))
-          for check in ['c5426a36', '548a927a', '1536', '1551', '184页记录支付', '185页记录现场恢复','21个关键文件','33条','186/186']:
-              assert check in re.sub(r'\s','',new),check
-          print('SB32G 41 previous bodies and links retained, 6 new pages checked')
-          PY
-          git diff --exit-code 548a927a49925e8e364919128ef2e02607dc8a05 c5426a36b18f812b5f9e89be64abd4080f28a88a -- scripts/deploy-release.sh lib/study-jobs.js lib/local-backup.js package.json package-lock.json
+          npm ci
+          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          engine=${{ matrix.engine }}
+          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
+          test "$(git rev-parse HEAD)" = "6315f7c0f4e45a301d0973f2da2bc46b17a6b210"
+          git diff --exit-code HEAD 548a927a49925e8e364919128ef2e02607dc8a05 -- public lib scripts tests package.json package-lock.json server.js
           rc=0
-          git merge-tree --write-tree --name-only 548a927a49925e8e364919128ef2e02607dc8a05 39a326ea14d3195cee3aee73807dcc5471046479 > "$RUNNER_TEMP/unmerged" || rc=$?
+          git merge-tree --write-tree --name-only HEAD 39a326ea14d3195cee3aee73807dcc5471046479 > "$RUNNER_TEMP/unmerged" || rc=$?
           test "$rc" = 1
-          echo 'SB32G direct merge hazard'
           sed -n '2,/^$/p' "$RUNNER_TEMP/unmerged"
-          git diff --name-only 548a927a49925e8e364919128ef2e02607dc8a05 498a5efa70c6a0a41d1f3a437be90b703b8005af | sort
-
+          for variant in old-page-candidate old-page-fallback new-page-fallback; do
+            echo "SB32G start $variant $engine"
+            work=$(mktemp -d /tmp/cross-32g.XXXXXXXX)
+            backend=c5426a36b18f812b5f9e89be64abd4080f28a88a
+            frontend=202584b30a379cd677bd7bd52db96dcd57f585f9
+            if [ "$variant" = old-page-candidate ]; then backend=6315f7c0f4e45a301d0973f2da2bc46b17a6b210; fi
+            if [ "$variant" = new-page-fallback ]; then frontend=6315f7c0f4e45a301d0973f2da2bc46b17a6b210; fi
+            git archive "$backend" | tar -x --exclude=public -C "$work"
+            git archive "$frontend" public tests/browser/office-collaboration.cjs | tar -x -C "$work"
+            ln -s "$GITHUB_WORKSPACE/node_modules" "$work/node_modules"
+            (
+              cd "$work"
+              if [ "$engine" = webkit ]; then
+                sed -i 's/const { chromium } = require/const { webkit: chromium } = require/' tests/browser/step03-browser.cjs
+                grep -F 'webkit: chromium' tests/browser/step03-browser.cjs
+              fi
+              node tests/browser/step03-browser.cjs
+              node tests/browser/promotion-141.cjs "$engine"
+              if [ "$engine" = chromium ]; then node tests/browser/office-collaboration.cjs; fi
+              if [ "$engine" = webkit ] && [ "$variant" = new-page-fallback ]; then node tests/browser/office-collaboration.cjs --docs-webkit; fi
+            )
+            echo "SB32G ok $variant $engine"
+          done

@@ -38,10 +38,27 @@ staging="$(mktemp -d)"
 release=""
 link=""
 activation=0
+wechat_path=/etc/studybridge-beta/wechat.env
+previous_config=""
+config_changed=0
 previous_directory=""
 cleanup() {
   result=$?
   trap - EXIT
+  if [[ "$result" != 0 && "$config_changed" == 1 ]]; then
+    # Restore only our own change. Never overwrite a concurrent edit.
+    sudo -n test ! -L "$wechat_path"
+    if ! sudo -n cmp -s -- "$wechat_file" "$wechat_path"; then
+      echo "Beta settings changed concurrently. Keep isolated for reconciliation." >&2
+      exit 1
+    fi
+    if [[ -n "$previous_config" ]]; then
+      sudo -n mv -Tf "$previous_config" "$wechat_path"
+      previous_config=""
+    else
+      sudo -n unlink "$wechat_path"
+    fi
+  fi
   if [[ "$result" != 0 && "$activation" == 1 ]]; then
     echo "Beta verification failed. Restoring the previous beta release." >&2
     if [[ -n "$previous_directory" ]]; then
@@ -54,7 +71,13 @@ cleanup() {
       sudo -n mv -Tf "$release.rollback" "$current"
     fi
     sudo -n systemctl restart "$service"
+    systemctl is-active --quiet "$service"
+    test "$(sudo -n cat "$current/.release-commit")" = "$active_commit"
+    pid="$(systemctl show "$service" -p MainPID --value)"
+    test "$(sudo -n readlink -f "/proc/$pid/cwd")" = "$(readlink -f "$current")"
   fi
+  if [[ -n "$previous_config" ]]; then sudo -n unlink "$previous_config"; fi
+  if [[ -n "$wechat_file" ]]; then rm -f -- "$wechat_file"; fi
   rm -rf -- "$staging"
   exit "$result"
 }
@@ -118,10 +141,21 @@ fi
 # Only the beta service account may read the credentials. Atomic replacement
 # leaves the main site and its configuration untouched.
 if [[ -n "$wechat_file" ]]; then
+  sudo -n test ! -L "$wechat_path"
+  if sudo -n test -e "$wechat_path"; then
+    sudo -n test -f "$wechat_path"
+    previous_config="$(sudo -n mktemp /etc/studybridge-beta/wechat.env.XXXXXXXX)"
+    sudo -n cp -p -- "$wechat_path" "$previous_config"
+  fi
   next_config="$(sudo -n mktemp /etc/studybridge-beta/wechat.env.XXXXXXXX)"
   sudo -n install -o root -g studybridge-beta -m 0640 -- "$wechat_file" "$next_config"
-  sudo -n mv -Tf "$next_config" /etc/studybridge-beta/wechat.env
-  rm -f -- "$wechat_file"
+  if [[ -n "$previous_config" ]]; then
+    sudo -n cmp -s -- "$previous_config" "$wechat_path"
+  else
+    sudo -n test ! -e "$wechat_path"
+  fi
+  sudo -n mv -Tf "$next_config" "$wechat_path"
+  config_changed=1
 fi
 
 # Only compare nonvolatile records. Keep digests off the deployment log.
@@ -180,7 +214,10 @@ if [[ "${BETA_DEPLOY_MODE:-}" == repair ]]; then
   if current_study="$(study_signature after)" && [[ "$prior_study" == "$current_study" ]]; then
     echo "Beta study records unchanged after activation."
   else
-    echo "::warning::Beta records changed. Hold further releases for reconciliation."
+    # Preserve the running writer and all new records. No automatic rollback.
+    activation=0
+    echo "Beta records changed or could not be verified. Hold further releases for reconciliation." >&2
+    exit 1
   fi
 fi
 echo "Verified private beta deployment at $target"

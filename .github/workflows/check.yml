@@ -5,11 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  attachment:
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
+  stream:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -17,19 +13,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-          ref: e09b2c43bd1c985aa13e9492128a143702978794
+          ref: 9ce02c9304ac15458153ff4dd974f6c1a3f39226
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-      - name: Verify real browser journeys with local accounts
+      - name: Inspect only new regression and boundary cases
         run: |
-          set -euo pipefail
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          engine=${{ matrix.engine }}
-          node --test tests/study-drafts.test.js tests/study-jobs-http.test.js
-          node tests/browser/study-progress-reentry.cjs "$engine"
-          if [ "$engine" = chromium ]; then node tests/browser/step03-browser.cjs; fi
+          node --test --test-name-pattern='36%|upstream EOF|incomplete chat|trailing usage|text reply|stream termination' tests/chat-stream.test.js tests/ai-costs.test.js tests/ai-cost-controls.test.js
+          git grep -n 'replyKind\|readAiEvents' -- server.js lib/ai*.js

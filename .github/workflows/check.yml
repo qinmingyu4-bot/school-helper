@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ccca0696b090acd146cdbcff122ade4281bdec63
+          ref: f6be186b2d69d3aba228a07af52a6ee31b6245b2
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -56,3 +56,64 @@ jobs:
           npm ci
           npm audit --audit-level=moderate
           node --test tests/private-beta.test.js tests/{study-drafts,wechat-login,daily-checklist,study-jobs,api-compatibility,navigation-loading,release-queue,regression-role-quota,coadmin-plus,pdf-study-http}.test.js
+  browsers:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: f6be186b2d69d3aba228a07af52a6ee31b6245b2
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          npm ci
+          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          engine=${{ matrix.engine }}
+          export SB_BROWSER="$engine"
+          node tests/browser/promotion-141.cjs "$engine"
+          node tests/browser/today-checklist.cjs
+          for name in study-drafts study-history study-switch study-progress-reentry grade-recovery; do node "tests/browser/$name.cjs" "$engine"; done
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: f6be186b2d69d3aba228a07af52a6ee31b6245b2
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          npm ci
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_release_policy.py'
+          sudo apt-get update -qq && sudo apt-get install -y nginx
+          npm run check
+          NGINX_BIN=/usr/sbin/nginx REQUIRE_NGINX_TEST=1 TZ=UTC npm test | tee "$RUNNER_TEMP/all"
+          grep -Ei '^ok [0-9]+ - real Nginx negotiates HTTP/2' "$RUNNER_TEMP/all"
+          grep -E '^ok [0-9]+ - 23F exam mode ' "$RUNNER_TEMP/all"
+          grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$RUNNER_TEMP/all"
+          for db in local memoryDynamo; do grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$RUNNER_TEMP/all"; done
+          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/all"; done
+          node <<'NODE'
+          const fs=require("fs"),assert=require('assert/strict')
+          const log=fs.readFileSync(process.env.RUNNER_TEMP+'/all','utf8').split('\n')
+          const ids=fs.readFileSync('docs/module-map.md','utf8').split('\n').filter(s=>s.startsWith('| R'))
+          assert.ok(ids.length>=24)
+          for(const s of ids){const title=s.split('|')[5].trim();assert(log.some(x=>/^ok \d+ - /.test(x)&&x.endsWith(' - '+title)),s)}
+          console.log('SB32 registered cases passed',ids.length)
+          NODE

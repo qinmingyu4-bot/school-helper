@@ -59,6 +59,8 @@ test("plan chooser submits the selected pass and only redirects after explicit c
   await new Promise(setImmediate);
   assert.match(dialog.innerHTML, /data-plan-action="orders"/);
   click("semester");
+  assert.match(dialog.innerHTML, /真实付款|real payment/i);
+  assert.doesNotMatch(dialog.innerHTML, /不会真实扣款|no real charge/i);
   assert.equal(dialog.innerHTML.match(/data-plan-action="orders"/g)?.length, 1);
   assert.match(dialog.innerHTML, /69.99/);
   assert.match(dialog.innerHTML, /data-plan-action="checkout"[^>]*disabled/);

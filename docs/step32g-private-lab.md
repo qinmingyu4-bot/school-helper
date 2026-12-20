@@ -2,9 +2,13 @@
 
 HOLD. These two isolated revisions supersede the 32H private pair for rehearsal. The launcher reads the two official account fields beside the beta config only with explicit beta opt-in. The sidecar cannot enable login, modify routing or redirect storage. Verify the real switch, role access and callback separately. No hosted service control or live checkpoint command is bundled.
 
+Rehearse only with matching ancestor b1aa80abc02d4ffad3d6e7296016a9c51876eb70. Earlier pair references below are historical.
+
 # 32H private compatibility lab only
 
 No deployment authorization. Do not switch this build with any public release, or give private assets to a public site. Use the private-only pair and a new authorized checkpoint. Real access state, sample course history, authorization, recovery and external settings remain on hold. The lab contains no live credentials or hosted state. The offline checkpoint cannot perform a live save. Reconcile the actual private deployment and backup process before requesting activation.
+
+Synthetic rollback ancestor 83823eeb829fb00f97bd3bda3521b651274c69f5. Compared to the public candidate fb6e3b095c54fee967d4f1fd964af334636371f9. Historical source information follows.
 
 # Isolated private compatibility build
 

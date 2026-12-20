@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  handover:
+  scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -19,116 +19,111 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Verify handover in isolation
+      - name: Compare inventory, legacy URLs, rollback references and workbook compatibility
         run: |
           set -euo pipefail
-          old=c3187bd002cef6686ac9f3988bc8d52d764ae288
-          new=23e3953086ff848b524fdc6309e84fbb3c43ae9f
-          git merge-base --is-ancestor "$old" "$new"
-          git diff --exit-code "$old" "$new" -- lib scripts server.js package-lock.json
-          pair=$(mktemp -d /tmp/sb32pair.XXXXXXXX)
-          trap 'rm -rf -- "$pair"' EXIT
-          mkdir "$pair/old" "$pair/new" "$pair/live" "$pair/earlier"
-          git archive "$old" | tar -x -C "$pair/old"
-          git archive "$new" | tar -x -C "$pair/new"
-          git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 | tar -x -C "$pair/live"
-          git archive ff87585f2e374f43c312ba7a09d52d94d89a5345 | tar -x -C "$pair/earlier"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
-          export OLD_MAIN="$pair/live" SAFE_ROOT="$pair/old" SB_FROM=202584b30a379cd677bd7bd52db96dcd57f585f9 SB_TO="$old"
-          export STUDYBRIDGE_DB=local NODE_ENV=test
-          cd "$pair/new"
-          node <<'BOOT'
-          const a=require('node:assert/strict'),fs=require('node:fs/promises'),p=require('node:path');
-          const {OLD_MAIN:old,SAFE_ROOT:safe,SB_FROM:from,SB_TO:to}=process.env,cur=process.cwd();
-          const {backupRelease}=require(safe+'/scripts/release-backup'),{verifyBootstrap}=require(safe+'/scripts/verify-study-bootstrap'),{layout,restore}=require(safe+'/lib/local-backup');
-          function open(dir,file){const DB=require(dir+'/lib/database').StudyBridgeDatabase,d=new DB();d.dynamo=null;d.local.file=file;return d}
-          ;(async()=>{const t=await fs.mkdtemp(p.join(require('node:os').tmpdir(),'sb32-'));try{
-          const root=p.join(t,'source'),file=p.join(root,'data','live.json'),d=open(old,file),scope={userId:'a',courseId:'c'};
-          await d.local.write(s=>{s.users.a={id:'a',membershipTier:'plus'}});await d.createCourse({id:'c',userId:'a',name:'lesson'});await d.createDocument({...scope,id:'n',name:'class-note',text:'note'});
-          const msg=(db,id)=>db.createMessage({...scope,id,role:'user',content:id});await msg(d,'m1');await d.writeMaterial('a','c','CHAT#one',[{text:'original'}]);
-          for(const n of [1,2]){const directory=p.join(t,'backup'+n),dest=p.join(t,'restore'+n);
-          await backupRelease({root,directory,env:{LOCAL_DB_FILE:file},previousCommit:from,targetCommit:to});await verifyBootstrap(file,directory,from,to);await a.rejects(verifyBootstrap(file,directory,to,from),/Baseline mismatch/);
-          await restore(directory,dest);const copy=layout(dest).db;a.deepEqual(JSON.parse(await fs.readFile(copy,'utf8')),JSON.parse(await fs.readFile(file,'utf8')));
-          for(const dir of [safe,cur]){const r=open(dir,copy);a.equal((await r.getUser('a')).membershipTier,'plus');a.equal((await r.getCourse('a','c')).name,'lesson');a.equal((await r.listDocuments('a','c'))[0].text,'note');a.deepEqual(await r.readMaterial('a','c','CHAT#one'),[{text:'original'}]);a.deepEqual((await r.listMessages('a','c')).map(x=>x.content).sort(),n===1?['m1']:['m1','m2']);a.equal((await r.listMessages('b','c')).length,0)}
-          if(n===1){await msg(d,'m2');await a.rejects(verifyBootstrap(file,directory,from,to),/Database changed/);a.equal((await open(safe,copy).listMessages('a','c')).length,1)}
-          console.log('SB32 BOOTSTRAP',n,'old writer, safe + candidate read, snapshot and ownership OK')}
-          }finally{await fs.rm(t,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
-          BOOT
-          node <<'REPLAY'
-          const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');
-          const dirs={legacy:process.env.OLD_MAIN,baseline:process.env.SAFE_ROOT,remediation:process.cwd()};
-          const root = name=>dirs[name];
-          const lib = (name, file) => require(path.join(root(name), "lib", file));
-          const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-          const location = dir => path.join(dir, "local.json");
-          const userId = "fixture", courseId = "class", conversationId = "default";
-          const owner = { userId, courseId };
-          const note = { ...owner, id: "doc_blank_replay", title: "isolated", blankNote: true, text: "" };
-          const context = { user: { id: userId, preferences: {} }, course: { id: courseId },
-            conversationId, message: "sample", mode: "study", attachments: [] };
-          const alias = "request-repeat";
-          const task = key => "task_" + digest([userId, courseId, conversationId, key]).slice(0, 40);
-          const detected = { questions: [] };
+          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
+          test "$(git rev-parse origin/codex/private-beta)" = "39a326ea14d3195cee3aee73807dcc5471046479"
+          git diff --exit-code origin/main HEAD -- releases/beta-updates.json
+          git diff --exit-code b68e766f3e0ce1fa1e9f5cd416c24f491f76d8c1 HEAD -- server.js public/ package.json package-lock.json
+          if python3 scripts/check-release-policy.py --manual 2>"$RUNNER_TEMP/manual"; then exit 1; fi
+          grep -F 'Application changed after the versioned release' "$RUNNER_TEMP/manual"
+          echo 'SB32 manual stale release rejected'
+          status=0
+          git merge-tree --write-tree --name-only HEAD origin/codex/private-beta > "$RUNNER_TEMP/trial" || status=$?
+          test "$status" -le 1
+          sed -n '2,/^$/p' "$RUNNER_TEMP/trial" | grep -v '^$' | sed 's/^/SB32 CONFLICT /'
+          git show origin/codex/private-beta:releases/beta-updates.json >"$RUNNER_TEMP/beta.json"
+          node <<'NODE'
+          const a=require("node:assert/strict"),c=require('./releases/beta-updates.json'),b=require(process.env.RUNNER_TEMP+'/beta.json')
+          const extras=b.filter(r=>!c.some(m=>m.id===r.id))
+          const common=b.filter(r=>c.some(m=>m.id===r.id))
+          a.equal(c.length,64);a.equal(b.length,70);a.equal(common.length,64)
+          const altered=[]
+          for(const r of common){const {commit:bc,...z}=r,{commit:pc,...x}=c.find(m=>m.id===r.id);a.deepEqual(z,x);if(bc!==pc)altered.push(r.id)}
+          console.log('SB32 beta only',extras.map(r=>r.id).sort().join(','))
+          console.log('SB32 commit-only',altered.sort().join(','))
+          NODE
+          cat >> tests/static-assets.test.js <<'NODE'
+          test("32 check old URLs in isolated local public handler",async t=>{
+            const root=path.resolve(__dirname,'../public'),get=await serve(t,root);
+            const names=(await fs.readdir(root)).filter(p=>/\.(js|css)$/.test(p)&&/patch|fix|hotfix|rescue|router/i.test(p))
+            assert.equal(names.length,54)
+            for(const f of names){
+              for(const suffix of ["","?v=20261007-1"]){
+                const res=await get('/'+f+suffix)
+                assert.equal(res.status,200,f)
+                assert.deepEqual(res.body,await fs.readFile(path.join(root,f)),f)
+              }
+            }
+            console.log("SB32 legacy URLs",names.length*2)
+          })
+          NODE
+          node --test --test-name-pattern='32 check old URLs' tests/static-assets.test.js
+          node <<'NODE'
+          const Excel=require('exceljs'),assert=require('node:assert/strict')
+          ;(async()=>{
+          const wb=new Excel.Workbook(),sheet=wb.addWorksheet('课程');sheet.getCell('A1').value='中英 text';sheet.getCell('B1').value=17;sheet.getCell('C1').value={formula:'B1*2',result:34};sheet.getCell('C1').font={bold:true};sheet.getCell('C1').numFmt='0.00'
+          const data=await wb.xlsx.writeBuffer(),out=new Excel.Workbook();await out.xlsx.load(data);const rd=out.getWorksheet('课程')
+          assert.equal(rd.getCell('A1').value,'中英 text');assert.equal(rd.getCell('C1').formula,'B1*2');assert.equal(rd.getCell('C1').result,34);assert.equal(rd.getCell('C1').font.bold,true);assert.equal(rd.getCell('C1').numFmt,'0.00')
+          console.log('SB32 ExcelJS isolated formula, value and style reimported')})().catch(e=>{console.error(e);process.exitCode=1})
+          NODE
+  layout:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 23e3953086ff848b524fdc6309e84fbb3c43ae9f
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 78aade3a0b8c4db90cc8f33d2f4dba63dd8470c7
+          persist-credentials: false
+          path: sb-baseline
+      - name: Compare pre-refactor controls and draft focus
+        run: |
+          SB_BASE="$GITHUB_WORKSPACE/sb-baseline" OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" \
+            node tests/browser/page-layout.cjs ${{ matrix.engine }}
 
-          function open(name, dir) {
-            process.env.LOCAL_DB_FILE = location(dir);
-            const db = new (lib(name, "database").StudyBridgeDatabase)();
-            assert.equal(db.local.file, location(dir));
-            assert.equal(db.dynamo, null);
-            return db;
-          }
-
-
-          async function seedReplay(dir) {
-            const db = open("remediation", dir);
-            await db.createUser({ id: userId, email:"a@example.invalid", profile:{sbId:"SAMPLE01"} });
-            await db.createCourse({id:courseId,userId,name:"Example"});
-            await db.createDocument(note);
-            await db.deleteDocument(userId, courseId, note.id);
-            const jobs = lib("remediation", "study-jobs").createStudyJobs({ db, admitUpload: () => assert.fail("unexpected submission") });
-            await jobs.stop();
-            const job = { ...owner, conversationId, createdAt: new Date().toISOString(), questions: [], batches: [],
-              id: task("first-request"), status: "queued", fingerprint: digest(["sample", "study", [], {}]), paperHash: digest(detected) };
-            await db.saveStudyJob(job);
-            const linked = await jobs.create(context, detected, alias);
-            assert.deepEqual(linked.requestAliases, [task(alias)]);
-            await db.saveStudyJob({ ...linked, status: "completed" }, linked.revision);
-            const stopped = await db.saveStudyJob({ ...job, id: task("second-request"), status: "accepting",
-              requestId: "second-request", acceptRef: "STUDYACCEPT#test" }, null, null, { input: { detected } });
-            assert.equal((await jobs.cancel(stopped)).resumeAcceptance, true);
-          }
-
-          async function replay(temp, name) {
-            const dir = path.join(temp, "copy-" + name);
-            await fs.cp(path.join(temp, "replay"), dir, { recursive: true });
-            const db = open(name, dir);
-            let rejected = false;
-            try { await db.createDocument(note); }
-            catch (error) { assert.equal(error.code, "NoteRemoved"); rejected = true; }
-            const saved = await db.getDocumentHeader(userId, courseId, note.id);
-            assert.equal(Boolean(saved), !rejected);
-            const jobs = lib(name, "study-jobs").createStudyJobs({ db, admitUpload: () => ({ id: "would-submit" }) });
-            await jobs.stop();
-            const found = await jobs.create(context, detected, alias);
-            const retry = await jobs.retry(await db.getStudyJob(userId, courseId, task("second-request")));
-            const verdict = [rejected, found.id === task("first-request"), retry.status, Boolean(retry.resumeAcceptance)];
-            const compatible = name === "baseline" || name === "remediation";
-            assert.deepEqual(verdict, compatible ? [true, true, "accepting", false] : [false, false, "queued", true]);
-            if (!compatible) assert.equal(found.id, "would-submit");
-            console.log("verified replay", name, compatible ? "preserved" : "incompatible", ...verdict);
-          }
-
-
-          (async()=>{process.env.STUDYBRIDGE_DB='local';const tmp=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'replay32-'));try{
-          await seedReplay(path.join(tmp,'replay'));
-          for(const key of Object.keys(dirs))await replay(tmp,key);
-          }finally{await fs.rm(tmp,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1})
-          REPLAY
-          for v in old earlier; do
-            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/new" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
-            STUDY_ROLLBACK_ROOT="$pair/$v" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js
-            echo "SB32 bidirectional $v"
-          done
-          for i in 1 2 3; do
-            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
-          done
+  first-open:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 23e3953086ff848b524fdc6309e84fbb3c43ae9f
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 998d0e57615d32be4ef4ef0c105b9aa3d35d69fc
+          persist-credentials: false
+          path: sb-baseline
+      - name: Verify grade retry, navigation, stale keys and standalone access
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/grade-recovery.cjs ${{ matrix.engine }}
+      - name: Measure cold input and first tool opens against the previous release
+        run: |
+          SB_BASE="$GITHUB_WORKSPACE/sb-baseline" OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" \
+            node tests/browser/first-open.cjs ${{ matrix.engine }}

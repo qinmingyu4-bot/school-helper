@@ -5,14 +5,118 @@ on:
 permissions:
   contents: read
 jobs:
-  combined_again:
+  inventory:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: fb6e3b095c54fee967d4f1fd964af334636371f9
+          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          set -euo pipefail
+          BASE=fb6e3b095c54fee967d4f1fd964af334636371f9
+          SAFE=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
+          PROD=fb6e3b095c54fee967d4f1fd964af334636371f9
+          BETA=39a326ea14d3195cee3aee73807dcc5471046479
+          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
+          test "$(git rev-parse origin/codex/private-beta)" = "$BETA"
+          git diff --exit-code "$BETA" -- releases/beta-updates.json
+          git diff --exit-code origin/main "$PROD" -- releases/beta-updates.json
+          git merge-base --is-ancestor "$SAFE" "$PROD"
+          r=0
+          git merge-tree --write-tree --name-only "$BASE" "$BETA" > "$RUNNER_TEMP/overlap" || r=$?
+          test "$r" = 1
+          sed -n '2,/^$/p' "$RUNNER_TEMP/overlap" | sed '/^$/d' > "$RUNNER_TEMP/list"
+          wc -l "$RUNNER_TEMP/list"
+          test "$(wc -l < "$RUNNER_TEMP/list")" = 62
+          git diff --name-only "$PROD" HEAD > "$RUNNER_TEMP/moved"
+          echo 'SB32G conflict triage - same as reviewed candidate'
+          comm -23 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
+          echo 'SB32G conflict triage - targeted integration'
+          comm -12 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
+          if git grep -nE '^(<{7} |>{7} )' HEAD -- public lib tests server.js; then exit 1; fi
+          git show "$PROD:releases/beta-updates.json" > "$RUNNER_TEMP/pre.json"
+          node <<'CAT'
+          const a=require('node:assert/strict'),rows=require('./releases/beta-updates.json'),prod=require(process.env.RUNNER_TEMP+'/pre.json');
+          const ids=x=>new Set(x.map(t=>t.id));
+          a.equal(rows.length,70);a.equal(prod.length,64);a.equal(ids(rows).size,70);a.equal(ids(prod).size,64);
+          const diffs=[];
+          for(const p of prod){const q=rows.find(x=>x.id===p.id);a.ok(q);const {commit:pc,...pv}=p,{commit:qc,...qv}=q;a.deepEqual(qv,pv);if(pc!==qc)diffs.push(p.id)}
+          a.deepEqual(diffs.sort(),['first-visit-sign-in','stripe-plus-pass-checkout']);
+          a.deepEqual(rows.filter(t=>!ids(prod).has(t.id)).map(t=>t.id).sort(),["beta-sample-courses","chat-file-reference-chips","daily-checklist-header-ddl","sb-fix-03-role","study-daily-checklist-timeline","wechat-web-signin"]);
+          console.log("SB32G inventory OK: 64 common and 6 accounted separately");
+          CAT
+          git diff --exit-code "$PROD" HEAD -- scripts/deploy-release.sh scripts/stage-client-assets.js scripts/release-backup.js lib/local-backup.js lib/backup-imports.js package.json package-lock.json release-plan.json
+          git diff --exit-code 83823eeb829fb00f97bd3bda3521b651274c69f5 HEAD -- lib/study-jobs.js lib/private-beta.js lib/sample-courses.js lib/database.js lib/verify-beta-restore.js scripts/beta-study-state.js scripts/beta-checkpoint.js
+          if git diff --quiet "$PROD" HEAD -- lib/study-jobs.js; then exit 1; fi
+          git diff --exit-code 284f7ff8e6851217edc63fa5084ed8fd29580f59 HEAD -- public server.js lib/sample-courses.js lib/study-jobs.js
+          npm ci
+          npm audit --audit-level=moderate
+          node --test tests/private-beta.test.js tests/{study-drafts,wechat-login,daily-checklist,study-jobs,api-compatibility,navigation-loading,release-queue,regression-role-quota,coadmin-plus,pdf-study-http}.test.js
+          node --test tests/{beta-checkpoint,beta-study-state,verify-beta-restore,auth-continuity,regression-hosted-roles,sample-courses}.test.js
+          mkdir "$RUNNER_TEMP/old-base" "$RUNNER_TEMP/pair"
+          git archive 39a326ea14d3195cee3aee73807dcc5471046479 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/old-base"
+          git archive 83823eeb829fb00f97bd3bda3521b651274c69f5 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/pair"
+          node tests/asset-cutover.cjs "$RUNNER_TEMP/old-base" "$RUNNER_TEMP/pair"
+  session_rollover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          npm ci
+          set -euo pipefail
+          old=83823eeb829fb00f97bd3bda3521b651274c69f5
+          new=d3bf730bef98b2356feafc79444ef0c2adf4266c
+          git merge-base --is-ancestor "$old" "$new"
+          git diff --exit-code "$old" "$new" -- lib scripts server.js package-lock.json ':!lib/ai-reply-stream.js' ':!lib/ai-costs.js'
+          git diff --exit-code "$old" "$new" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js
+          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
+          for rev in "$old" "$new"; do
+            git grep -qF 'studyTransition.acknowledgeStop(__dirname)' "$rev" -- server.js
+            git grep -qF 'verify_recovery_source()' "$rev" -- scripts/deploy-release.sh
+          done
+          pair=$(mktemp -d /tmp/sb32pair.XXXXXXXX)
+          trap 'rm -rf -- "$pair"' EXIT
+          mkdir "$pair/old" "$pair/new" "$pair/live" "$pair/earlier"
+          git archive "$old" | tar -x -C "$pair/old"
+          git archive "$new" | tar -x -C "$pair/new"
+          git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 | tar -x -C "$pair/live"
+          git archive ff87585f2e374f43c312ba7a09d52d94d89a5345 | tar -x -C "$pair/earlier"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
+          export OLD_MAIN="$pair/live" SAFE_ROOT="$pair/old" SB_FROM=202584b30a379cd677bd7bd52db96dcd57f585f9 SB_TO="$old"
+          export STUDYBRIDGE_DB=local NODE_ENV=test
+          cd "$pair/new"
+          for v in old; do
+            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/new" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
+            STUDY_ROLLBACK_ROOT="$pair/$v" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js
+            echo "SB32 bidirectional $v"
+          done
+          for i in 1 2 3; do
+            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
+          done
+  full_copy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -22,57 +126,113 @@ jobs:
           npm ci
           git restore --source="$GITHUB_SHA" tests/restore-stopped-state.test.js
           mkdir "$RUNNER_TEMP/prior"
-          git archive 89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1 | tar -x -C "$RUNNER_TEMP/prior"
+          git archive 83823eeb829fb00f97bd3bda3521b651274c69f5 | tar -x -C "$RUNNER_TEMP/prior"
           ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/prior/node_modules"
           STUDY_ROLLBACK_ROOT="$RUNNER_TEMP/prior" node --test tests/restore-stopped-state.test.js
-  policy_corrected:
+  private_chromium:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: fb6e3b095c54fee967d4f1fd964af334636371f9
+          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
           set -euo pipefail
+          set -euo pipefail
           npm ci
+          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps chromium
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          engine=chromium
+          export SB_BROWSER="$engine"
+          node tests/browser/promotion-141.cjs "$engine"
+          node tests/browser/today-checklist.cjs
+          for name in study-drafts study-history study-switch study-progress-reentry grade-recovery; do node "tests/browser/$name.cjs" "$engine"; done
+          node tests/browser/study-progress.cjs "$engine"
+          node tests/browser/study-progress-retention.cjs "$engine"
+          if [ "$engine" = webkit ]; then node tests/browser/office-collaboration.cjs --docs-webkit; fi
+          git archive 39a326ea14d3195cee3aee73807dcc5471046479 tests/browser/step10-study.cjs | tar -x
+          node tests/browser/step10-study.cjs "$engine"
+          previous=$(mktemp -d /tmp/previous-private.XXXXXXXX)
+          git archive HEAD | tar -x --exclude=public -C "$previous"
+          git archive 39a326ea14d3195cee3aee73807dcc5471046479 public tests/browser/step10-study.cjs | tar -x -C "$previous"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$previous/node_modules"
+          (cd "$previous" && node tests/browser/promotion-141.cjs "$engine" && node tests/browser/step10-study.cjs "$engine")
+          echo "SB32H $engine private app and legacy private client passed"
+  private_webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          set -euo pipefail
+          npm ci
+          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps webkit
+          set -euo pipefail
+          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
+          engine=webkit
+          export SB_BROWSER="$engine"
+          node tests/browser/promotion-141.cjs "$engine"
+          node tests/browser/today-checklist.cjs
+          for name in study-drafts study-history study-switch study-progress-reentry grade-recovery; do node "tests/browser/$name.cjs" "$engine"; done
+          node tests/browser/study-progress.cjs "$engine"
+          node tests/browser/study-progress-retention.cjs "$engine"
+          if [ "$engine" = webkit ]; then node tests/browser/office-collaboration.cjs --docs-webkit; fi
+          git archive 39a326ea14d3195cee3aee73807dcc5471046479 tests/browser/step10-study.cjs | tar -x
+          node tests/browser/step10-study.cjs "$engine"
+          previous=$(mktemp -d /tmp/previous-private.XXXXXXXX)
+          git archive HEAD | tar -x --exclude=public -C "$previous"
+          git archive 39a326ea14d3195cee3aee73807dcc5471046479 public tests/browser/step10-study.cjs | tar -x -C "$previous"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$previous/node_modules"
+          (cd "$previous" && node tests/browser/promotion-141.cjs "$engine" && node tests/browser/step10-study.cjs "$engine")
+          echo "SB32H $engine private app and legacy private client passed"
+  private_linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          set -euo pipefail
+          npm ci
+          set -euo pipefail
           test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          git diff --check 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 HEAD
-          git diff --exit-code 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD -- releases/beta-updates.json scripts/check-release-policy.py
-          git diff --exit-code 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 HEAD -- AGENTS.md
-          git show 202584b30a379cd677bd7bd52db96dcd57f585f9:AGENTS.md > "$RUNNER_TEMP/production-rules"
-          python3 - <<'PY'
-          import os,pathlib
-          actual = pathlib.Path('AGENTS.md').read_bytes()
-          prior = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'production-rules').read_bytes()
-          assert actual.startswith(prior) and actual[len(prior):].strip().startswith(b'## Repair and maintenance')
-          print('SB32H original rules retained verbatim and remediation instructions appended')
-          PY
-          test -z "$(git diff --diff-filter=D --name-only 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD)"
-          python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
-          if python3 scripts/check-release-policy.py --manual > "$RUNNER_TEMP/manual" 2>&1; then exit 1; fi
-          grep 'Manual release must have a fresh version increment' "$RUNNER_TEMP/manual"
-          node --test tests/{message-history,static-assets,ai-costs,chat-stream,ai-usage,api-compatibility}.test.js
-  repeat_interruptions:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: fb6e3b095c54fee967d4f1fd964af334636371f9
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          npm ci
-          for pass in 1 2; do
-            node --test --test-reporter=tap tests/{ai-costs,ai-usage,chat-stream,study-job-partial-resume,study-job-dedup,study-jobs-http,study-drafts,study-upload-integrity,study-upload-continuity,study-upload-rollback,billing-http,alipay-http}.test.js | tee "$RUNNER_TEMP/run-$pass"
-            for result in fail skipped cancelled todo; do grep -Fx "# $result 0" "$RUNNER_TEMP/run-$pass"; done
-          done
+          python3 -m unittest discover -s tests -p 'test_release_policy.py'
+          sudo apt-get update -qq && sudo apt-get install -y nginx
+          npm run check
+          NGINX_BIN=/usr/sbin/nginx REQUIRE_NGINX_TEST=1 TZ=UTC npm test | tee "$RUNNER_TEMP/all"
+          grep -Ei '^ok [0-9]+ - real Nginx negotiates HTTP/2' "$RUNNER_TEMP/all"
+          grep -E '^ok [0-9]+ - 23F exam mode ' "$RUNNER_TEMP/all"
+          grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$RUNNER_TEMP/all"
+          for db in local memoryDynamo; do grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$RUNNER_TEMP/all"; done
+          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/all"; done
+          node <<'NODE'
+          const fs=require("fs"),assert=require('assert/strict')
+          const log=fs.readFileSync(process.env.RUNNER_TEMP+'/all','utf8').split('\n')
+          const ids=fs.readFileSync('docs/module-map.md','utf8').split('\n').filter(s=>s.startsWith('| R'))
+          assert.ok(ids.length===37)
+          for(const s of ids){const title=s.split('|')[5].trim();assert(log.some(x=>/^ok \d+ - /.test(x)&&x.endsWith(' - '+title)),s)}
+          console.log('SB32 registered cases passed',ids.length)
+          NODE

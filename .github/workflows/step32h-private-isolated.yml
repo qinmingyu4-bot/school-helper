@@ -10,9 +10,13 @@ env:
   CURRENT: 498a5efa70c6a0a41d1f3a437be90b703b8005af
   NODE_ENV: test
 jobs:
-  backup:
+  clients:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,59 +27,25 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Compare old checkpoint tests using only synthetic data, never run deployment scripts
+      - run: npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Exercise isolated local servers with disposable fixtures
+        env:
+          SB_BROWSER: ${{ matrix.engine }}
+          OFFICE_PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
         run: |
-          set -eu
+          set -euo pipefail
           git diff --exit-code "$CURRENT" HEAD -- public lib scripts server.js tests
-          node --test tests/{sample-courses,private-beta,wechat-login,regression-hosted-roles,regression-login-roles,regression-role-quota,admin-role-entry,release-backup,backup-legacy-compat,local-backup}.test.js
-          d=$(mktemp -d "$RUNNER_TEMP/private-copy.XXXXXXXX")
-          git archive "$CURRENT" | tar -x -C "$d"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$d/node_modules"
-          git archive "$PREVIOUS" scripts/beta-{checkpoint,study-state}.js lib/verify-beta-restore.js tests/{beta-checkpoint,beta-study-state,verify-beta-restore}.test.js scripts/{checkpoint-private-beta,deploy-private-beta}.sh .github/workflows/deploy-private-beta.yml lib/beta-sample-courses.js | tar -x -C "$d"
-          cd "$d"
-          node --test tests/{beta-checkpoint,beta-study-state,verify-beta-restore}.test.js
-          node <<'NODE'
-          const assert = require("node:assert/strict");
-          const path = require("node:path");
-          const {StudyBridgeDatabase} = require("./lib/database");
-          const {ensureSampleCourses, sampleChatFiles} = require("./lib/sample-courses");
-          const {ensureBetaSampleCourses} = require("./lib/beta-sample-courses");
-          const {signature} = require("./scripts/beta-study-state");
-          const database = () => {
-            const db=new StudyBridgeDatabase();
-            db.dynamo=null;
-            db.local.file=path.join(process.cwd(),"data-synthetic.json");
-            return db;
-          };
-          (async () => {
-            let db=database();
-            await db.local.write(state=>Object.assign(state.users, {a:{id:"a"},b:{id:"b"}}));
-            await ensureBetaSampleCourses(db.local,"a");
-            db=database();
-            await ensureSampleCourses(db,"a");
-            const a=await db.listCourses("a");
-            assert.equal(a.length,2);
-            assert.equal((await sampleChatFiles(db,"a",a[0])).length,3);
-            await db.deleteCourse("a",a[0].id);
-            db=database();
-            await ensureSampleCourses(db,"a");
-            assert.equal((await db.listCourses("a")).length,1);
-            await ensureSampleCourses(db,"b");
-            const b=await db.listCourses("b");
-            assert.equal(b.length,2);
-            await db.deleteCourse("b",b[0].id);
-            db=database();
-            await ensureSampleCourses(db,"b");
-            assert.equal((await db.listCourses("b")).length,1);
-            console.log("SB32H PASS old account forward, no reseed after removal on current reader");
-            const before=await db.local.read(s=>signature(s,true));
-            const withoutMarker=await db.local.read(s=>signature({...s,sampleCourseSeeds:{}},true));
-            console.log("SB32H old state guard detects new marker",before!==withoutMarker);
-            await ensureBetaSampleCourses(db.local,"b");
-            const count=(await db.listCourses("b")).length;
-            const retained=(await db.listCourses("a")).length;
-            console.log("SB32H previous private reader after deletion: before 1, after",count,"other account",retained);
-            assert.equal(retained,1);
-            if(count!==1) console.log("SB32H HOLD previous private reader duplicates example courses");
-          })().catch(e=>{console.error(e);process.exitCode=1});
-          NODE
+          d=$(mktemp -d "$RUNNER_TEMP/old-control.XXXXXXXX")
+          git archive "$PREVIOUS" | tar -x -C "$d"
+          cp tests/browser/today-checklist.cjs "$d/tests/browser/"
+          (cd "$d" && npm ci --ignore-scripts --no-audit)
+          if (cd "$d" && timeout 90s node tests/browser/today-checklist.cjs) > "$RUNNER_TEMP/old-ui.log" 2>&1; then
+            echo 'SB32H previous private build shows no loss in this trial'
+          else
+            grep -F "expected: 'New unsaved goal'" "$RUNNER_TEMP/old-ui.log"
+            grep -F "actual: ''" "$RUNNER_TEMP/old-ui.log"
+            echo 'SB32H HOLD reproduced preexisting loss of the unsaved goal on original beta client and server'
+          fi
+          timeout 90s node tests/browser/today-checklist.cjs
+          echo 'SB32H PASS current client + current server'

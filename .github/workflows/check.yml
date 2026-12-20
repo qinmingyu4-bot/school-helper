@@ -1,69 +1,174 @@
-name: Check StudyBridge changes
-
+name: Step 32 isolated evidence
 on:
   push:
     branches: ['codex/step32-evidence-20261220']
-
 permissions:
   contents: read
-
-concurrency:
-  group: studybridge-check-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  check:
-    runs-on: ubuntu-latest
+  handover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+          ref: f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --ignore-scripts
-      - name: Reopen and read the complete 41-page handbook supplement
+      - run: npm ci
+      - name: Verify handover in isolation
         run: |
-          if ! command -v pdftotext; then sudo apt-get update && sudo apt-get install -y poppler-utils; fi
-          pdffonts docs/step25-acceptance.pdf
-          pdftotext -layout docs/step25-acceptance.pdf "$RUNNER_TEMP/manual.txt"
-          head -c 350 "$RUNNER_TEMP/manual.txt"
-          echo
-          pdftotext -f 34 -l 34 docs/step25-acceptance.pdf - | head -c 350
-          echo
-          pdftotext -bbox docs/step25-acceptance.pdf "$RUNNER_TEMP/boxes.html"
-          pdftoppm -f 34 -l 41 -scale-to 850 -png docs/step25-acceptance.pdf "$RUNNER_TEMP/new"
+          set -euo pipefail
+          old=c3187bd002cef6686ac9f3988bc8d52d764ae288
+          new=f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6
+          git merge-base --is-ancestor "$old" "$new"
+          git diff --exit-code "$old" "$new" -- lib scripts server.js package-lock.json
+          pair=$(mktemp -d /tmp/sb32pair.XXXXXXXX)
+          trap 'rm -rf -- "$pair"' EXIT
+          mkdir "$pair/old" "$pair/new" "$pair/live" "$pair/earlier"
+          git archive "$old" | tar -x -C "$pair/old"
+          git archive "$new" | tar -x -C "$pair/new"
+          git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 | tar -x -C "$pair/live"
+          git archive ff87585f2e374f43c312ba7a09d52d94d89a5345 | tar -x -C "$pair/earlier"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
+          export OLD_MAIN="$pair/live" SAFE_ROOT="$pair/old" SB_FROM=202584b30a379cd677bd7bd52db96dcd57f585f9 SB_TO="$old"
+          export STUDYBRIDGE_DB=local NODE_ENV=test
+          cd "$pair/new"
+          node <<'BOOT'
+          const a=require('node:assert/strict'),fs=require('node:fs/promises'),p=require('node:path');
+          const {OLD_MAIN:old,SAFE_ROOT:safe,SB_FROM:from,SB_TO:to}=process.env,cur=process.cwd();
+          const {backupRelease}=require(safe+'/scripts/release-backup'),{verifyBootstrap}=require(safe+'/scripts/verify-study-bootstrap'),{layout,restore}=require(safe+'/lib/local-backup');
+          function open(dir,file){const DB=require(dir+'/lib/database').StudyBridgeDatabase,d=new DB();d.dynamo=null;d.local.file=file;return d}
+          ;(async()=>{const t=await fs.mkdtemp(p.join(require('node:os').tmpdir(),'sb32-'));try{
+          const root=p.join(t,'source'),file=p.join(root,'data','live.json'),d=open(old,file),scope={userId:'a',courseId:'c'};
+          await d.local.write(s=>{s.users.a={id:'a',membershipTier:'plus'}});await d.createCourse({id:'c',userId:'a',name:'lesson'});await d.createDocument({...scope,id:'n',name:'class-note',text:'note'});
+          const msg=(db,id)=>db.createMessage({...scope,id,role:'user',content:id});await msg(d,'m1');await d.writeMaterial('a','c','CHAT#one',[{text:'original'}]);
+          for(const n of [1,2]){const directory=p.join(t,'backup'+n),dest=p.join(t,'restore'+n);
+          await backupRelease({root,directory,env:{LOCAL_DB_FILE:file},previousCommit:from,targetCommit:to});await verifyBootstrap(file,directory,from,to);await a.rejects(verifyBootstrap(file,directory,to,from),/Baseline mismatch/);
+          await restore(directory,dest);const copy=layout(dest).db;a.deepEqual(JSON.parse(await fs.readFile(copy,'utf8')),JSON.parse(await fs.readFile(file,'utf8')));
+          for(const dir of [safe,cur]){const r=open(dir,copy);a.equal((await r.getUser('a')).membershipTier,'plus');a.equal((await r.getCourse('a','c')).name,'lesson');a.equal((await r.listDocuments('a','c'))[0].text,'note');a.deepEqual(await r.readMaterial('a','c','CHAT#one'),[{text:'original'}]);a.deepEqual((await r.listMessages('a','c')).map(x=>x.content).sort(),n===1?['m1']:['m1','m2']);a.equal((await r.listMessages('b','c')).length,0)}
+          if(n===1){await msg(d,'m2');await a.rejects(verifyBootstrap(file,directory,from,to),/Database changed/);a.equal((await open(safe,copy).listMessages('a','c')).length,1)}
+          console.log('SB32 BOOTSTRAP',n,'old writer, safe + candidate read, snapshot and ownership OK')}
+          }finally{await fs.rm(t,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
+          BOOT
+          node <<'REPLAY'
+          const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');
+          const dirs={legacy:process.env.OLD_MAIN,baseline:process.env.SAFE_ROOT,remediation:process.cwd()};
+          const root = name=>dirs[name];
+          const lib = (name, file) => require(path.join(root(name), "lib", file));
+          const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+          const location = dir => path.join(dir, "local.json");
+          const userId = "fixture", courseId = "class", conversationId = "default";
+          const owner = { userId, courseId };
+          const note = { ...owner, id: "doc_blank_replay", title: "isolated", blankNote: true, text: "" };
+          const context = { user: { id: userId, preferences: {} }, course: { id: courseId },
+            conversationId, message: "sample", mode: "study", attachments: [] };
+          const alias = "request-repeat";
+          const task = key => "task_" + digest([userId, courseId, conversationId, key]).slice(0, 40);
+          const detected = { questions: [] };
+
+          function open(name, dir) {
+            process.env.LOCAL_DB_FILE = location(dir);
+            const db = new (lib(name, "database").StudyBridgeDatabase)();
+            assert.equal(db.local.file, location(dir));
+            assert.equal(db.dynamo, null);
+            return db;
+          }
+
+
+          async function seedReplay(dir) {
+            const db = open("remediation", dir);
+            await db.createUser({ id: userId, email:"a@example.invalid", profile:{sbId:"SAMPLE01"} });
+            await db.createCourse({id:courseId,userId,name:"Example"});
+            await db.createDocument(note);
+            await db.deleteDocument(userId, courseId, note.id);
+            const jobs = lib("remediation", "study-jobs").createStudyJobs({ db, admitUpload: () => assert.fail("unexpected submission") });
+            await jobs.stop();
+            const job = { ...owner, conversationId, createdAt: new Date().toISOString(), questions: [], batches: [],
+              id: task("first-request"), status: "queued", fingerprint: digest(["sample", "study", [], {}]), paperHash: digest(detected) };
+            await db.saveStudyJob(job);
+            const linked = await jobs.create(context, detected, alias);
+            assert.deepEqual(linked.requestAliases, [task(alias)]);
+            await db.saveStudyJob({ ...linked, status: "completed" }, linked.revision);
+            const stopped = await db.saveStudyJob({ ...job, id: task("second-request"), status: "accepting",
+              requestId: "second-request", acceptRef: "STUDYACCEPT#test" }, null, null, { input: { detected } });
+            assert.equal((await jobs.cancel(stopped)).resumeAcceptance, true);
+          }
+
+          async function replay(temp, name) {
+            const dir = path.join(temp, "copy-" + name);
+            await fs.cp(path.join(temp, "replay"), dir, { recursive: true });
+            const db = open(name, dir);
+            let rejected = false;
+            try { await db.createDocument(note); }
+            catch (error) { assert.equal(error.code, "NoteRemoved"); rejected = true; }
+            const saved = await db.getDocumentHeader(userId, courseId, note.id);
+            assert.equal(Boolean(saved), !rejected);
+            const jobs = lib(name, "study-jobs").createStudyJobs({ db, admitUpload: () => ({ id: "would-submit" }) });
+            await jobs.stop();
+            const found = await jobs.create(context, detected, alias);
+            const retry = await jobs.retry(await db.getStudyJob(userId, courseId, task("second-request")));
+            const verdict = [rejected, found.id === task("first-request"), retry.status, Boolean(retry.resumeAcceptance)];
+            const compatible = name === "baseline" || name === "remediation";
+            assert.deepEqual(verdict, compatible ? [true, true, "accepting", false] : [false, false, "queued", true]);
+            if (!compatible) assert.equal(found.id, "would-submit");
+            console.log("verified replay", name, compatible ? "preserved" : "incompatible", ...verdict);
+          }
+
+
+          (async()=>{process.env.STUDYBRIDGE_DB='local';const tmp=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'replay32-'));try{
+          await seedReplay(path.join(tmp,'replay'));
+          for(const key of Object.keys(dirs))await replay(tmp,key);
+          }finally{await fs.rm(tmp,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1})
+          REPLAY
+          for v in old earlier; do
+            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/new" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
+            STUDY_ROLLBACK_ROOT="$pair/$v" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js
+            echo "SB32 bidirectional $v"
+          done
+          for i in 1 2 3; do
+            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
+          done
+  stamped:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Cross-check the stamped handbook and the final tree
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6"
+          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
+          test "$(git rev-parse origin/codex/private-beta)" = "39a326ea14d3195cee3aee73807dcc5471046479"
+          git diff --exit-code 23e3953086ff848b524fdc6309e84fbb3c43ae9f HEAD -- . ':!docs/**' ':!CHANGELOG.md'
+          git diff --exit-code 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD -- releases/beta-updates.json
+          git diff --check b68e766f3e0ce1fa1e9f5cd416c24f491f76d8c1 HEAD -- . ':!docs/step25-acceptance.pdf'
+          python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
+          code=0
+          git merge-tree --write-tree --name-only HEAD origin/codex/private-beta > "$RUNNER_TEMP/trial" || code=$?
+          test "$code" = 1
+          echo "SB32 total conflicts $(sed -n '2,/^$/p' "$RUNNER_TEMP/trial" | grep -c -v '^$')"
+          git diff --exit-code
           python3 - <<'PY'
-          import os, glob, xml.etree.ElementTree as ET
-          tmp=os.environ['RUNNER_TEMP']
-          pages=ET.parse(tmp+'/boxes.html').findall('.//{*}page')
-          assert len(pages)==41
-          images=glob.glob(tmp+'/new-*.png')
-          assert len(images)==8 and all(os.stat(f).st_size>9500 for f in images)
-          for i,page in enumerate(pages[33:],173):
-              words=page.findall('.//{*}word')
-              bounds=[min(float(w.attrib['xMin']) for w in words),max(float(w.attrib['xMax']) for w in words),min(float(w.attrib['yMin']) for w in words),max(float(w.attrib['yMax']) for w in words)]
-              print('SB31 PAGE',i,len(words),bounds)
-              assert len(words)>32 and bounds[0]>35 and bounds[1]<562 and bounds[2]>20 and bounds[3]<822
+          from pathlib import Path
+          import re, json
+          s=Path('docs/step32-review.md').read_text()
+          assert set(f'{i:02d}' for i in range(1,33))<=set(re.findall(r'^\| (\d\d)',s,re.M))
+          for name in re.findall(r'\]\(([^)]+)\)',s):
+              if not name.startswith('https://'):assert (Path('docs')/name).is_file(),name
+          assert len(json.loads(Path('release-plan.json').read_text())['features'])==15
+          print('SB32 step index, links and scope verified')
           PY
-          node <<'NODE'
-          const assert = require('node:assert/strict')
-          const { PDFDocument } = require('pdf-lib')
-          const parse = require('pdf-parse')
-          const buf = require('node:fs').readFileSync('docs/step25-acceptance.pdf')
-          ;(async () => {
-            const pdf = await PDFDocument.load(buf)
-            assert.equal(pdf.getPageCount(), 41)
-            for(const pg of pdf.getPages())assert.equal(pg.node.Annots().size(),3)
-            const extracted = await parse(buf)
-            assert.equal(extracted.numpages,41)
-            console.log("pdfjs sample",JSON.stringify(extracted.text.slice(-1500,-1200)))
-            const poppler = require('node:fs').readFileSync(process.env.RUNNER_TEMP+'/manual.txt','utf8').replace(/\s+/g, '')
-            for (const text of [poppler, extracted.text.replace(/\s+/g, '')]) {
-            for(let n=140;n<=180;n++) assert.ok(text.includes(n+'/180'),String(n))
-            for(const s of ['多个人同时交题','保存失败怎么办','逐题核对','部署后','29A','29B','29C','29D','E65','E66','E67','E68','E69','E70','E71','E72','E73','E74','30A-B','30C','30D','30E','30F','30F-1','原稿','九次切换','现场补验','停止','回执','E75','E76','E77','E78','E79','E80','E81','原报告A1','个人额度','分批重选','WebKit','5998','1526','九次切换','统一验收清单','E82','E83','E84','E85','E86','E87','E88','E89','隔离','R24','每月复查','HOLD','2027.01.20']) assert.ok(text.includes(s),s)
-            }
-            console.log('41 pages and all recent records read back')
-          })().catch(e=>{ console.error(e); process.exitCode=1 })
-          NODE
+          node --test tests/module-map.test.js tests/backup-*.test.js tests/release-backup.test.js tests/deployment.test.js tests/local-backup.test.js tests/service-drain.test.js tests/study-transition.test.js

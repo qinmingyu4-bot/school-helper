@@ -183,3 +183,20 @@ for (const fault of ["source-import","source-creative","settings","copy-import",
     assert.equal(JSON.parse(await fs.readFile(db.local.file)).users.a.id, "a");
   });
 }
+
+test("a damaged requeued import cannot publish a daily restore", async t => {
+  const {base,db,daily,id}=await fixture(t);
+  await dailySnapshot(db,daily);
+  const target=path.join(base,"restored");
+  const rename=fs.rename;
+  t.mock.method(fs,"rename",async (from,to)=>{
+    await rename(from,to);
+    if(to===path.join(layout(target).imports,id,"status.json")){
+      const record=JSON.parse(await fs.readFile(to,"utf8"));
+      await fs.writeFile(to,JSON.stringify({...record,owner:"b"}));
+    }
+  });
+  await assert.rejects(restore(daily,target,true),/Invalid classroom import snapshot/);
+  await assert.rejects(fs.stat(target),{code:"ENOENT"});
+  await verify(daily,true);
+});

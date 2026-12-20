@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  crossing:
+  restore_and_asset_regression:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -19,10 +19,10 @@ jobs:
           node-version: 22
       - run: |
           set -euo pipefail
-          git restore --source="$GITHUB_SHA" tests/asset-cutover.cjs scripts/stage-client-assets.js tests/local-backup.test.js scripts/release-backup.js scripts/deploy-release.sh tests/deployment.test.js
+          git restore --source="$GITHUB_SHA" tests/local-backup.test.js scripts/release-backup.js scripts/deploy-release.sh tests/deployment.test.js tests/asset-cutover.cjs scripts/stage-client-assets.js docs/module-map.md tests/module-map.test.js release-plan.json .gitignore lib/backup-imports.js
           npm ci
           bash -n scripts/deploy-release.sh
-          node --test --test-reporter=tap tests/*backup*.test.js tests/deployment.test.js | tee "$RUNNER_TEMP/restore"
+          node --test --test-reporter=tap tests/*backup*.test.js tests/deployment.test.js tests/module-map.test.js | tee "$RUNNER_TEMP/restore"
           for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/restore"; done
           grep -E 'ok [0-9]+ - a changed external file blocks' "$RUNNER_TEMP/restore"
           grep -E 'ok [0-9]+ - 32H frozen .* none' "$RUNNER_TEMP/restore"
@@ -30,3 +30,4 @@ jobs:
           git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/main"
           git archive c5426a36b18f812b5f9e89be64abd4080f28a88a public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/pair"
           node tests/asset-cutover.cjs "$RUNNER_TEMP/main" "$RUNNER_TEMP/pair"
+          npm run check

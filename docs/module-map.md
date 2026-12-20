@@ -105,6 +105,10 @@
 | R31 | 请求与轮询重叠时保存两次 | `lib/study-jobs.js` | `tests/study-jobs.test.js` | an accepting job has only one question writer when polling overlaps the request |
 | R32 | 失败回退改写主库里的外置资料引用 | `scripts/deploy-release.sh` | `tests/deployment.test.js` | failed activation preserves external material references and new writes byte for byte |
 | R33 | 两版读法不同仍停写切换 | `lib/material-files.js` | `tests/deployment.test.js` | changed private material reader blocks the switch before stopping the writer |
+| R34 | 外置文件变化却放行切换 | `scripts/release-backup.js` | `tests/deployment.test.js` | a changed external file blocks activation and restart while preserving the increment |
+| R35 | 启动失败后旧页面拿不到脚本 | `scripts/stage-client-assets.js` | `tests/deployment.test.js` | old and new entry scripts both survive an activation failure |
+| R36 | 未认识的旧资源被覆盖 | `scripts/stage-client-assets.js` | `tests/deployment.test.js` | unrecognized assets abort before stopping the writer without touching existing files |
+| R37 | 还原后导入任务归属错误 | `lib/backup-imports.js` | `tests/local-backup.test.js` | a damaged requeued import cannot publish a daily restore |
 
 ## 修改时怎么检查
 

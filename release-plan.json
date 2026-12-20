@@ -20,10 +20,11 @@
     "Dispatch question sets fairly, preserve verified partial work, isolate save failures and reconcile interrupted provider usage",
     "Match streamed text completion with usage accounting, preserve submission IDs on attachment reselection and require explicit new submissions",
     "Check single-writer handover, fresh isolated recovery and preservation of new records before switching compatible releases",
-    "Protect the live store and recheck the prior service before resuming, re-test the pinned recovery pair and block legacy rollback",
+    "Verify the frozen data, external files and import ownership during recovery and retain post-activation writes when switching back",
     "Recover matching final response suffixes, preserve cancellation evidence and prompt users to check conversation history before resending",
     "Distinguish live pass charges and test payments in both privacy notices and purchase confirmation, keeping merchant settings unchanged",
     "Refresh the scoped archive file matcher and preserve authenticated workbook imports, exports and streaming writes",
-    "Share concurrent acceptance for the same task generation and wait for pending slot renewal and release on shutdown"
+    "Share concurrent acceptance for the same task generation and wait for pending slot renewal and release on shutdown",
+    "Retain content-addressed entry files for existing and returning clients across guarded activation and recovery"
   ]
 }

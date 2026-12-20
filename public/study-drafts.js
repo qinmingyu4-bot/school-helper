@@ -27,7 +27,10 @@
             if (row.unconfirmed && typeof saved.requestId === "string" && /^[\w-]{8,100}$/.test(saved.requestId)) {
               row.requestId = saved.requestId;
               // Dismissing the notice does not confirm that the original request failed.
-              if (row.reselect) row.retryFiles = Number.isSafeInteger(saved.fileCount) && saved.fileCount > 1 ? saved.fileCount : 1;
+              if (row.reselect) {
+                if (Number.isSafeInteger(saved.referenceCount) && saved.referenceCount > 0) row.retryReferences = saved.referenceCount;
+                if (!row.retryReferences || saved.fileCount !== 0) row.retryFiles = Number.isSafeInteger(saved.fileCount) && saved.fileCount > 1 ? saved.fileCount : 1;
+              }
             }
           }
         } catch { /* In-memory editing still works with private storage disabled. */ }
@@ -36,12 +39,13 @@
       return rows.get(key);
     }
     function persist(key, row, sending = false) {
-      const text = row.text || "", files = attached(row) || Boolean(row.reselect || row.retryFiles);
+      const text = row.text || "", files = attached(row) || Boolean(row.reselect || row.retryFiles || row.retryReferences);
       const count = row.requestId && (row.retryFiles || row.files?.length);
+      const referenceCount = row.requestId && (row.retryReferences || row.references?.length);
       try {
         if (text || files) storage().setItem(prefix + key, JSON.stringify({
           text, files, sending: sending || Boolean(row.unconfirmed), requestId: row.requestId,
-          ...(count > 1 ? { fileCount: count } : {})
+          ...(referenceCount ? { referenceCount, fileCount:count || 0 } : count > 1 ? { fileCount: count } : {})
         }));
         else storage().removeItem(prefix + key);
         row.unsaved = false;
@@ -62,10 +66,14 @@
       const prior = prev.files || [];
       const changedFiles = next.files && ((!prev.retryFiles && next.files.length !== prior.length)
         || prior.some((file, index) => file !== next.files[index]));
-      if (edited || (prev.requestId && (prev.text !== next.text || changedFiles))) {
+      const priorReferences = prev.references || [];
+      const changedReferences = next.references && ((!prev.retryReferences && next.references.length !== priorReferences.length)
+        || priorReferences.some((reference, index) => reference.number !== next.references[index]?.number));
+      if (edited || (prev.requestId && (prev.text !== next.text || changedFiles || changedReferences))) {
         next.unconfirmed = false;
         delete next.requestId;
         delete next.retryFiles;
+        delete next.retryReferences;
       }
       rows.set(key, next);
       // Clearing the composer during submission is not a user edit.

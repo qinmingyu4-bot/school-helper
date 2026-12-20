@@ -57,11 +57,35 @@ test("study PDFs retain original private bytes across restart, API transports, s
   const selected = referenceRequest.input[1].content;
   assert.equal(typeof selected, "string", "the unrelated PDF must not be passed as visual input");
   assert.match(selected, /File 2 - questions.txt/);
+  const chip = await request(route + "/chat", "POST", { message: "解释第三题", fileNumbers: [2, 2] }, cookie);
+  assert.equal(chip.status, 201);
+  assert.equal(chip.data.messages[0].displayText, "解释第三题");
+  assert.deepEqual(chip.data.messages[0].fileReferences, [{ number: 2, name: "questions.txt" }]);
+  const chipPrompt = JSON.parse(chip.data.messages[1].content).input[1].content;
+  assert.equal(typeof chipPrompt, "string");
+  assert.match(chipPrompt, /File 2 - questions.txt/);
+  const chipOnly = await request(route + "/chat", "POST", { fileNumbers: [2], fileReferences:[{number:2,name:"forged"}] }, cookie);
+  assert.equal(chipOnly.status, 201);
+  assert.equal(chipOnly.data.messages[0].displayText, "");
+  assert.deepEqual(chipOnly.data.messages[0].fileReferences, [{ number:2, name:"questions.txt" }]);
+  assert.match(JSON.parse(chipOnly.data.messages[1].content).input[1].content, /File 2 - questions.txt/);
+  for (const fileNumbers of [null, "2", [0], ["2"], [1.25], [99], [Number.MAX_SAFE_INTEGER + 1]]) {
+    const invalid = await request(route + "/chat", "POST", { message:"read", fileNumbers }, cookie);
+    assert.equal(invalid.status,400);
+  }
+  const excerpt = "读这一页";
+  const fromDocs = await request(route + "/chat", "POST", {
+    message: excerpt + "\n\n论文选文\n文件99", docsQuestionLength:excerpt.length, fileNumbers:[2]
+  }, cookie);
+  assert.equal(fromDocs.status,201);
+  assert.deepEqual(fromDocs.data.messages[0].fileReferences,[{number:2,name:"questions.txt"}]);
   const unknown = await request(route + "/chat", "POST", { message: "summarize file 99" }, cookie);
   assert.equal(unknown.status, 400);
   const other = await request(route + "/conversations", "POST", { title: "other" }, cookie);
   const otherLibrary = await request(route + "/file-library?conversationId=" + other.data.conversation.id, "GET", null, cookie);
   assert.deepEqual(otherLibrary.data.files, []);
+  const foreignChip = await request(route + "/chat", "POST", { fileNumbers: [2], conversationId: other.data.conversation.id, message: "解释第三题" }, cookie);
+  assert.equal(foreignChip.status, 400);
   const visual = await request(route + "/chat", "POST", { message: "summarize file 1" }, cookie);
   assert.equal(visual.status, 201);
   assert.equal(JSON.parse(visual.data.messages[1].content).input[1].content.find(part => part.type === "input_file").file_data, dataUrl);

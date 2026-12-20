@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Conversation file references (32G)
+
+- Selecting a chat library file adds a removable reference above the question. The sent message retains its file labels separately from the question text.
+
+
 ## Unreleased — Restore validation and repeatable release checks (32)
 
 - Rehearse the current local snapshot in a separate private directory before a guarded version change. Check free space for both copies and stop the switch on a failed restore.

@@ -102,6 +102,43 @@ async function run(baseURL,password) {
     } finally { await context.close(); }
   }
   try {
+    const reference={number:2,name:"notes <em>math</em>.txt"};
+    await scenario("32G reference chip selection, removal, failure and confirmation",async page=>{
+      await page.route("**/api/courses/general/file-library?*",route=>route.fulfill({json:{files:[reference]}}));
+      const library=page.locator(".chat-file-library");
+      await library.locator("summary").click();
+      const option=library.locator('[data-file-number="2"]');
+      await option.click();
+      const chip=page.locator(".composer .file-reference-chip");
+      await chip.waitFor();
+      assert.equal(await chip.locator("em").count(),0);
+      assert.equal(await chip.locator(".file-reference-name").textContent(),reference.name);
+      await option.click();
+      assert.equal(await chip.count(),1);
+      await chip.locator("button").click();
+      assert.equal(await chip.count(),0);
+      assert.equal(await page.inputValue(input),initial);
+      await option.click();
+      await library.locator("summary").click();
+      await sendOnce(page,503);
+      await chip.waitFor();
+      assert.equal(await page.inputValue(input),initial);
+      await sendOnce(page,200);
+      const history=page.locator("#messages .message.user .file-reference-chip");
+      await history.waitFor();
+      assert.equal(await history.locator("button").count(),0);
+      assert.equal(await chip.count(),0);
+      assert.equal(await page.inputValue(input),"");
+    },(route,n)=>{
+      const body=route.request().postDataJSON();
+      assert.deepEqual(body.fileNumbers,[2]);
+      assert.equal(body.fileReferences,undefined);
+      if (n===1) return route.fulfill({status:503,json:{error:"synthetic temporary failure"}});
+      const messages=response(initial);
+      messages[0].fileReferences=[reference];
+      return route.fulfill({status:200,json:{messages}});
+    },2);
+
     await scenario("different account in the same tab",async page=>{
       await signIn(page.request,password,"delegate");
       await checkDraft(page,"");

@@ -259,3 +259,27 @@ test("attachment failure from the menu restores the files without repainting the
   assert.equal(f.drafts.get(a).text,"same");
   assert.deepEqual(Array.from(f.state.messages),[f.saved]);
 });
+
+test("32G a mixed upload and reference retry stores only counts and retains the receipt through reload", () => {
+  for (const files of [[],[{name:"sensitive.txt"}]]) {
+    const {open,rows}=fixture(), tab=open();
+    const references=[{number:7,name:"private"},{number:8,name:"private"}];
+    tab.set(b,{text:"question",references,files},true);
+    const original=tab.begin(b,"question",files,true);
+    tab.finish(b,original,false,true);
+    assert.deepEqual(tab.get(b).references,references);
+    assert.doesNotMatch([...rows.values()][0],/private|sensitive|number/);
+    let retry=open();
+    assert.equal(retry.get(b).retryFiles || 0,files.length);
+    assert.equal(retry.get(b).retryReferences,2);
+    retry.set(b,{...retry.get(b),references:references.slice(0,1)});
+    retry=open();
+    assert.equal(retry.get(b).retryReferences,2);
+    retry.set(b,{...retry.get(b),references,files});
+    assert.equal(retry.get(b).requestId,original.requestId);
+    const second=retry.begin(b,"question",files,true);
+    assert.equal(second.requestId,original.requestId);
+    retry.finish(b,second,true);
+    assert.equal(rows.size,0);
+  }
+});

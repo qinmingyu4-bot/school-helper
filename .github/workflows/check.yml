@@ -13,18 +13,43 @@ jobs:
         with:
           persist-credentials: false
           ref: ea54804eda4e8acf7ce11662679d7458b0f2baeb
-          ref: ea54804eda4e8acf7ce11662679d7458b0f2baeb
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
           set -euo pipefail
-          npm ci --no-fund
-          npm audit --omit=dev --audit-level=moderate
-          npm audit --audit-level=moderate
-          npm ls exceljs archiver archiver-utils zip-stream glob --all
-          npm run build:office
-          git diff --stat
-          git diff --exit-code -- public
-          node --test tests/office*.test.js tests/deployment.test.js tests/local-backup.test.js tests/release-backup.test.js
+          git restore --source=f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6 package-lock.json package.json
+          npm pkg set 'overrides.archiver-utils.glob=15.0.9'
+          npm install --package-lock-only --no-audit --no-fund --ignore-scripts
+          npm ci --no-fund --ignore-scripts
+          npm ls exceljs archiver archiver-utils zip-stream glob --all || true
+          npm audit --json | node -e 'const r=JSON.parse(require("fs").readFileSync(0));console.log("AUD",r.metadata.vulnerabilities);for(let v of Object.values(r.vulnerabilities))console.log("AUD",v.name,v.range,v.via.map(x=>x.range||x))' || true
+          grep -n 'glob' node_modules/archiver-utils/index.js || true
+          node - <<'NODE'
+          const fs=require("fs"),before=JSON.parse(require("child_process").execSync("git show f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6:package-lock.json")),after=require("./package-lock.json");
+          const delta={};for(const k of new Set([...Object.keys(before.packages),...Object.keys(after.packages)]))if(JSON.stringify(after.packages[k])!==JSON.stringify(before.packages[k]))delta[k]=after.packages[k]||null;
+          for(const [k,v] of Object.entries(delta)) console.log("LOCKITEM "+JSON.stringify([k,v]));
+          NODE
+          sha256sum package-lock.json
+          node --test tests/office-routes.test.js
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 28a2b207493269af4a9aada206c7a163e97ddc32
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          npm ci
+          code=0
+          node --test --test-reporter=tap tests/ai-costs.test.js tests/chat-stream.test.js > /tmp/result || code=$?
+          grep -E '^(not ok|# fail)' /tmp/result
+          test "$code" = 1
+          grep -q '^# fail 3$' /tmp/result

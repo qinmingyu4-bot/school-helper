@@ -5,28 +5,145 @@ on:
 permissions:
   contents: read
 jobs:
-  storage:
+  handover:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 6b552747f6a25c0939b452661db8b2b52e3da7a3
+          ref: 548a927a49925e8e364919128ef2e02607dc8a05
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
           set -euo pipefail
-          git restore --source=${{ github.sha }} tests/deployment.test.js
-          git ls-tree HEAD scripts/deploy-release.sh
-          npm ci
+          git diff --exit-code df95b22874c71e162200b9820a5595a87a7f1095 498a5efa70c6a0a41d1f3a437be90b703b8005af -- lib public server.js package.json package-lock.json
+          git diff --exit-code 6b552747f6a25c0939b452661db8b2b52e3da7a3 548a927a49925e8e364919128ef2e02607dc8a05 -- lib public server.js package.json package-lock.json
+          git diff --exit-code 548a927a49925e8e364919128ef2e02607dc8a05 498a5efa70c6a0a41d1f3a437be90b703b8005af -- scripts/deploy-release.sh tests/deployment.test.js
+          git diff --name-only 548a927a49925e8e364919128ef2e02607dc8a05 498a5efa70c6a0a41d1f3a437be90b703b8005af
           rc=0
-          node --test --test-reporter=tap --test-name-pattern='failed activation preserves|changed private material reader' tests/deployment.test.js > "$RUNNER_TEMP/before.tap" || rc=$?
-          cat "$RUNNER_TEMP/before.tap"
+          git merge-tree --write-tree --name-only 548a927a49925e8e364919128ef2e02607dc8a05 39a326ea14d3195cee3aee73807dcc5471046479 > "$RUNNER_TEMP/unmerged" || rc=$?
           test "$rc" = 1
-          grep -Fx '# fail 2' "$RUNNER_TEMP/before.tap"
-          git restore --source=${{ github.sha }} scripts/deploy-release.sh
-          bash -n scripts/deploy-release.sh
-          node --test --test-reporter=tap tests/deployment.test.js
+          echo 'SB32G direct merge hazard'
+          sed -n '2,/^$/p' "$RUNNER_TEMP/unmerged"
+          echo 'SB32G end of raw list'
+          npm ci
+          set -euo pipefail
+          old=c5426a36b18f812b5f9e89be64abd4080f28a88a
+          new=548a927a49925e8e364919128ef2e02607dc8a05
+          git merge-base --is-ancestor "$old" "$new"
+          git diff --exit-code "$old" "$new" -- lib scripts server.js package-lock.json ':!lib/ai-reply-stream.js' ':!lib/ai-costs.js'
+          git diff --exit-code "$old" "$new" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js
+          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
+          for rev in "$old" "$new"; do
+            git grep -qF 'studyTransition.acknowledgeStop(__dirname)' "$rev" -- server.js
+            git grep -qF 'verify_recovery_source()' "$rev" -- scripts/deploy-release.sh
+          done
+          pair=$(mktemp -d /tmp/sb32pair.XXXXXXXX)
+          trap 'rm -rf -- "$pair"' EXIT
+          mkdir "$pair/old" "$pair/new" "$pair/live" "$pair/earlier"
+          git archive "$old" | tar -x -C "$pair/old"
+          git archive "$new" | tar -x -C "$pair/new"
+          git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 | tar -x -C "$pair/live"
+          git archive ff87585f2e374f43c312ba7a09d52d94d89a5345 | tar -x -C "$pair/earlier"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
+          export OLD_MAIN="$pair/live" SAFE_ROOT="$pair/old" SB_FROM=202584b30a379cd677bd7bd52db96dcd57f585f9 SB_TO="$old"
+          export STUDYBRIDGE_DB=local NODE_ENV=test
+          cd "$pair/new"
+          node <<'BOOT'
+          const a=require('node:assert/strict'),fs=require('node:fs/promises'),p=require('node:path');
+          const {OLD_MAIN:old,SAFE_ROOT:safe,SB_FROM:from,SB_TO:to}=process.env,cur=process.cwd();
+          const {backupRelease}=require(safe+'/scripts/release-backup'),{verifyBootstrap}=require(safe+'/scripts/verify-study-bootstrap'),{layout,restore}=require(safe+'/lib/local-backup');
+          function open(dir,file){const DB=require(dir+'/lib/database').StudyBridgeDatabase,d=new DB();d.dynamo=null;d.local.file=file;return d}
+          ;(async()=>{const t=await fs.mkdtemp(p.join(require('node:os').tmpdir(),'sb32-'));try{
+          const root=p.join(t,'source'),file=p.join(root,'data','live.json'),d=open(old,file),scope={userId:'a',courseId:'c'};
+          await d.local.write(s=>{s.users.a={id:'a',membershipTier:'plus'}});await d.createCourse({id:'c',userId:'a',name:'lesson'});await d.createDocument({...scope,id:'n',name:'class-note',text:'note'});
+          const msg=(db,id)=>db.createMessage({...scope,id,role:'user',content:id});await msg(d,'m1');await d.writeMaterial('a','c','CHAT#one',[{text:'original'}]);
+          for(const n of [1,2]){const directory=p.join(t,'backup'+n),dest=p.join(t,'restore'+n);
+          await backupRelease({root,directory,env:{LOCAL_DB_FILE:file},previousCommit:from,targetCommit:to});await verifyBootstrap(file,directory,from,to);await a.rejects(verifyBootstrap(file,directory,to,from),/Baseline mismatch/);
+          await restore(directory,dest);const copy=layout(dest).db;a.deepEqual(JSON.parse(await fs.readFile(copy,'utf8')),JSON.parse(await fs.readFile(file,'utf8')));
+          for(const dir of [safe,cur]){const r=open(dir,copy);a.equal((await r.getUser('a')).membershipTier,'plus');a.equal((await r.getCourse('a','c')).name,'lesson');a.equal((await r.listDocuments('a','c'))[0].text,'note');a.deepEqual(await r.readMaterial('a','c','CHAT#one'),[{text:'original'}]);a.deepEqual((await r.listMessages('a','c')).map(x=>x.content).sort(),n===1?['m1']:['m1','m2']);a.equal((await r.listMessages('b','c')).length,0)}
+          if(n===1){await msg(d,'m2');await a.rejects(verifyBootstrap(file,directory,from,to),/Database changed/);a.equal((await open(safe,copy).listMessages('a','c')).length,1)}
+          console.log('SB32 BOOTSTRAP',n,'old writer, safe + candidate read, snapshot and ownership OK')}
+          }finally{await fs.rm(t,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
+          BOOT
+          node <<'REPLAY'
+          const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');
+          const dirs={legacy:process.env.OLD_MAIN,baseline:process.env.SAFE_ROOT,remediation:process.cwd()};
+          const root = name=>dirs[name];
+          const lib = (name, file) => require(path.join(root(name), "lib", file));
+          const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+          const location = dir => path.join(dir, "local.json");
+          const userId = "fixture", courseId = "class", conversationId = "default";
+          const owner = { userId, courseId };
+          const note = { ...owner, id: "doc_blank_replay", title: "isolated", blankNote: true, text: "" };
+          const context = { user: { id: userId, preferences: {} }, course: { id: courseId },
+            conversationId, message: "sample", mode: "study", attachments: [] };
+          const alias = "request-repeat";
+          const task = key => "task_" + digest([userId, courseId, conversationId, key]).slice(0, 40);
+          const detected = { questions: [] };
+          
+          function open(name, dir) {
+            process.env.LOCAL_DB_FILE = location(dir);
+            const db = new (lib(name, "database").StudyBridgeDatabase)();
+            assert.equal(db.local.file, location(dir));
+            assert.equal(db.dynamo, null);
+            return db;
+          }
+          
+          
+          async function seedReplay(dir) {
+            const db = open("remediation", dir);
+            await db.createUser({ id: userId, email:"a@example.invalid", profile:{sbId:"SAMPLE01"} });
+            await db.createCourse({id:courseId,userId,name:"Example"});
+            await db.createDocument(note);
+            await db.deleteDocument(userId, courseId, note.id);
+            const jobs = lib("remediation", "study-jobs").createStudyJobs({ db, admitUpload: () => assert.fail("unexpected submission") });
+            await jobs.stop();
+            const job = { ...owner, conversationId, createdAt: new Date().toISOString(), questions: [], batches: [],
+              id: task("first-request"), status: "queued", fingerprint: digest(["sample", "study", [], {}]), paperHash: digest(detected) };
+            await db.saveStudyJob(job);
+            const linked = await jobs.create(context, detected, alias);
+            assert.deepEqual(linked.requestAliases, [task(alias)]);
+            await db.saveStudyJob({ ...linked, status: "completed" }, linked.revision);
+            const stopped = await db.saveStudyJob({ ...job, id: task("second-request"), status: "accepting",
+              requestId: "second-request", acceptRef: "STUDYACCEPT#test" }, null, null, { input: { detected } });
+            assert.equal((await jobs.cancel(stopped)).resumeAcceptance, true);
+          }
+          
+          async function replay(temp, name) {
+            const dir = path.join(temp, "copy-" + name);
+            await fs.cp(path.join(temp, "replay"), dir, { recursive: true });
+            const db = open(name, dir);
+            let rejected = false;
+            try { await db.createDocument(note); }
+            catch (error) { assert.equal(error.code, "NoteRemoved"); rejected = true; }
+            const saved = await db.getDocumentHeader(userId, courseId, note.id);
+            assert.equal(Boolean(saved), !rejected);
+            const jobs = lib(name, "study-jobs").createStudyJobs({ db, admitUpload: () => ({ id: "would-submit" }) });
+            await jobs.stop();
+            const found = await jobs.create(context, detected, alias);
+            const retry = await jobs.retry(await db.getStudyJob(userId, courseId, task("second-request")));
+            const verdict = [rejected, found.id === task("first-request"), retry.status, Boolean(retry.resumeAcceptance)];
+            const compatible = name === "baseline" || name === "remediation";
+            assert.deepEqual(verdict, compatible ? [true, true, "accepting", false] : [false, false, "queued", true]);
+            if (!compatible) assert.equal(found.id, "would-submit");
+            console.log("verified replay", name, compatible ? "preserved" : "incompatible", ...verdict);
+          }
+          
+          
+          (async()=>{process.env.STUDYBRIDGE_DB='local';const tmp=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'replay32-'));try{
+          await seedReplay(path.join(tmp,'replay'));
+          for(const key of Object.keys(dirs))await replay(tmp,key);
+          }finally{await fs.rm(tmp,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1})
+          REPLAY
+          for v in old; do
+            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/new" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
+            STUDY_ROLLBACK_ROOT="$pair/$v" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js
+            echo "SB32 bidirectional $v"
+          done
+          for i in 1 2 3; do
+            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
+          done

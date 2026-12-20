@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Private compatibility rehearsal (32J)
+
+- Restore separate WeChat sign-in settings on the isolated private pair. Require the private login switch and test the authorization redirect without contacting WeChat. Do not activate these builds.
+
 ## Unreleased — Restore validation and repeatable release checks (32)
 
 - Rehearse the current local snapshot in a separate private directory before a guarded version change. Check free space for both copies and stop the switch on a failed restore.

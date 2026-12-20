@@ -200,7 +200,7 @@ const betaOrigin = process.env.NODE_ENV === "test" && process.env.BETA_PREVIEW_O
   ? new URL(process.env.BETA_PREVIEW_ORIGIN).origin : "https://beta.studybridge.ink";
 const lookupBetaAccess = privateBeta ? betaRoleLookup() : null;
 const betaGate = privateBeta ? require("./lib/private-beta").createBetaGate({
-  openMainSession: hostedBeta ? openMainBetaSession : null, lookupAccess: lookupBetaAccess, syncAccount: hostedBeta ? syncBetaAccount : null, issueEmailCode, verifyEmailCode
+  openMainSession: hostedBeta ? openMainBetaSession : null, openWechatSession: hostedBeta ? openWechatBetaSession : null, lookupAccess: lookupBetaAccess, syncAccount: hostedBeta ? syncBetaAccount : null, issueEmailCode, verifyEmailCode
 }) : null;
 const maxJsonBytes = 32 * 1024 * 1024;
 const maxPdfBytes = 8 * 1024 * 1024;
@@ -570,9 +570,22 @@ async function openMainBetaSession(code, verifier) {
       if (!user) throw error;
     }
   }
+  return createBetaSession(user, access, "main-site");
+}
+
+async function openWechatBetaSession(key) {
+  const user = await db.findUserByWechat(key);
+  if (!user || !validEmail(user.email)) return null;
+  const access = await lookupBetaAccess(user.email);
+  if (!access?.grant || !isBetaStaffRole(access.role)) return null;
+  return createBetaSession(user, access, "wechat");
+}
+
+async function createBetaSession(user, access, authMethod) {
+  const email = user.email;
   await syncBetaAccount(email, access);
   const token = createSessionToken();
-  await db.createSession({ tokenHash: hashToken(token), userId: user.id, authMethod: "main-site",
+  await db.createSession({ tokenHash: hashToken(token), userId: user.id, authMethod,
     passwordVersion: Number(user.passwordVersion || 0), expiresAt: Date.now() + SESSION_TTL_MS });
   return { email, grant: access.grant, session: sessionCookie(token) };
 }
@@ -894,11 +907,16 @@ function newPasswordError({ password, passwordConfirm }, registering = false) {
   return "";
 }
 
+const wechatLogin = require("./lib/wechat-login");
+const routeWechat = require("./lib/wechat-routes").wechatRoutes({ db, currentUser, accountSecurity, readJson, sendJson, sendError, sendRedirect,
+  issueEmailCode, verifyEmailCode, hashPassword, validateInvite: validateInviteForRegistration, signupRole });
+
 const accountPasswordAttempts = new Map();
 function accountSecurity(auth) {
   const hasPassword = Boolean(auth.user.passwordHash);
   const age = Date.now() - Date.parse(auth.session.createdAt);
   return { hasPassword, googleLinked: Boolean(auth.user.googleSub),
+    ...(auth.user.wechatKey ? { wechatLinked: true, recentWechat: auth.session.authMethod === "wechat" && age >= 0 && age <= 600000 } : {}),
     needsGoogleReauth: !hasPassword && (!auth.user.googleSub || auth.session.authMethod !== "google" || !Number.isFinite(age) || age < 0 || age > 10 * 60 * 1000),
     csrfToken: hashToken(`account-password:${auth.tokenHash}`) };
 }
@@ -2500,12 +2518,18 @@ async function routeApi(req, res) {
     return sendJson(res, health.ok ? 200 : 503, { ...health, schedulePush: schedulePush.health() });
   }
 
+  if (["/api/auth/wechat/start", "/api/auth/wechat/callback", "/api/me/wechat/email-code", "/api/me/wechat/email"].includes(url.pathname)) {
+    return routeWechat(req, res, url);
+  }
+
   if (url.pathname === "/api/auth/config" && method === "GET") {
-    return sendJson(res, 200, { emailVerificationRequired: requireEmailVerification, inviteRequired: false, inviteGrantsPlus: true, resendAfter: verificationPolicy.resendSeconds, expiresIn: verificationPolicy.ttlMs / 1000 });
+    return sendJson(res, 200, { ...(wechatLogin.configuration(req) ? { wechatEnabled: true } : {}), emailVerificationRequired: requireEmailVerification, inviteRequired: false, inviteGrantsPlus: true, resendAfter: verificationPolicy.resendSeconds, expiresIn: verificationPolicy.ttlMs / 1000 });
   }
 
   if (url.pathname === "/api/auth/google/config" && method === "GET") {
-    return sendJson(res, 200, { enabled: googleAuthEnabled() });
+    // The lightweight sign-in already reads this response. Avoid a second request at entry.
+    return sendJson(res, 200, { enabled: googleAuthEnabled(), ...(wechatLogin.configuration(req) ? { wechatEnabled: true } : {}) },
+      { "cache-control": "private, no-store" });
   }
 
   if (url.pathname === "/api/auth/google/start" && method === "GET") {
@@ -2903,7 +2927,7 @@ async function routeApi(req, res) {
   if (url.pathname === "/api/me/security" && method === "GET") {
     const auth = await currentUser(req);
     if (!auth) return sendError(res, 401, "登录已过期，请重新登录。");
-    return sendJson(res, 200, { security: accountSecurity(auth) }, { "cache-control": "private, no-store" });
+    return sendJson(res, 200, { security: { ...accountSecurity(auth), ...(wechatLogin.configuration(req) ? { wechatEnabled: true } : {}) } }, { "cache-control": "private, no-store" });
   }
 
   if (url.pathname === "/api/me/password" && method === "POST") {

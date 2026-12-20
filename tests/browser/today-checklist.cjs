@@ -132,5 +132,28 @@ test("Study opens the compact checklist, shares completion with the timeline, an
     await panel.locator('[data-action="daily-study-close"]').click();
     assert.equal(page.url(), before);
   }
+  // A slow save may finish after closing, reopening and typing a different goal.
+  const header = page.locator(".daily-entry[data-pending-ddl]:visible");
+  await header.click();
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/schedule/manage", async route => {
+    await delayed;
+    await route.continue();
+  }, { times: 1 });
+  const pending = page.waitForRequest("**/api/schedule/manage");
+  await panel.locator(".daily-row").filter({ hasText: "Header assignment" }).locator(".daily-check").click();
+  await pending;
+  try {
+    await panel.locator('[data-action="daily-study-close"]').click();
+    await header.click();
+    await panel.locator(".daily-add > details:first-child > summary").click();
+    await panel.locator("#dailyTitle").fill("New unsaved goal");
+  } finally {
+    release();
+  }
+  await header.waitFor({ state: "detached" });
+  assert.equal(await panel.locator("#dailyTitle").inputValue(), "New unsaved goal");
+  await panel.locator('[data-action="daily-study-close"]').click();
   assert.deepEqual(errors, []);
 });

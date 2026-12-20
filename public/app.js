@@ -1283,9 +1283,13 @@
     }
   }
 
+  function dailyFormActive(board) {
+    return Boolean(board.querySelector(".daily-add details[open], .daily-item-actions[open], input:focus, select:focus"));
+  }
+
   function refreshStudyDailyIfIdle() {
     const session = currentStudyDaily();
-    if (session && !dailyWrites.has(state.user.id) && !session.panel.querySelector(".daily-add details[open], .daily-item-actions[open], input:focus, select:focus")) showStudyDaily();
+    if (session && !dailyWrites.has(state.user.id) && !dailyFormActive(session.panel)) showStudyDaily();
   }
 
   async function handleDailyAction(button) {
@@ -1326,8 +1330,13 @@
         renderPage: ({ item } = {}) => {
           syncDailyEntries();
           if (!isCurrent()) {
-            if (currentStudyDaily()) { updateStudySchedule(); showStudyDaily(); }
-            else if (state.page === "schedule" && state.dailyView === "today") render();
+            // A late completion must not replace a draft in a reopened panel.
+            updateStudySchedule();
+            const board = $("dailyChecklist");
+            if (board && !dailyFormActive(board)) {
+              if (currentStudyDaily()) showStudyDaily();
+              else if (state.page === "schedule" && state.dailyView === "today") render();
+            } else if (!board) refreshCalendarRows(true);
             return;
           }
           options.notice = "";
@@ -2469,6 +2478,19 @@
       if (state.user?.id === userId) {
         state.scheduleImportBusy = false;
         if (state.page === "schedule") { render(); if (reveal) revealScheduleReview(); }
+      }
+    }
+  }
+
+  function refreshCalendarRows(force = false) {
+    if (state.page === "schedule" && $("scheduleCalendarView")) {
+      const model = scheduleMonthModel();
+      const signature = scheduleClockSignature(model);
+      if (force || signature !== state.scheduleClockSignature) {
+        state.scheduleClockSignature = signature;
+        const parts = scheduleCalendarView.renderParts(model, { agendaView: state.scheduleAgendaView, agendaTypes: state.scheduleAgendaTypes, countdown: dueText });
+        $("scheduleCalendarView").innerHTML = parts.calendar;
+        if ($("scheduleAgendaView")) $("scheduleAgendaView").innerHTML = parts.agenda;
       }
     }
   }
@@ -6028,7 +6050,7 @@
     if (!isCurrent()) return;
     try {
       await loadScheduleItems(!study, false, isCurrent);
-      if (isCurrent() && checklist === $("dailyChecklist") && !checklist.querySelector(".daily-add details[open], .daily-item-actions[open], input:focus, select:focus")) {
+      if (isCurrent() && checklist === $("dailyChecklist") && !dailyFormActive(checklist)) {
         if (study) updateStudySchedule(); else render();
       }
     } catch { /* Keep visible data; explicit refresh reports errors. */ }
@@ -6042,16 +6064,7 @@
       }
     }
     updateAdminActivityLabels();
-    if (state.page === "schedule" && $("scheduleCalendarView")) {
-      const model = scheduleMonthModel();
-      const signature = scheduleClockSignature(model);
-      if (signature !== state.scheduleClockSignature) {
-        state.scheduleClockSignature = signature;
-        const parts = scheduleCalendarView.renderParts(model, { agendaView: state.scheduleAgendaView, agendaTypes: state.scheduleAgendaTypes, countdown: dueText });
-        $("scheduleCalendarView").innerHTML = parts.calendar;
-        if ($("scheduleAgendaView")) $("scheduleAgendaView").innerHTML = parts.agenda;
-      }
-    }
+    refreshCalendarRows();
     const firstTimer = root.querySelector(".study-upcoming-summary [data-countdown]");
     if (firstTimer && new Date(firstTimer.dataset.countdown).getTime() <= Date.now()) {
       $("studyUpcoming").outerHTML = upcomingBanner();

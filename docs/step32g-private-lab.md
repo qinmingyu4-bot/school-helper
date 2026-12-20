@@ -1,9 +1,11 @@
 # Isolated private compatibility build
 
-Do not publish or merge this tree to main. Built on a4bb37f5702f4698728dd930534753049eb5fdb9. The release catalog and task fingerprint in this tree are private only. Never pair this checkout with the release fallback. No status records or account data included.
+Do not publish or merge this tree to main. Built on 6b552747f6a25c0939b452661db8b2b52e3da7a3. The release catalog and task fingerprint in this tree are private only. Never pair this checkout with the release fallback. No status records or account data included.
 
 Source revisions
 
-- 0bb62a5a641c86c8b7bf423147e24f479e4a2417
+- e60aa085aa921a5d0c18da7ea1fe57280d312278
 - 8d4cdf48675f413984d65656d3550d498fa7abf6
 - c6e1db4879f3117f3d27fc1dec3ea0c0475c4f99
+
+The queue comparison excludes only the beta-only demonstration. Polling and question saves use the same guarded lifetime as the remediation code. Added references do change the protected task fingerprint in this tree. Do not use this build as a fallback to the remediation branch.

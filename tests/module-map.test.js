@@ -44,7 +44,7 @@ test("registered regressions have active named tests in the standard test suite"
     assert.ok(cases.get(file).has(title), "Missing or disabled regression " + id + " " + issue + " in " + file + ": " + title);
   }
   // A missing row must fail too. Checking only the remaining rows hides deletions.
-  const lastRequired = 24;
+  const lastRequired = 31;
   for (let n = 1; n <= lastRequired; n++) {
     const id = "R" + String(n).padStart(2, "0");
     assert.ok(ids.has(id), "Missing regression in docs/module-map.md: " + id);

@@ -23,3 +23,31 @@ jobs:
           git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/before"
           git archive c5426a36b18f812b5f9e89be64abd4080f28a88a public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/guard"
           node tests/asset-cutover.cjs "$RUNNER_TEMP/before" "$RUNNER_TEMP/guard"
+          node scripts/stage-client-assets.js "$RUNNER_TEMP/before" "$PWD" --check
+          test ! -e "$RUNNER_TEMP/before/public/assets"
+          node scripts/stage-client-assets.js "$RUNNER_TEMP/before" "$PWD"
+          node scripts/stage-client-assets.js "$RUNNER_TEMP/before" "$PWD" --check
+          node scripts/stage-client-assets.js "$RUNNER_TEMP/before" "$PWD"
+          node - "$RUNNER_TEMP/guard" <<'NODE'
+          const fs = require("node:fs/promises");
+          const assert = require("node:assert/strict");
+          const { stageClientAssets } = require("./scripts/stage-client-assets");
+          const run = () => stageClientAssets(process.argv[2], process.cwd());
+          (async () => {
+            const statfs = fs.statfs;
+            fs.statfs = async () => ({ bavail: 0, bsize: 4096 });
+            await assert.rejects(run(), /Insufficient/);
+            fs.statfs = statfs;
+            const dir = process.argv[2] + "/public/assets";
+            await assert.rejects(fs.stat(dir),{ code:"ENOENT" });
+            await fs.mkdir(dir);
+            const large = dir + "/app.000000000000000000000000.js";
+            await fs.writeFile(large, "");
+            await fs.truncate(large, 64 * 1024 * 1024 + 1);
+            await assert.rejects(run(), /oversized/);
+            for (let i = 1; i <= 64; i++) await fs.writeFile(dir + "/" + i, "fixture");
+            await assert.rejects(run(), /Too many/);
+            assert.equal((await fs.readdir(dir)).length,65);
+            console.log("32H capacity and refusal checks passed");
+          })().catch(e=>{ console.error(e); process.exitCode=1; });
+          NODE

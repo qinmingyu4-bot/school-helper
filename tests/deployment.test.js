@@ -6,7 +6,7 @@ const { execFileSync, spawn, spawnSync } = require("node:child_process");
 const { once } = require("node:events");
 const { test } = require("node:test");
 
-async function deployment(t, { compatible = true, changedModule } = {}) {
+async function deployment(t, { compatible = true, changedModule, corruptRestore = false } = {}) {
   const temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-deploy-")));
   let watcher;
   t.after(async () => {
@@ -40,6 +40,14 @@ async function deployment(t, { compatible = true, changedModule } = {}) {
   for (const name of ["local-backup", "backup-creative", "backup-imports"]) {
     await fs.copyFile(path.join(__dirname, "../lib", name+".js"), path.join(root,"lib",name+".js"));
   }
+  if (corruptRestore) await fs.appendFile(path.join(root, "lib/local-backup.js"), `
+const actualRestore = module.exports.restore;
+module.exports.restore = async (source, destination) => {
+  const summary = await actualRestore(source, destination);
+  await require("node:fs/promises").writeFile(module.exports.layout(destination).db, "{}");
+  return summary;
+};
+`);
   await fs.copyFile(path.join(__dirname, "../scripts/release-backup.js"), path.join(root, "scripts/release-backup.js"));
   await fs.copyFile(path.join(__dirname, "../scripts/deploy-release.sh"), path.join(root, "scripts/deploy-release.sh"));
   await fs.writeFile(path.join(root, "scripts/install-notes-converter.sh"),
@@ -148,6 +156,7 @@ if (args.some(arg => arg.endsWith('/api/health'))) {
 test("deployment backs up private data before installing the exact release and retains every source record", async (t) => {
   const d = await deployment(t), result = d.run();
   assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Isolated release restore verified before code switch/);
   assert.equal(d.git("rev-parse", "HEAD"), d.target);
   assert.equal(await fs.readFile(path.join(d.root, "node_modules/candidate-marker"), "utf8"), "installed");
   assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), d.data);
@@ -338,4 +347,20 @@ test("failed probe cannot restart the predecessor over an unconfirmed candidate"
   assert.equal((await fs.readFile(d.log,"utf8")).split("restart studybridge").length - 1, 1);
   assert.equal(await fs.readFile(path.join(d.root,".study-transition/release"),"utf8"), d.target);
   assert.ok(JSON.parse(await fs.readFile(path.join(d.root,".data/database.json"),"utf8")).users.alice.savedDuringRelease);
+});
+
+test("a corrupted rehearsal copy prevents installation and preserves the original snapshot and service", async t => {
+  const d = await deployment(t, { corruptRestore: true });
+  const result = d.run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Release backup failed/);
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), d.data);
+  assert.equal(await fs.readFile(path.join(d.root, ".env"), "utf8"), "SESSION_SECRET=fixture-only\n");
+  assert.equal(await fs.readFile(path.join(d.root, "node_modules/previous-marker"), "utf8"), "installed");
+  const entries = await fs.readdir(d.backupRoot);
+  assert.equal(entries.length, 1);
+  assert.equal(await fs.readFile(path.join(d.backupRoot, entries[0], "database.json"), "utf8"), d.data);
+  assert.match(await fs.readFile(d.log, "utf8"), /stop studybridge[\s\S]*restart studybridge --update-env/);
+  await d.assertResumed();
 });

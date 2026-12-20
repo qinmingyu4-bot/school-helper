@@ -112,25 +112,49 @@ async function backupRelease({ root, directory, env, previousCommit, targetCommi
   return manifest;
 }
 
+// Restore outside both live data and the retained release snapshot. The
+// calling shell owns the empty private parent and removes it even on timeout.
+async function verifyReleaseCopy(directory, privateParent, manifest) {
+  const { restore, layout } = require("../lib/local-backup");
+  const restored = path.join(privateParent, "restored");
+  const summary = await restore(directory, restored);
+  const copy = await fs.readFile(layout(restored).db);
+  if (hash(copy) !== manifest.files[0].sha256 ||
+      summary.materials !== manifest.materialFiles.length ||
+      summary.creative !== manifest.creativeInventory.length ||
+      !require("node:util").isDeepStrictEqual(JSON.parse(copy), JSON.parse(await fs.readFile(manifest.databaseFile, "utf8")))) {
+    throw new Error("Isolated release restore does not match the stopped writer.");
+  }
+  console.log("Isolated release restore verified before code switch.");
+}
+
 async function main() {
   process.umask(0o077);
-  const [root, directory, previousCommit, targetCommit, phase] = process.argv.slice(2);
+  const [root, directory, previousCommit, targetCommit, phase, rehearsal] = process.argv.slice(2);
   if (!root || !directory || !/^[a-f0-9]{40}$/.test(previousCommit || "") || !/^[a-f0-9]{40}$/.test(targetCommit || "")) throw new Error("Invalid release backup arguments.");
   const apps = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", timeout: 10000, maxBuffer: 8 * 1024 * 1024 }));
   const app = apps.find((entry) => entry.name === "studybridge");
   if (!app || path.resolve(app.pm2_env.pm_cwd) !== path.resolve(root)) throw new Error("Unexpected application working directory.");
   const config = await fs.readFile(path.join(root, ".env"), "utf8").catch((error) => { if (error.code === "ENOENT") return ""; throw error; });
   const env = fileEnvironment(config, { ...app.pm2_env, ...app.pm2_env.env });
-  if (phase === "--preflight") {
+  if (phase === "--preflight" || phase === "--preflight-restore") {
+    if (phase === "--preflight-restore" && (env.STUDYBRIDGE_DB || "local") !== "local") throw new Error("Local recovery required.");
     const parent = await validateDestination(root, path.resolve(directory), env);
     await fs.access(parent, require("node:fs").constants.W_OK);
     if ((env.STUDYBRIDGE_DB || "local") === "local") {
-      await require("../lib/local-backup").preflight(path.resolve(root, env.LOCAL_DB_FILE || ".data/studybridge.json"), parent);
+      await require("../lib/local-backup").preflight(path.resolve(root, env.LOCAL_DB_FILE || ".data/studybridge.json"), parent, { rehearse: phase === "--preflight-restore" });
     } else if (env.STUDYBRIDGE_DB !== "dynamodb") throw new Error("Unknown database mode.");
     return;
   }
-  if (phase) throw new Error("Unknown phase.");
+  if (phase && phase !== "--restore-check") throw new Error("Unknown phase.");
+  if (phase) {
+    const stat = await fs.lstat(rehearsal);
+    if (!stat.isDirectory() || (stat.mode & 0o077) || await fs.realpath(rehearsal) === await fs.realpath(directory) ||
+        await fs.realpath(path.dirname(rehearsal)) !== await fs.realpath(path.dirname(directory)) ||
+        (await fs.readdir(rehearsal)).length) throw new Error("Expected an empty private sibling.");
+  }
   const manifest = await backupRelease({ root, directory, env, previousCommit, targetCommit });
+  if (phase) await verifyReleaseCopy(directory, rehearsal, manifest);
   console.log(`Verified ${manifest.mode} release backup; private files remain on the server.`);
 }
 

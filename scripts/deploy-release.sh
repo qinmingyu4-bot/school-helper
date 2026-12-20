@@ -31,6 +31,7 @@ git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,job-status,d
 }
 staging="$(mktemp -d "$PWD/.studybridge-deploy.XXXXXXXX")"
 backup=""
+rehearsal=""
 restore_needed=0
 dependencies_changed=0
 push_config_changed=0
@@ -40,6 +41,7 @@ held=0
 recover() {
   result=$?
   trap - EXIT
+  if [ -n "$rehearsal" ]; then rm -rf -- "$rehearsal" || echo "Private restore cleanup needs attention." >&2; fi
   if [ "$result" -ne 0 ] && [ "$restore_needed" -eq 1 ]; then
     echo "Release failed; restoring previous application code without restoring or deleting user data."
     if [ "$candidate_started" -eq 1 ]; then
@@ -93,7 +95,7 @@ test -z "$(git status --porcelain --untracked-files=no)"
 backup_root="${STUDYBRIDGE_RELEASE_BACKUP_ROOT:-$HOME/studybridge-release-backups}"
 # Fail while still serving traffic if local files or available space are inadequate.
 backup_tool="$staging/candidate/scripts/release-backup.js"
-node "$backup_tool" "$PWD" "$backup_root" "$previous" "$target" --preflight
+node "$backup_tool" "$PWD" "$backup_root" "$previous" "$target" --preflight-restore
 node "$staging/candidate/scripts/study-transition.js" hold "$PWD" "$target"
 held=1
 mkdir -p "$backup_root"
@@ -110,13 +112,16 @@ if ! node "$staging/candidate/scripts/study-transition.js" stop "$PWD" "$target"
 fi
 restore_needed=1
 # A stalled copy must trigger the existing EXIT recovery before installing code.
-node - "$backup_tool" "$PWD" "$backup" "$previous" "$target" <<'BACKUP'
+rehearsal="$(mktemp -d "$backup_root/.restore-check.XXXXXXXX")"
+node - "$backup_tool" "$PWD" "$backup" "$previous" "$target" --restore-check "$rehearsal" <<'BACKUP'
 const { spawnSync } = require("node:child_process");
 const result = spawnSync(process.execPath, process.argv.slice(2), {
   timeout: 120000, killSignal: "SIGKILL", stdio: ["ignore", "inherit", "inherit"]
 });
 if (result.error || result.status !== 0) process.exit(1);
 BACKUP
+rm -rf -- "$rehearsal"
+rehearsal=""
 if [ "$mode" = "--rollback" ]; then
   git switch --detach "$target"
 else

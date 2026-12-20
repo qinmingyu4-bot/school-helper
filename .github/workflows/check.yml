@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  baseline:
+  safety:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -13,40 +13,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: b68e766f3e0ce1fa1e9f5cd416c24f491f76d8c1
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Compare the three baseline trees and reproduce risk conditions without changing refs
+      - name: Verify backup and recovery, including a corrupted restore copy
         run: |
           set -euo pipefail
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          test "$(git rev-parse origin/codex/private-beta)" = "39a326ea14d3195cee3aee73807dcc5471046479"
-          git merge-base --is-ancestor origin/main HEAD
-          git diff --exit-code origin/main HEAD -- releases/beta-updates.json scripts/check-release-policy.py
-          python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
-          flags=0
-          git merge-tree --write-tree --name-only HEAD origin/codex/private-beta > "$RUNNER_TEMP/integration" || flags=$?
-          test "$flags" -le 1
-          echo "SB32 MERGETREE $flags"
-          sed -n '2,/^$/p' "$RUNNER_TEMP/integration" | grep -v '^$' | cut -c1-131 | sed 's/^/SB32 CONFLICT /' || true
-          for old in 202584b30a379cd677bd7bd52db96dcd57f585f9 f698b9fc903501be05c0e616b9dfe37334c739cf c2029da6a6f5b2ff07967689743cb8605f7db4f5 ff87585f2e374f43c312ba7a09d52d94d89a5345; do
-            n=$(git diff --name-only "$old" HEAD -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js | wc -l)
-            echo SB32 PROTECTED "$old" "$n"
-          done
-          git ls-files tests/browser '*.test.js' | grep -Ei 'privacy|nginx|polic|verif|backu|billing|stripe|privacy|payment|spreadsheet|sheet|office|excel|releas|notes|promotion|deploy' | sed 's/^/SB32 FILE /'
-          git grep -lE 'no real charges|不收取真实费用|Test subscriptions|测试订阅|test flows only' -- public tests | sed 's/^/SB32 NOTICE /'
-          git grep -l 'stripe' -- lib/*.js | sed 's/^/SB32 BILLING /'
-          git grep -n -E 'real Nginx negotiates HTTP/2|^test\(' -- tests/study-upload*.test.js tests/request-trace.test.js tests/study-job-partial-resume.test.js tests/study-job-isolation.test.js tests/ai-costs.test.js tests/study-drafts.test.js tests/office-study.test.js tests/study-job-dedup.test.js | sed 's/^/SB32 CASE /'
-          node --test tests/module-map.test.js
-          sed -i '/^| R16 |/d' docs/module-map.md
-          if node --test tests/module-map.test.js >"$RUNNER_TEMP/probe"; then echo 'SB32 gap: R16 removal not detected'; else echo 'SB32 R16 protected'; fi
-          git restore -- docs/module-map.md
-          git diff --exit-code
-          npm audit --omit=dev --json > "$RUNNER_TEMP/audit.json" || test "$?" = 1
-          node <<'NODE'
-          const a=require(process.env.RUNNER_TEMP+'/audit.json')
-          for(const [name,x] of Object.entries(a.vulnerabilities)) console.log('SB32 DEPS',name,x.severity,x.isDirect,x.nodes.map(n=>require('./'+n+'/package.json').version),x.via.map(v=>v.name||v),x.fixAvailable)
-          NODE
+          bash -n scripts/deploy-release.sh
+          node --test tests/deployment.test.js tests/release-backup.test.js tests/local-backup.test.js tests/backup-*.test.js tests/service-drain.test.js tests/study-transition.test.js

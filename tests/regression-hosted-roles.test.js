@@ -116,6 +116,43 @@ async function replay(t) {
     return cookies(res).slice(0,2);
   }
   await enter(student);
+  await t.test("hosted beta exits revoke only the active private session and wait for explicit re-entry", async () => {
+    const cleared = out => {
+      const values = out.headers["set-cookie"];
+      assert.equal(values.length, 2);
+      assert.deepEqual(cookies(out).sort(), ["__Host-sb_beta_access=", "sb_beta_session="]);
+      for (const value of values) assert.match(value, /Max-Age=0/);
+    };
+    const current = cookie => request(beta,"/api/me",{cookie});
+    const first = (await enter(helper)).join("; ");
+    assert.equal((await current(first)).status,200);
+    const blocked = await request(beta,"/beta/leave",{cookie:first,method:"POST",headers:{origin:mainOrigin}});
+    assert.equal(blocked.status,403);
+    assert.equal((await current(first)).status,200);
+    const apiExit = await request(beta,"/api/auth/logout",{cookie:first,method:"POST"});
+    assert.equal(apiExit.status,200);
+    assert.equal(apiExit.data.betaSignedOut,true);
+    cleared(apiExit);
+    assert.equal((await current(first)).status,401);
+    const signedOut = await request(beta,"/beta/signed-out");
+    assert.equal(signedOut.status,200);
+    assert.equal(signedOut.headers.location,undefined);
+    assert.equal(signedOut.headers["cache-control"],"private, no-store");
+    const second = (await enter(helper)).join("; ");
+    assert.equal((await current(second)).status,200);
+    const formExit = await request(beta,"/beta/leave",{cookie:second,method:"POST"});
+    assert.equal(formExit.status,303);
+    assert.equal(formExit.headers.location,"/beta/signed-out");
+    cleared(formExit);
+    assert.equal((await current(second)).status,401);
+    assert.equal((await request(main,"/api/me",{cookie:helper})).status,200);
+    const ordinary = await login("student");
+    const result = await request(main,"/api/auth/logout",{cookie:ordinary,method:"POST"});
+    assert.equal(result.status,200);
+    assert.equal(result.data.betaSignedOut,undefined);
+    assert.deepEqual(cookies(result),["sb_session="]);
+    assert.equal((await request(main,"/api/me",{cookie:ordinary})).status,401);
+  });
   const [ticket,session] = await enter(helper);
   const [ownerTicket,ownerSession] = await enter(owner);
   const cookie = ticket+"; "+session;

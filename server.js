@@ -200,6 +200,7 @@ const betaOrigin = process.env.NODE_ENV === "test" && process.env.BETA_PREVIEW_O
   ? new URL(process.env.BETA_PREVIEW_ORIGIN).origin : "https://beta.studybridge.ink";
 const lookupBetaAccess = privateBeta ? betaRoleLookup() : null;
 const betaGate = privateBeta ? require("./lib/private-beta").createBetaGate({
+  endSession,
   openMainSession: hostedBeta ? openMainBetaSession : null, openWechatSession: hostedBeta ? openWechatBetaSession : null, lookupAccess: lookupBetaAccess, syncAccount: hostedBeta ? syncBetaAccount : null, issueEmailCode, verifyEmailCode
 }) : null;
 const maxJsonBytes = 32 * 1024 * 1024;
@@ -871,6 +872,15 @@ async function currentUser(req) {
   if (aiUsage.context.getStore()) aiUsage.context.getStore().userId = account.id;
   const paidMembershipExpiresAt = hostedBeta ? null : await alipay.entitlement(account.id);
   return { user: withEffectiveRole({ ...account, paidMembershipExpiresAt }, req.betaAccess), tokenHash, session };
+}
+
+async function endSession(req) {
+  const auth = await currentUser(req);
+  if (!auth) return;
+  await db.deleteSession(auth.tokenHash);
+  for (const client of classmateStreams.get(auth.user.id) || []) {
+    if (client.tokenHash === auth.tokenHash) client.res.end();
+  }
 }
 
 async function requireUser(req, res) {
@@ -2766,13 +2776,9 @@ async function routeApi(req, res) {
   }
 
   if (url.pathname === "/api/auth/logout" && method === "POST") {
-    const auth = await currentUser(req);
-    if (auth) {
-      await db.deleteSession(auth.tokenHash);
-      for (const client of classmateStreams.get(auth.user.id) || []) {
-        if (client.tokenHash === auth.tokenHash) client.res.end();
-      }
-    }
+    await endSession(req);
+    if (req.clearBetaAccessCookie) return sendJson(res, 200, { ok: true, betaSignedOut: true },
+      { "set-cookie": [clearSessionCookie(), req.clearBetaAccessCookie] });
     return sendJson(res, 200, { ok: true }, { "set-cookie": clearSessionCookie() });
   }
 

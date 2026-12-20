@@ -106,3 +106,20 @@ test('workspace sign-in requires the same account on a subsequent request', asyn
   h.context.api = async () => ({ user: { id: 'bob' } });
   await assert.rejects(h.context.confirmWorkspaceSession('alice'), /登录状态已变更/);
 });
+
+test("hosted logout clears all local drafts before settling on the beta signed-out page", async () => {
+  const h = harness("logout");
+  h.context.api = async (pathname, options) => {
+    assert.equal(pathname, "/api/auth/logout");
+    assert.equal(options.method, "POST");
+    h.calls.push("confirmed");
+    return { ok: true, betaSignedOut: true };
+  };
+  assert.equal(await h.run(), true);
+  assert.equal(h.calls[0], "confirmed");
+  assert.ok(h.calls.includes("clearStudyDrafts") && h.calls.includes("clearTasks"));
+  assert.equal(h.context.studyHistoryCache.size, 0);
+  assert.equal(h.context.classmatePendingMessages.size, 0);
+  assert.equal(h.context.emailDraft.kept, undefined);
+  assert.equal(h.calls.at(-1), "/beta/signed-out");
+});

@@ -53,3 +53,28 @@ test("Dynamo seeds both courses and all documents in one conditional transaction
   assert.equal(write.filter(item=>item.Put.Item.type.S==="course").length,2);
   assert.equal(write.filter(item=>item.Put.Item.type.S==="document").length,6);
 });
+
+test("private compatible readers preserve both seeding markers and permanent deletions on reopen", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sb-beta-samples-"));
+  t.after(() => fs.rm(dir,{ recursive:true, force:true }));
+  function open() {
+    const db = new StudyBridgeDatabase();
+    db.dynamo = null;
+    db.local.file = path.join(dir, "db.json");
+    return db;
+  }
+  let db = open();
+  await db.local.write(s => Object.assign(s.users, {
+    old: {id:"old",betaSampleCoursesAdded:true}, newer: {id:"newer"}
+  }));
+  await ensureSampleCourses(db, "old");
+  assert.equal((await db.listCourses("old")).length, 0);
+  await ensureSampleCourses(db, "newer");
+  const [remove,keep] = await db.listCourses("newer");
+  await db.deleteCourse("newer",remove.id);
+  db = open();
+  await Promise.all(["old","newer"].map(id => ensureSampleCourses(db,id)));
+  assert.equal((await db.listCourses("old")).length, 0);
+  assert.deepEqual((await db.listCourses("newer")).map(c => c.id), [keep.id]);
+  assert.equal((await sampleChatFiles(db,"newer",keep)).length, 3);
+});

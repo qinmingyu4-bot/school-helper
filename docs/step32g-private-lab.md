@@ -2,6 +2,8 @@
 
 No deployment authorization. Do not switch this build with any public release, or give private assets to a public site. Use the private-only pair and a new authorized checkpoint. Real access state, sample course history, authorization, recovery and external settings remain on hold. The lab contains no live credentials or hosted state. The offline checkpoint cannot perform a live save. Reconcile the actual private deployment and backup process before requesting activation.
 
+Synthetic rollback ancestor 83823eeb829fb00f97bd3bda3521b651274c69f5. Compared to the public candidate fb6e3b095c54fee967d4f1fd964af334636371f9. Historical source information follows.
+
 # Isolated private compatibility build
 
 Do not publish or merge this tree to main. Compared with 548a927a49925e8e364919128ef2e02607dc8a05. The release catalog and task fingerprint in this tree are private only. Never pair this checkout with the release fallback. Uses the same storage-preserving recovery checks. No status records or account data included.

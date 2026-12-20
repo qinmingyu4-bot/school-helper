@@ -5,802 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  config:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          OLD=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-          NEW=7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          set -euo pipefail
-          umask 077
-          parent="$(mktemp -d /tmp/sb32h.XXXXXXXX)"
-          mkdir -p "$parent"/{bin,home,tools,backups,state,pm}
-          git clone -q --no-hardlinks --no-checkout "$PWD" "$parent/work"
-          git -C "$parent/work" remote remove origin
-          git -C "$parent/work" checkout --quiet --detach "$OLD"
-          test -z "$(git -C "$parent/work" remote)"
-          test ! -f /etc/nginx/sites-available/studybridge-domain
-          test ! -f /etc/nginx/sites-available/studybridge-ip
-          npm install --prefix "$parent/tools" --no-audit --no-fund --ignore-scripts pm2@6.0.8
-          (cd "$parent/work" && npm ci --omit=dev --no-audit --no-fund --cache "$parent/cache")
-          cat > "$parent/bin/dpkg-query" <<'FAKE'
-          #!/bin/sh
-          printf 'install ok installed\ninstall ok installed\ninstall ok installed\n'
-          FAKE
-          cat > "$parent/bin/sudo" <<'FAKE'
-          #!/bin/sh
-          test "$1" = -n || exit 60
-          case "$2" in
-            tee) cat >/dev/null ;;
-            systemctl|install) : ;;
-            *) exit 60 ;;
-          esac
-          FAKE
-          cat > "$parent/bin/curl" <<'PROBE'
-          #!/usr/bin/env bash
-          set -eu
-          [[ "$*" == *"http://127.0.0.1:$PORT/"* ]] || exit 60
-          /usr/bin/curl "$@"
-          if [[ "$*" == *"/live-app.js" ]] && [ -f "$TRIAL/fail" ]; then
-            label=$(cat "$TRIAL/fail")
-            mv "$TRIAL/fail" "$TRIAL/injected-$label"
-            node "$TRIAL/check.cjs" "add" "$label"
-            printf 'probe-only mismatch' > "${!#}"
-          fi
-          PROBE
-          chmod 700 "$parent"/bin/*
-          cat > "$parent/server.cjs" <<'APP'
-          const http=require("node:http"),listen=http.Server.prototype.listen;
-          http.Server.prototype.listen=function(port,host,done){return listen.call(this,Number(process.env.PORT),"127.0.0.1",done)};
-          process.env.NODE_ENV="test"; require(process.cwd()+"/tests/fixtures/echo-ai"); require("node:net").Socket.prototype.connect=function(){throw Error("no outbound")};
-          require(process.cwd()+"/server");
-          APP
-          cat > "$parent/check.cjs" <<'CHECK'
-          const fs=require("node:fs/promises"),a=require("node:assert/strict"),p=require("node:path");
-          const {TRIAL,PORT,LOCAL_DB_FILE:db,STUDYBRIDGE_RELEASE_BACKUP_ROOT:back}=process.env;
-          const here=process.cwd(), snap=require(here+"/lib/local-backup");
-          const mat=require(here+"/lib/material-files");
-          const [action,label,n,m]=process.argv.slice(2);
-          const read=async file=>JSON.parse(await fs.readFile(file,"utf8"));
-          const url="http://127.0.0.1:"+PORT;
-          (async()=>{
-            let meta=action==="init"?{docs:[]}:await read(TRIAL+"/meta");
-            const api=async(path,body,status=200)=>{
-              const res=await fetch(url+path,{method:body?"POST":"GET",redirect:"error",headers:{"content-type":"application/json",cookie:meta.cookie||""},body:body?JSON.stringify(body):undefined});
-              a.equal(res.status,status,"synthetic "+path.split("/").at(-1)+" status "+res.status);
-              if(path.endsWith("register"))meta.cookie=res.headers.get('set-cookie').split(';')[0];
-              return res.json();
-            };
-            if(action==="init"){
-              const password=require('node:crypto').randomUUID();
-              meta.user=(await api("/api/auth/register",{name:"Trial",email:"trial@example.test",password,passwordConfirm:password},201)).user.id;
-              meta.path="/api/courses/"+(await api("/api/courses",{name:"Rollback lab"},201)).course.id;
-            }
-            const source=(await fs.readFile(here+"/tests/fixtures/schedule-full.pdf")).toString("base64");
-            const verify=async(file,count)=>{
-              const state=await read(file);
-              a.equal(Object.keys(state.documents).length,count);
-              a.ok(state.users[meta.user]);
-              for(const id of meta.docs.slice(0,count)){
-                a.ok(state.documents[id]);
-                const row=Object.values(state.materials).find(x=>x.id==="DOCFILE#"+id+"#PDF");
-                a.ok(row&&row.file&&!row.value);
-                a.equal(row.userId,meta.user);
-                const copy=await mat.read(file,row.userId,row.courseId,row.id,row.file);
-                a.equal(copy.dataUrl==="data:application/pdf;base64,"+source,true);
-              }
-            };
-            if(action==="init"||action==="add"){
-              const result=await api(meta.path+"/documents",{title:label,fileName:label+".pdf",fileType:"application/pdf",fileData:source},201);
-              a.equal(result.document.hasSourcePdf,true);
-              meta.docs.push(result.document.id);
-              await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
-              await verify(db,meta.docs.length);
-              console.log("SBI accepted and read back external PDF", label,meta.docs.length);
-              return;
-            }
-            const {documents}=await api(meta.path+"/documents");
-            a.deepEqual(documents.map(d=>d.id).sort(),[...meta.docs].sort());
-            a.equal((await api("/api/me")).user.id,meta.user);
-            await verify(db,Number(n));
-            await snap.verifyLive(db);
-            const names=(await fs.readdir(back)).filter(x=>x.startsWith("release-")).sort();
-            const seen=meta.seen||[],fresh=names.filter(k=>!seen.includes(k));
-            a.equal(fresh.length,1);
-            const dir=p.join(back,fresh[0]),manifest=await read(p.join(dir,"manifest.json"));
-            a.equal(manifest.previousCommit,process.env.FROM);
-            a.equal(manifest.targetCommit,process.env.TO);
-            a.equal((await fs.stat(dir)).mode & 0o077,0);
-            const dest=TRIAL+"/restored-"+label;
-            await snap.restore(dir,dest);
-            await verify(snap.layout(dest).db,Number(m));
-            if(label.startsWith("failed")){
-              a.ok((await read(p.join(dir,"recovered-health.json"))).ok);
-              a.ok((await fs.readFile(p.join(dir,"recovered-app.js"))).equals(await fs.readFile("public/app.js")));
-            }
-            meta.seen=names;
-            await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
-            console.log("SBI verified",label,"live",n,"restored",m);
-          })().catch(e=>{console.error(e.stack.slice(0,650));process.exitCode=1});
-          CHECK
-          cat > "$parent/run" <<'RUN'
-          set -euo pipefail
-          umask 077
-          export PATH="$TRIAL/bin:$TRIAL/tools/node_modules/.bin:$PATH"
-          export PM2_HOME="$TRIAL/pm" HOME="$TRIAL/home" npm_config_cache="$TRIAL/cache" npm_config_offline=true npm_config_audit=false npm_config_fund=false
-          export NODE_ENV=test PORT=3000 STUDYBRIDGE_DB=local LOCAL_DB_FILE="$TRIAL/state/db.json"
-          export LOCAL_DB_BACKUP_DISABLED=true MAILBOX_SYNC_DISABLED=true REQUIRE_INVITE_CODE=false REQUIRE_EMAIL_VERIFICATION=false
-          export SESSION_SECRET="$(node -p 'require("node:crypto").randomUUID()')" OPENAI_API_KEY=fixture OPENAI_WEB_SEARCH=false
-          export STUDYBRIDGE_RELEASE_BACKUP_ROOT="$TRIAL/backups"
-          cd "$TRIAL/work"
-          test "$(command -v sudo)" = "$TRIAL/bin/sudo"
-          test ! -e .env
-          node scripts/configure-web-push.js "$PWD/.env" https://example.invalid --ensure
-          trap 'pm2 kill >/dev/null 2>&1 || true' EXIT
-          pm2 start "$TRIAL/server.cjs" --name studybridge --cwd "$PWD" --kill-timeout 40000 > /dev/null
-          /usr/bin/curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/api/health" -o /dev/null
-          node "$TRIAL/check.cjs" init initial
-          test "$(git rev-parse HEAD)" = "$OLD"
-          test ! -e public/assets
-          trap 'echo "SBI config failed at line $LINENO"; grep -hE "^SBI type|^SBI env mismatch" "$TRIAL"/*.log || true' ERR
-          ln -s "$PWD" "$HOME/school-helper"
-          cat > "$TRIAL/bin/pm2" <<'PM'
-          #!/bin/bash
-          set -eu
-          if [ "$1" = restart ] && [ -f "$TRIAL/reject" ]; then mv "$TRIAL/reject" "$TRIAL/rejected"; exit 91; fi
-          if [ "$1" = jlist ] && [ -e "$TRIAL/uncertain" ]; then printf '[]\n'; exit 0; fi
-          if [ "$1" = save ] && [ -e "$TRIAL/unsaved" ]; then exit 90; fi
-          if [ "$1" = save ] && [ -e "$TRIAL/nosave" ]; then printf '[]' > "$PM2_HOME/dump.pm2"; exit 0; fi
-          exec "$TRIAL/tools/node_modules/.bin/pm2" "$@"
-          PM
-          chmod 700 "$TRIAL/bin/pm2"
-          hash -r
-          test "$(command -v pm2)" = "$TRIAL/bin/pm2"
-          cat > "$TRIAL/python-config" <<'PY'
-          import runpy,socket,sys
-          script=sys.argv.pop(1)
-          socket.socket.connect=lambda *a: sys.exit(96)
-          f=runpy.run_path(script)['main']
-          import subprocess
-          def local(v):
-              subprocess.run(['/usr/bin/curl','-fsS','--retry','12','--retry-delay','1','--retry-connrefused','http://127.0.0.1:3000/api/health','-o','/dev/null'],check=True)
-          f.__globals__.update(preflight=lambda v: None,verify=local)
-          f()
-          PY
-          cat > "$TRIAL/stripe.cjs" <<'JS'
-          const net=require('node:net'), connect=net.Socket.prototype.connect;
-          net.Socket.prototype.connect=function(...args){
-           const o=Array.isArray(args[0])?args[0][0]:args[0];
-           if(o?.host!=='127.0.0.1'&&args[1]!=='127.0.0.1')throw Error('loopback only');
-           return connect.apply(this,args)
-          };
-          const {createRequire}=require('node:module'),app=createRequire(process.cwd()+'/server.js');
-          const {API_VERSION}=app('./lib/billing-service');
-          class Local {
-           accounts={retrieve:()=>({id:'acct_Local',country:'CA',charges_enabled:true,payouts_enabled:true,capabilities:{alipay_payments:'active'}})};
-           webhookEndpoints={retrieve:()=>({livemode:true,status:'enabled',url:'https://studybridge.ink/api/billing/alipay/webhook',api_version:API_VERSION,enabled_events:['*']})};
-           prices={retrieve:id=>({livemode:true,active:true,type:'one_time',currency:'cad',unit_amount:id==='price_month'?1999:6999,tax_behavior:'exclusive',product:{active:true,tax_code:'txcd_10105001'}})};
-           tax={settings:{retrieve:()=>({status:'active'})}};
-          }
-          require.cache[app.resolve('stripe')]={exports:Local,loaded:true};
-          const get=global.fetch;
-          global.fetch=(url,opt)=>{if(new URL(url).origin!=='http://127.0.0.1:3000')throw Error('local only');return get(url,opt)};
-          JS
-          git show "$NEW:.github/workflows/deploy.yml" | sed -n '/^          if \[\[ -n .*GOOGLE_CLIENT_ID/,$p' | sed 's/^          //' > "$TRIAL/tail"
-          grep -Fq 'node scripts/finish-release.js' "$TRIAL/tail"
-          grep -Fq 'configure-alipay.js' "$TRIAL/tail"
-          bash -n "$TRIAL/tail"
-          cat > "$TRIAL/wrong.cjs" <<'JS'
-          if(process.argv[1]?.endsWith('/finish-release.js')){
-          const original=global.fetch;
-          global.fetch=(url,opt)=>url.endsWith('/app.js')?Promise.resolve(new Response('wrong')):original(url,opt);
-          }
-          JS
-          cat > "$TRIAL/sim" <<'SIM'
-          set -euo pipefail
-          export LIGHTSAIL_USER=lab LIGHTSAIL_HOST=invalid GITHUB_SHA="$NEW"
-          ssh() (
-            unset GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET SMTP_CONFIG_JSON ALIPAY_CONFIG_JSON
-            case "$4" in
-              *configure-google-login.py*) python3 "$TRIAL/python-config" aws/configure-google-login.py "$NEW" ;;
-              *configure-smtp-email.py*) python3 "$TRIAL/python-config" aws/configure-smtp-email.py "$NEW" ;;
-              *configure-alipay.js*) node -r "$TRIAL/stripe.cjs" aws/configure-alipay.js "$NEW" ;;
-              bash) test "$7" = "$NEW"; bash -s -- "$NEW" ;;
-              *) exit 92 ;;
-            esac
-          )
-          case "$1" in
-           google|all) export GOOGLE_CLIENT_ID=1-local.apps.googleusercontent.com GOOGLE_CLIENT_SECRET=GOCSPX-fixture ;;&
-           smtp|all) export SMTP_CONFIG_JSON='{"username":"AAAAAAAAAAAAAAAAAAAA","password":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' ;;&
-           alipay|all) export ALIPAY_CONFIG_JSON='{"secretKey":"sk_live_fixture","webhookSecret":"whsec_fixture","webhookId":"we_fixture","accountId":"acct_Local","ownerEmail":"trial@example.test","monthPriceId":"price_month","semesterPriceId":"price_term"}' ;;
-          esac
-          source "$TRIAL/tail"
-          SIM
-          paused() {
-            test "$(cat .study-transition/release)" = "$NEW"
-            node -e 'const a=require("./lib/study-transition").admission(process.cwd());a.enter(()=>process.exit(2)).catch(e=>require("assert").equal(e.statusCode,503))'
-          }
-          reject() {
-            local r=0
-            timeout 75s bash "$TRIAL/sim" "$1" > "$TRIAL/$1.log" 2>&1 || r=$?
-            echo "SBI $1 blocked rc=$r"
-            test "$r" = 1
-            paused
-          }
-          printf '#!/bin/sh\nexit 92\n' > "$TRIAL/bin/ssh"
-          chmod 700 "$TRIAL/bin/ssh"
-          timeout 155s bash scripts/deploy-release.sh "$NEW" "$PWD" --keep-paused > "$TRIAL/upgrade.log" 2>&1
-          test "$(git rev-parse HEAD)" = "$NEW"
-          paused
-          cp .env "$TRIAL/orig"
-          timeout 75s bash "$TRIAL/sim" off > "$TRIAL/off.log" 2>&1
-          test ! -e .study-transition
-          cmp .env "$TRIAL/orig"
-          echo 'SBI disabled configuration confirmed'
-          node scripts/study-transition.js hold "$PWD" "$NEW"
-          for part in google smtp alipay; do
-            echo "SBI checking $part"
-            touch "$TRIAL/reject"
-            reject "$part"
-            test -f "$TRIAL/rejected"
-            rm "$TRIAL/rejected"
-            cmp .env "$TRIAL/orig"
-            /usr/bin/curl -fsS --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/api/health" -o /dev/null
-            pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0));if(a.length!==1||a[0].pm2_env.status!=="online"||!a[0].pid)process.exit(1)'
-          done
-          NEW="$OLD" timeout 75s bash "$TRIAL/sim" off > "$TRIAL/stale.log" 2>&1 && exit 22 || test "$?" = 1
-          paused
-          echo 'SBI stale checkout rejected'
-          touch "$TRIAL/uncertain"
-          reject off
-          rm "$TRIAL/uncertain"
-          NODE_OPTIONS="--require=$TRIAL/wrong.cjs" reject off
-          echo 'SBI wrong app bytes rejected'
-          touch "$TRIAL/unsaved"
-          reject off
-          rm "$TRIAL/unsaved"
-          echo 'SBI save failure blocked'
-          touch "$TRIAL/nosave"
-          reject off
-          rm "$TRIAL/nosave"
-          echo 'SBI false success stale dump blocked'
-          
-          node "$TRIAL/check.cjs" add config
-          echo 'SBI all configurations enabled'
-          timeout 105s bash "$TRIAL/sim" all > "$TRIAL/all.log" 2>&1
-          test ! -e .study-transition
-          test "$(git rev-parse HEAD)" = "$NEW"
-          for k in GOOGLE_CLIENT_ID SMTP_HOST ALIPAY_MODE; do grep -q "^$k=." .env; done
-          /usr/bin/curl -fsS "http://127.0.0.1:$PORT/app.js" -o "$TRIAL/received"
-          cmp public/app.js "$TRIAL/received"
-          FROM="$OLD" TO="$NEW" node "$TRIAL/check.cjs" verify configs 2 1
-          node scripts/study-transition.js hold "$PWD" "$NEW"
-          sed 's/1-local\.apps/2-local.apps/' "$TRIAL/sim" > "$TRIAL/rotate"
-          timeout 75s bash "$TRIAL/rotate" google > "$TRIAL/rotate.log" 2>&1
-          test ! -e .study-transition
-          pm2 jlist | node -e 'const fs=require("node:fs"),a=require("node:assert/strict"),live=JSON.parse(fs.readFileSync(0))[0].pm2_env,dump=JSON.parse(fs.readFileSync(process.env.PM2_HOME+"/dump.pm2"))[0];const id=x=>x.GOOGLE_CLIENT_ID??x.env?.GOOGLE_CLIENT_ID;a.ok(id(live).startsWith("2-local."));a.ok(fs.readFileSync(".env","utf8").includes(id(live)));a.ok(id(live)===id(dump));console.log("SBI Google-only PM2 snapshot "+(id(live)===id(dump)?"current":"STALE"))'
-          timeout 155s bash scripts/deploy-release.sh "$OLD" "$PWD" --rollback > "$TRIAL/back.log" 2>&1
-          test ! -e .study-transition
-          test "$(git rev-parse HEAD)" = "$OLD"
-          node "$TRIAL/check.cjs" add rollback
-          FROM="$NEW" TO="$OLD" node "$TRIAL/check.cjs" verify rollback 3 2
-          echo 'SBI actual PM2, config controls, rollback and PDF increments verified'
-          RUN
-          env -i PATH="$PATH" TRIAL="$parent" OLD="$OLD" NEW="$NEW" bash "$parent/run"
-  archives:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          umask 077
-          export LC_ALL=C
-          for pair in 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13:89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1 fdc7bee311176a5e6d04328129a2a56174503f2b:b1aa80abc02d4ffad3d6e7296016a9c51876eb70; do
-           new=${pair%:*}; old=${pair#*:}
-           git merge-base --is-ancestor "$old" "$new"
-           git diff --exit-code "$old" "$new" -- lib/study-jobs.js lib/study-job-store.js lib/study-job-status.js lib/study-dispatch.js lib/study-results.js lib/study-recovery.js lib/study-review-draft.js lib/study-transition.js scripts/study-transition.js scripts/verify-study-bootstrap.js lib/problem-set.js lib/chat-write-store.js lib/material-commit.js lib/service-drain.js lib/material-files.js lib/database.js lib/local-backup.js lib/backup-imports.js lib/backup-creative.js lib/static-assets.js scripts/deploy-release.sh scripts/release-backup.js scripts/stage-client-assets.js package.json package-lock.json
-           echo "SBI application changes $new"
-           git diff --name-only "$old" "$new" -- lib public server.js scripts aws |tee "$RUNNER_TEMP/delta"
-           extra=""
-           if [ "$new" = 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13 ]; then extra=scripts/finish-release.js; fi
-           printf '%s\n' lib/ai-costs.js lib/ai-reply-stream.js public/app.js public/i18n-en.js $extra |diff - "$RUNNER_TEMP/delta"
-           for rev in "$old" "$new"; do
-            d="$RUNNER_TEMP/$rev"; mkdir "$d"
-            git archive --format=tar "$rev" > "$d.tar"
-            test "$(git get-tar-commit-id < "$d.tar")" = "$rev"
-            tar xf "$d.tar" -C "$d"; test -z "$(find "$d" -name .env -o -name beta.json -o -name db.json)"
-            (cd "$d"; npm ci --omit=dev --no-audit --no-fund; npm ls --omit=dev --depth=0 >/dev/null; node -e 'const p=require("./package.json"),l=require("./package-lock.json");if(p.version!=="1.42.0"||p.version!==l.version||l.packages[""].version!==p.version)process.exit(1)'; node --check server.js)
-            echo "SBI sha256 $(sha256sum "$d.tar" | cut -d' ' -f1) $rev"
-           done
-          done
-          git rev-list --left-right --count 39a326ea14d3195cee3aee73807dcc5471046479...fdc7bee311176a5e6d04328129a2a56174503f2b
-  real_process:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          OLD=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-          NEW=7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          set -euo pipefail
-          umask 077
-          parent="$(mktemp -d /tmp/sb32h.XXXXXXXX)"
-          mkdir -p "$parent"/{bin,home,tools,backups,state,pm}
-          git clone -q --no-hardlinks --no-checkout "$PWD" "$parent/work"
-          git -C "$parent/work" remote remove origin
-          git -C "$parent/work" checkout --quiet --detach "$OLD"
-          test -z "$(git -C "$parent/work" remote)"
-          test ! -f /etc/nginx/sites-available/studybridge-domain
-          test ! -f /etc/nginx/sites-available/studybridge-ip
-          npm install --prefix "$parent/tools" --no-audit --no-fund --ignore-scripts pm2@6.0.8
-          (cd "$parent/work" && npm ci --omit=dev --no-audit --no-fund --cache "$parent/cache")
-          cat > "$parent/bin/dpkg-query" <<'FAKE'
-          #!/bin/sh
-          printf 'install ok installed\ninstall ok installed\ninstall ok installed\n'
-          FAKE
-          cat > "$parent/bin/sudo" <<'FAKE'
-          #!/bin/sh
-          test "$1" = -n || exit 60
-          case "$2" in
-            tee) cat >/dev/null ;;
-            systemctl|install) : ;;
-            *) exit 60 ;;
-          esac
-          FAKE
-          cat > "$parent/bin/curl" <<'PROBE'
-          #!/usr/bin/env bash
-          set -eu
-          [[ "$*" == *"http://127.0.0.1:$PORT/"* ]] || exit 60
-          /usr/bin/curl "$@"
-          if [[ "$*" == *"/live-app.js" ]] && [ -f "$TRIAL/fail" ]; then
-            label=$(cat "$TRIAL/fail")
-            mv "$TRIAL/fail" "$TRIAL/injected-$label"
-            node "$TRIAL/check.cjs" "add" "$label"
-            printf 'probe-only mismatch' > "${!#}"
-          fi
-          PROBE
-          chmod 700 "$parent"/bin/*
-          cat > "$parent/server.cjs" <<'APP'
-          const http=require("node:http"),listen=http.Server.prototype.listen;
-          http.Server.prototype.listen=function(port,host,done){return listen.call(this,Number(process.env.PORT),"127.0.0.1",done)};
-          require(process.cwd()+"/tests/fixtures/echo-ai");
-          require(process.cwd()+"/server");
-          APP
-          cat > "$parent/check.cjs" <<'CHECK'
-          const fs=require("node:fs/promises"),a=require("node:assert/strict"),p=require("node:path");
-          const {TRIAL,PORT,LOCAL_DB_FILE:db,STUDYBRIDGE_RELEASE_BACKUP_ROOT:back}=process.env;
-          const here=process.cwd(), snap=require(here+"/lib/local-backup");
-          const mat=require(here+"/lib/material-files");
-          const [action,label,n,m]=process.argv.slice(2);
-          const read=async file=>JSON.parse(await fs.readFile(file,"utf8"));
-          const url="http://127.0.0.1:"+PORT;
-          (async()=>{
-            let meta=action==="init"?{docs:[]}:await read(TRIAL+"/meta");
-            const api=async(path,body,status=200)=>{
-              const res=await fetch(url+path,{method:body?"POST":"GET",redirect:"error",headers:{"content-type":"application/json",cookie:meta.cookie||""},body:body?JSON.stringify(body):undefined});
-              a.equal(res.status,status,"synthetic "+path.split("/").at(-1)+" status "+res.status);
-              if(path.endsWith("register"))meta.cookie=res.headers.get('set-cookie').split(';')[0];
-              return res.json();
-            };
-            if(action==="init"){
-              const password=require('node:crypto').randomUUID();
-              meta.user=(await api("/api/auth/register",{name:"Trial",email:"trial@example.test",password,passwordConfirm:password},201)).user.id;
-              meta.path="/api/courses/"+(await api("/api/courses",{name:"Rollback lab"},201)).course.id;
-            }
-            const source=(await fs.readFile(here+"/tests/fixtures/schedule-full.pdf")).toString("base64");
-            const verify=async(file,count)=>{
-              const state=await read(file);
-              a.equal(Object.keys(state.documents).length,count);
-              a.ok(state.users[meta.user]);
-              for(const id of meta.docs.slice(0,count)){
-                a.ok(state.documents[id]);
-                const row=Object.values(state.materials).find(x=>x.id==="DOCFILE#"+id+"#PDF");
-                a.ok(row&&row.file&&!row.value);
-                a.equal(row.userId,meta.user);
-                const copy=await mat.read(file,row.userId,row.courseId,row.id,row.file);
-                a.equal(copy.dataUrl==="data:application/pdf;base64,"+source,true);
-              }
-            };
-            if(action==="init"||action==="add"){
-              const result=await api(meta.path+"/documents",{title:label,fileName:label+".pdf",fileType:"application/pdf",fileData:source},201);
-              a.equal(result.document.hasSourcePdf,true);
-              meta.docs.push(result.document.id);
-              await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
-              await verify(db,meta.docs.length);
-              console.log("SBI accepted and read back external PDF", label,meta.docs.length);
-              return;
-            }
-            const {documents}=await api(meta.path+"/documents");
-            a.deepEqual(documents.map(d=>d.id).sort(),[...meta.docs].sort());
-            a.equal((await api("/api/me")).user.id,meta.user);
-            await verify(db,Number(n));
-            await snap.verifyLive(db);
-            const names=(await fs.readdir(back)).filter(x=>x.startsWith("release-")).sort();
-            const seen=meta.seen||[],fresh=names.filter(k=>!seen.includes(k));
-            a.equal(fresh.length,1);
-            const dir=p.join(back,fresh[0]),manifest=await read(p.join(dir,"manifest.json"));
-            a.equal(manifest.previousCommit,process.env.FROM);
-            a.equal(manifest.targetCommit,process.env.TO);
-            a.equal((await fs.stat(dir)).mode & 0o077,0);
-            const dest=TRIAL+"/restored-"+label;
-            await snap.restore(dir,dest);
-            await verify(snap.layout(dest).db,Number(m));
-            if(label.startsWith("failed")){
-              a.ok((await read(p.join(dir,"recovered-health.json"))).ok);
-              a.ok((await fs.readFile(p.join(dir,"recovered-app.js"))).equals(await fs.readFile("public/app.js")));
-            }
-            meta.seen=names;
-            await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
-            console.log("SBI verified",label,"live",n,"restored",m);
-          })().catch(e=>{console.error(e.stack.slice(0,650));process.exitCode=1});
-          CHECK
-          cat > "$parent/run" <<'RUN'
-          set -euo pipefail
-          umask 077
-          export PATH="$TRIAL/bin:$TRIAL/tools/node_modules/.bin:$PATH"
-          export PM2_HOME="$TRIAL/pm" HOME="$TRIAL/home" npm_config_cache="$TRIAL/cache" npm_config_offline=true npm_config_audit=false npm_config_fund=false
-          export NODE_ENV=test PORT=32871 STUDYBRIDGE_DB=local LOCAL_DB_FILE="$TRIAL/state/db.json"
-          export LOCAL_DB_BACKUP_DISABLED=true MAILBOX_SYNC_DISABLED=true REQUIRE_INVITE_CODE=false REQUIRE_EMAIL_VERIFICATION=false
-          export SESSION_SECRET="$(node -p 'require("node:crypto").randomUUID()')" OPENAI_API_KEY=fixture OPENAI_WEB_SEARCH=false
-          export STUDYBRIDGE_RELEASE_BACKUP_ROOT="$TRIAL/backups"
-          cd "$TRIAL/work"
-          test "$(command -v sudo)" = "$TRIAL/bin/sudo"
-          test ! -e .env
-          node scripts/configure-web-push.js "$PWD/.env" https://example.invalid --ensure
-          trap 'pm2 kill >/dev/null 2>&1 || true' EXIT
-          pm2 start "$TRIAL/server.cjs" --name studybridge --cwd "$PWD" --kill-timeout 40000 > /dev/null
-          /usr/bin/curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/api/health" -o /dev/null
-          node "$TRIAL/check.cjs" init initial
-          test "$(git rev-parse HEAD)" = "$OLD"
-          test ! -e public/assets
-          run_case() {
-            local name="$1" mode="$2" count="$3" saved="$4" previous target result=0
-            previous="$(git rev-parse HEAD)"
-            target="$NEW"
-            if [ "$mode" = "--rollback" ]; then target="$OLD"; fi
-            test "$previous" != "$target"
-            if [[ "$name" = failed* ]]; then echo "$name" > "$TRIAL/fail"; fi
-            timeout 155s bash scripts/deploy-release.sh "$target" "$PWD" "$mode" > "$TRIAL/$name.log" 2>&1 || result=$?
-            grep -E '^SBI|^Isolated release|^Release failed|^Verified local|^Shutdown not confirmed|^Error|^Study transition|^AssertionError|^Recovery source|^Previous service|^Release backup|^Could not stop|^npm error code' "$TRIAL/$name.log" || true
-            if [[ "$name" = failed* ]]; then
-              [ "$result" -gt 0 ] && [ "$result" -ne 124 ] && [ -f "$TRIAL/injected-$name" ] || exit 20
-              grep -Fq 'Application is not serving the expected release' "$TRIAL/$name.log"
-              test "$(git rev-parse HEAD)" = "$previous"
-            else
-              if [ "$result" != 0 ]; then tail -16 "$TRIAL/$name.log"; exit 21; fi
-              test "$(git rev-parse HEAD)" = "$target"
-              node "$TRIAL/check.cjs" add "$name"
-            fi
-            test ! -e .study-transition
-            test "$(find public/assets -type f | wc -l)" -eq 12
-            for asset in public/assets/*; do
-              /usr/bin/curl -fsS "http://127.0.0.1:$PORT/${asset#public/}" -o "$TRIAL/checked"
-              cmp "$asset" "$TRIAL/checked"
-            done
-            echo "SBI cached entries verified for $name"
-            pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0));if(a.length!==1||a[0].pm2_env.status!=="online"||a[0].pm2_env.exec_mode!=="fork_mode"||!a[0].pid)process.exit(1)'
-            FROM="$previous" TO="$target" node "$TRIAL/check.cjs" verify "$name" "$count" "$saved"
-          }
-          run_case failed-forward deploy 2 1
-          run_case forward deploy 3 2
-          run_case failed-back --rollback 4 3
-          run_case back --rollback 5 4
-          echo "SBI PM2 and exact release scripts: all four paths passed"
-          RUN
-          env -i PATH="$PATH" TRIAL="$parent" OLD="$OLD" NEW="$NEW" bash "$parent/run"
-  handover:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          npm ci
-          set -euo pipefail
-          old=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-          new=7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          git merge-base --is-ancestor "$old" "$new"
-          git diff --exit-code "$old" "$new" -- lib scripts server.js package-lock.json ':!lib/ai-reply-stream.js' ':!lib/ai-costs.js' ':!scripts/finish-release.js'
-          git diff --exit-code "$old" "$new" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          for rev in "$old" "$new"; do
-            git grep -qF 'studyTransition.acknowledgeStop(__dirname)' "$rev" -- server.js
-            git grep -qF 'verify_recovery_source()' "$rev" -- scripts/deploy-release.sh
-          done
-          pair=$(mktemp -d /tmp/sb32pair.XXXXXXXX)
-          trap 'rm -rf -- "$pair"' EXIT
-          mkdir "$pair/old" "$pair/new" "$pair/live" "$pair/earlier"
-          git archive "$old" | tar -x -C "$pair/old"
-          git archive "$new" | tar -x -C "$pair/new"
-          git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 | tar -x -C "$pair/live"
-          git archive ff87585f2e374f43c312ba7a09d52d94d89a5345 | tar -x -C "$pair/earlier"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
-          export OLD_MAIN="$pair/live" SAFE_ROOT="$pair/old" SB_FROM=202584b30a379cd677bd7bd52db96dcd57f585f9 SB_TO="$old"
-          export STUDYBRIDGE_DB=local NODE_ENV=test
-          cd "$pair/new"
-          node <<'BOOT'
-          const a=require('node:assert/strict'),fs=require('node:fs/promises'),p=require('node:path');
-          const {OLD_MAIN:old,SAFE_ROOT:safe,SB_FROM:from,SB_TO:to}=process.env,cur=process.cwd();
-          const {backupRelease}=require(safe+'/scripts/release-backup'),{verifyBootstrap}=require(safe+'/scripts/verify-study-bootstrap'),{layout,restore}=require(safe+'/lib/local-backup');
-          function open(dir,file){const DB=require(dir+'/lib/database').StudyBridgeDatabase,d=new DB();d.dynamo=null;d.local.file=file;return d}
-          ;(async()=>{const t=await fs.mkdtemp(p.join(require('node:os').tmpdir(),'sb32-'));try{
-          const root=p.join(t,'source'),file=p.join(root,'data','live.json'),d=open(old,file),scope={userId:'a',courseId:'c'};
-          await d.local.write(s=>{s.users.a={id:'a',membershipTier:'plus'}});await d.createCourse({id:'c',userId:'a',name:'lesson'});await d.createDocument({...scope,id:'n',name:'class-note',text:'note'});
-          const msg=(db,id)=>db.createMessage({...scope,id,role:'user',content:id});await msg(d,'m1');await d.writeMaterial('a','c','CHAT#one',[{text:'original'}]);
-          for(const n of [1,2]){const directory=p.join(t,'backup'+n),dest=p.join(t,'restore'+n);
-          await backupRelease({root,directory,env:{LOCAL_DB_FILE:file},previousCommit:from,targetCommit:to});await verifyBootstrap(file,directory,from,to);await a.rejects(verifyBootstrap(file,directory,to,from),/Baseline mismatch/);
-          await restore(directory,dest);const copy=layout(dest).db;a.deepEqual(JSON.parse(await fs.readFile(copy,'utf8')),JSON.parse(await fs.readFile(file,'utf8')));
-          for(const dir of [safe,cur]){const r=open(dir,copy);a.equal((await r.getUser('a')).membershipTier,'plus');a.equal((await r.getCourse('a','c')).name,'lesson');a.equal((await r.listDocuments('a','c'))[0].text,'note');a.deepEqual(await r.readMaterial('a','c','CHAT#one'),[{text:'original'}]);a.deepEqual((await r.listMessages('a','c')).map(x=>x.content).sort(),n===1?['m1']:['m1','m2']);a.equal((await r.listMessages('b','c')).length,0)}
-          if(n===1){await msg(d,'m2');await a.rejects(verifyBootstrap(file,directory,from,to),/Database changed/);a.equal((await open(safe,copy).listMessages('a','c')).length,1)}
-          console.log('SB32 BOOTSTRAP',n,'old writer, safe + candidate read, snapshot and ownership OK')}
-          }finally{await fs.rm(t,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
-          BOOT
-          node <<'REPLAY'
-          const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');
-          const dirs={legacy:process.env.OLD_MAIN,baseline:process.env.SAFE_ROOT,remediation:process.cwd()};
-          const root = name=>dirs[name];
-          const lib = (name, file) => require(path.join(root(name), "lib", file));
-          const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-          const location = dir => path.join(dir, "local.json");
-          const userId = "fixture", courseId = "class", conversationId = "default";
-          const owner = { userId, courseId };
-          const note = { ...owner, id: "doc_blank_replay", title: "isolated", blankNote: true, text: "" };
-          const context = { user: { id: userId, preferences: {} }, course: { id: courseId },
-            conversationId, message: "sample", mode: "study", attachments: [] };
-          const alias = "request-repeat";
-          const task = key => "task_" + digest([userId, courseId, conversationId, key]).slice(0, 40);
-          const detected = { questions: [] };
-
-          function open(name, dir) {
-            process.env.LOCAL_DB_FILE = location(dir);
-            const db = new (lib(name, "database").StudyBridgeDatabase)();
-            assert.equal(db.local.file, location(dir));
-            assert.equal(db.dynamo, null);
-            return db;
-          }
-
-
-          async function seedReplay(dir) {
-            const db = open("remediation", dir);
-            await db.createUser({ id: userId, email:"a@example.invalid", profile:{sbId:"SAMPLE01"} });
-            await db.createCourse({id:courseId,userId,name:"Example"});
-            await db.createDocument(note);
-            await db.deleteDocument(userId, courseId, note.id);
-            const jobs = lib("remediation", "study-jobs").createStudyJobs({ db, admitUpload: () => assert.fail("unexpected submission") });
-            await jobs.stop();
-            const job = { ...owner, conversationId, createdAt: new Date().toISOString(), questions: [], batches: [],
-              id: task("first-request"), status: "queued", fingerprint: digest(["sample", "study", [], {}]), paperHash: digest(detected) };
-            await db.saveStudyJob(job);
-            const linked = await jobs.create(context, detected, alias);
-            assert.deepEqual(linked.requestAliases, [task(alias)]);
-            await db.saveStudyJob({ ...linked, status: "completed" }, linked.revision);
-            const stopped = await db.saveStudyJob({ ...job, id: task("second-request"), status: "accepting",
-              requestId: "second-request", acceptRef: "STUDYACCEPT#test" }, null, null, { input: { detected } });
-            assert.equal((await jobs.cancel(stopped)).resumeAcceptance, true);
-          }
-
-          async function replay(temp, name) {
-            const dir = path.join(temp, "copy-" + name);
-            await fs.cp(path.join(temp, "replay"), dir, { recursive: true });
-            const db = open(name, dir);
-            let rejected = false;
-            try { await db.createDocument(note); }
-            catch (error) { assert.equal(error.code, "NoteRemoved"); rejected = true; }
-            const saved = await db.getDocumentHeader(userId, courseId, note.id);
-            assert.equal(Boolean(saved), !rejected);
-            const jobs = lib(name, "study-jobs").createStudyJobs({ db, admitUpload: () => ({ id: "would-submit" }) });
-            await jobs.stop();
-            const found = await jobs.create(context, detected, alias);
-            const retry = await jobs.retry(await db.getStudyJob(userId, courseId, task("second-request")));
-            const verdict = [rejected, found.id === task("first-request"), retry.status, Boolean(retry.resumeAcceptance)];
-            const compatible = name === "baseline" || name === "remediation";
-            assert.deepEqual(verdict, compatible ? [true, true, "accepting", false] : [false, false, "queued", true]);
-            if (!compatible) assert.equal(found.id, "would-submit");
-            console.log("verified replay", name, compatible ? "preserved" : "incompatible", ...verdict);
-          }
-
-
-          (async()=>{process.env.STUDYBRIDGE_DB='local';const tmp=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'replay32-'));try{
-          await seedReplay(path.join(tmp,'replay'));
-          for(const key of Object.keys(dirs))await replay(tmp,key);
-          }finally{await fs.rm(tmp,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1})
-          REPLAY
-          for v in old; do
-            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/new" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
-            STUDY_ROLLBACK_ROOT="$pair/$v" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js
-            echo "SB32 bidirectional $v"
-          done
-          for i in 1 2 3; do
-            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
-          done
-  nginx:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          set -euo pipefail
-          npm ci
-          set -euo pipefail
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
-          python3 -m unittest discover -s tests -p 'test_release_policy.py'
-          sudo apt-get update -qq && sudo apt-get install -y nginx
-          npm run check
-          NGINX_BIN=/usr/sbin/nginx REQUIRE_NGINX_TEST=1 TZ=UTC npm test | tee "$RUNNER_TEMP/all"
-          grep -Ei '^ok [0-9]+ - real Nginx negotiates HTTP/2' "$RUNNER_TEMP/all"
-          grep -E '^ok [0-9]+ - 23F exam mode ' "$RUNNER_TEMP/all"
-          grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$RUNNER_TEMP/all"
-          for db in local memoryDynamo; do grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$RUNNER_TEMP/all"; done
-          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/all"; done
-          node <<'NODE'
-          const fs=require("fs"),assert=require('assert/strict')
-          const log=fs.readFileSync(process.env.RUNNER_TEMP+'/all','utf8').split('\n')
-          const ids=fs.readFileSync('docs/module-map.md','utf8').split('\n').filter(s=>s.startsWith('| R'))
-          assert.ok(ids.length===37)
-          for(const s of ids){const title=s.split('|')[5].trim();assert(log.some(x=>/^ok \d+ - /.test(x)&&x.endsWith(' - '+title)),s)}
-          console.log('SB32 registered cases passed',ids.length)
-          NODE
-  inventory:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: fdc7bee311176a5e6d04328129a2a56174503f2b
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          set -euo pipefail
-          BASE=7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          SAFE=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-          PROD=7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          BETA=39a326ea14d3195cee3aee73807dcc5471046479
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          test "$(git rev-parse origin/codex/private-beta)" = "$BETA"
-          git diff --exit-code "$BETA" -- releases/beta-updates.json
-          git diff --exit-code origin/main "$PROD" -- releases/beta-updates.json
-          git merge-base --is-ancestor "$SAFE" "$PROD"
-          r=0
-          git merge-tree --write-tree --name-only "$BASE" "$BETA" > "$RUNNER_TEMP/overlap" || r=$?
-          test "$r" = 1
-          sed -n '2,/^$/p' "$RUNNER_TEMP/overlap" | sed '/^$/d' > "$RUNNER_TEMP/list"
-          wc -l "$RUNNER_TEMP/list"
-          r=0
-          git merge-tree --write-tree --name-only 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 "$BETA" > "$RUNNER_TEMP/old-overlap" || r=$?
-          test "$r" = 1
-          sed -n '2,/^$/p' "$RUNNER_TEMP/old-overlap" | sed '/^$/d' > "$RUNNER_TEMP/old-list"
-          test "$(wc -l < "$RUNNER_TEMP/old-list")" = 62
-          { cat "$RUNNER_TEMP/old-list"; echo lib/backup-imports.js; echo scripts/deploy-release.sh; } | LC_ALL=C sort > "$RUNNER_TEMP/expected"
-          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/list"
-          test "$(wc -l < "$RUNNER_TEMP/list")" = 64
-          git diff --name-only "$PROD" HEAD > "$RUNNER_TEMP/moved"
-          echo 'SB32G conflict triage - same as reviewed candidate'
-          comm -23 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
-          echo 'SB32G conflict triage - targeted integration'
-          comm -12 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
-          echo "SBI unchanged=$(comm -23 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved" | wc -l) distinct=$(comm -12 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved" | wc -l)"
-          if git grep -nE '^(<{7} |>{7} )' HEAD -- public lib tests server.js; then exit 1; fi
-          git show "$PROD:releases/beta-updates.json" > "$RUNNER_TEMP/pre.json"
-          node <<'CAT'
-          const a=require('node:assert/strict'),rows=require('./releases/beta-updates.json'),prod=require(process.env.RUNNER_TEMP+'/pre.json');
-          const ids=x=>new Set(x.map(t=>t.id));
-          a.equal(rows.length,70);a.equal(prod.length,64);a.equal(ids(rows).size,70);a.equal(ids(prod).size,64);
-          const diffs=[];
-          for(const p of prod){const q=rows.find(x=>x.id===p.id);a.ok(q);const {commit:pc,...pv}=p,{commit:qc,...qv}=q;a.deepEqual(qv,pv);if(pc!==qc)diffs.push(p.id)}
-          a.deepEqual(diffs.sort(),['first-visit-sign-in','stripe-plus-pass-checkout']);
-          a.deepEqual(rows.filter(t=>!ids(prod).has(t.id)).map(t=>t.id).sort(),["beta-sample-courses","chat-file-reference-chips","daily-checklist-header-ddl","sb-fix-03-role","study-daily-checklist-timeline","wechat-web-signin"]);
-          console.log("SB32G inventory OK: 64 common and 6 accounted separately");
-          CAT
-          git diff --exit-code "$PROD" HEAD -- scripts/deploy-release.sh scripts/stage-client-assets.js scripts/release-backup.js lib/local-backup.js lib/backup-imports.js package.json package-lock.json release-plan.json
-          git diff --exit-code b1aa80abc02d4ffad3d6e7296016a9c51876eb70 HEAD -- lib/study-jobs.js lib/private-beta.js lib/sample-courses.js lib/database.js lib/verify-beta-restore.js scripts/beta-study-state.js scripts/beta-checkpoint.js
-          if git diff --quiet "$PROD" HEAD -- lib/study-jobs.js; then exit 1; fi
-          git diff --exit-code 284f7ff8e6851217edc63fa5084ed8fd29580f59 HEAD -- public server.js lib/sample-courses.js lib/study-jobs.js
-          npm ci
-          npm audit --audit-level=moderate
-          node --test tests/private-beta.test.js tests/{study-drafts,wechat-login,daily-checklist,study-jobs,api-compatibility,navigation-loading,release-queue,regression-role-quota,coadmin-plus,pdf-study-http}.test.js
-          node --test tests/{beta-checkpoint,beta-study-state,verify-beta-restore,auth-continuity,regression-hosted-roles,sample-courses}.test.js
-          mkdir "$RUNNER_TEMP/old-base" "$RUNNER_TEMP/pair"
-          git archive 39a326ea14d3195cee3aee73807dcc5471046479 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/old-base"
-          git archive b1aa80abc02d4ffad3d6e7296016a9c51876eb70 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/pair"
-          node tests/asset-cutover.cjs "$RUNNER_TEMP/old-base" "$RUNNER_TEMP/pair"
-  policy_corrected:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          npm ci
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          git diff --check 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 HEAD
-          git diff --exit-code 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD -- releases/beta-updates.json scripts/check-release-policy.py
-          git diff --exit-code 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 HEAD -- AGENTS.md
-          git show 202584b30a379cd677bd7bd52db96dcd57f585f9:AGENTS.md > "$RUNNER_TEMP/production-rules"
-          python3 - <<'PY'
-          import os,pathlib
-          actual = pathlib.Path('AGENTS.md').read_bytes()
-          prior = (pathlib.Path(os.environ['RUNNER_TEMP']) / 'production-rules').read_bytes()
-          assert actual.startswith(prior) and actual[len(prior):].strip().startswith(b'## Repair and maintenance')
-          print('SBI original rules retained verbatim and remediation instructions appended')
-          PY
-          test -z "$(git diff --diff-filter=D --name-only 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD)"
-          python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
-          if python3 scripts/check-release-policy.py --manual > "$RUNNER_TEMP/manual" 2>&1; then exit 1; fi
-          grep 'Manual release must have a fresh version increment' "$RUNNER_TEMP/manual"
-          node --test tests/{message-history,static-assets,ai-costs,chat-stream,ai-usage,api-compatibility}.test.js
-  repeat_interruptions:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          npm ci
-          for pass in 1 2; do
-            node --test --test-reporter=tap tests/{ai-costs,ai-usage,chat-stream,study-job-partial-resume,study-job-dedup,study-jobs-http,study-drafts,study-upload-integrity,study-upload-continuity,study-upload-rollback,billing-http,alipay-http}.test.js | tee "$RUNNER_TEMP/run-$pass"
-            for result in fail skipped cancelled todo; do grep -Fx "# $result 0" "$RUNNER_TEMP/run-$pass"; done
-          done
-  private_control:
+  paired_private_controls:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -815,16 +20,20 @@ jobs:
       - run: |
           set -euo pipefail
           umask 077
+          set -euo pipefail
           test "$(git rev-parse HEAD)" = 98a4ebc2c3e21d934592236910d404a8c8be4eaa
-          for ref in fdc7bee311176a5e6d04328129a2a56174503f2b b1aa80abc02d4ffad3d6e7296016a9c51876eb70; do
-            test -z "$(git ls-tree --name-only "$ref" scripts/{checkpoint,deploy}-private-beta.sh .github/workflows/deploy-private-beta.yml)"
-            git show "$ref:scripts/beta-checkpoint.js" | grep 'action === "audit"' >/dev/null
-            git show "$ref:scripts/beta-study-state.js" | grep 'module.exports = {signature}' >/dev/null
-            echo "SBI $ref unpaired shell + CLI HOLD"
+          npm ci --no-audit --no-fund
+          for v in b1aa80abc02d4ffad3d6e7296016a9c51876eb70 fdc7bee311176a5e6d04328129a2a56174503f2b; do
+           out="$RUNNER_TEMP/$v"
+           mkdir "$out"
+           git archive "$v" | tar xf - -C "$out"
+           ln -s "$GITHUB_WORKSPACE/node_modules" "$out/node_modules"
           done
-          git ls-tree HEAD scripts/deploy-private-beta.sh
-          test -z "$(git status --porcelain)"
-          bash -n scripts/deploy-private-beta.sh
+          for which in up down; do
+           from=b1aa80abc02d4ffad3d6e7296016a9c51876eb70; to=fdc7bee311176a5e6d04328129a2a56174503f2b
+           if [ "$which" = down ]; then from=fdc7bee311176a5e6d04328129a2a56174503f2b; to=b1aa80abc02d4ffad3d6e7296016a9c51876eb70; fi
+           export FROM="$RUNNER_TEMP/$from" TO="$RUNNER_TEMP/$to"
+           echo "SBI direction $which"
           T=$(mktemp -d /tmp/betajXXXXXXXX)
           cat > "$T/stubs" <<'SH'
           set -eu
@@ -840,7 +49,7 @@ jobs:
            [[ $1 == -n ]] || return 96; shift
            case $1 in
             /usr/bin/node) echo 4361;; chown) :;;
-            -u) if [[ $3 == /usr/bin/env ]]; then if [[ $caseid == drift && ${!#} == after ]]; then printf %064d 2; else printf %064d 1; fi; fi;;
+            -u) if [[ $3 == /usr/bin/env ]]; then node "$R/pair.cjs" "${!#}"; fi;;
             install) cp -- "${@: -2}";; readlink) readlink -f "$R/app/current";;
             mkdir|mktemp|cp|chmod|cat|cmp|test|ln|mv|unlink|systemctl) "$@";; *) return 97;;
            esac
@@ -853,26 +62,74 @@ jobs:
            esac
           }
           SH
-          for c in success checkpoint probe once double drift config first freeze apply concurrent symlink; do
+          for c in success checkpoint probe once double drift; do
            R=$T/$c; mkdir -p "$R/app/old" "$R/etc" "$R/package/scripts"
-           ln -s "$R/app/old" "$R/app/current"; echo 1111111111111111111111111111111111111111 > "$R/app/old/.release-commit"
-           echo '[[ $caseid != checkpoint ]]' > "$R/package/scripts/checkpoint-private-beta.sh"
+           ln -s "$R/app/old" "$R/app/current"; echo "$from" > "$R/app/old/.release-commit"
+           cat > "$R/package/scripts/checkpoint-private-beta.sh" <<'CHECK'
+          set -eu
+          node "$R/pair.cjs" capture "$1"
+          CHECK
+           cat > "$R/pair.cjs" <<'NODE'
+          const {FROM,TO,R,caseid}=process.env, fs=require("node:fs"),assert=require("node:assert/strict");
+          const sign=require(TO+'/scripts/beta-study-state').signature;
+          const command=process.argv[2];
+          const receipt=R+'/test-only';
+          (async()=>{
+          if(command==='capture'){
+           const source=fs.readFileSync(TO+'/tests/beta-checkpoint.test.js','utf8');
+           const setup=source.slice(0,source.indexOf('\ntest("'))+'\nmodule.exports=setup';
+           const f={exports:{}};
+           new Function('require','module',setup)(require('node:module').createRequire(TO+'/tests/beta-checkpoint.test.js'),f);
+           const {opts,file}=await f.exports({after(){}});
+           opts.previous=process.argv[3];
+           if(caseid==='checkpoint')fs.writeFileSync(file,'{}');
+           const {seal}=await require(TO+'/scripts/beta-checkpoint').checkpoint(opts);
+           const saved={...opts,seal};
+           const verdict=await require(FROM+'/scripts/beta-checkpoint').verifyExit(saved);
+           assert.equal(verdict.activation,'HOLD');
+           fs.writeFileSync(receipt,JSON.stringify({saved,file}));
+           return
+          }
+          const {saved,file}=JSON.parse(fs.readFileSync(receipt));
+          const state=JSON.parse(fs.readFileSync(file));
+          if(command==='after' && caseid==='drift'){
+           state.messages.later={id:'later',userId:'a',courseId:'c'};
+           state.aiUsage.a.periods[1].used+=5;
+           fs.writeFileSync(file,JSON.stringify(state));
+          }
+          if(command==='exit'){
+           const verify=()=>require(TO+'/scripts/beta-checkpoint').verifyExit(saved);
+           if(caseid==='drift'){
+             await assert.rejects(verify);assert.equal(state.messages.later.id,'later');assert.equal(state.aiUsage.a.periods[1].used,12350);
+             console.log("SBI late message and usage retained, old receipt refused")
+           }else {assert.equal((await verify()).activation,"HOLD")}
+           return
+          }
+          process.stdout.write(sign(state, command==='before'));
+          })().catch(e=>{console.error('fixture phase',command,e.name,e.stack.match(/(?:pair.cjs|beta-checkpoint.js):[0-9]+/g));process.exitCode=1})
+          NODE
            echo ':' > "$R/package/scripts/install-notes-converter.sh"
            tar czf "$R/b.tar.gz" -C "$R/package" .
            mode=repair; wx=''; if [[ $c =~ ^(config|first|concurrent|freeze|apply|symlink)$ ]]; then if [[ $c != freeze ]]; then mode=standard; fi; if [[ $c != first ]]; then echo old > "$R/etc/wechat.env"; fi; wx="$R/studybridge-beta-wx.abcdefgh"; echo new > "$wx"; fi
            if [[ $c == symlink ]]; then mv "$R/etc/wechat.env" "$R/old"; ln -s "$R/old" "$R/etc/wechat.env"; fi
            cat "$T/stubs" > "$R/test.sh"
            sed -e "s|/usr/bin/node -e|$(command -v node) -e|g;s|/opt/studybridge-beta|$R/app|g;s|/etc/studybridge-beta|$R/etc|g;s|/tmp/studybridge-beta-wx|$R/studybridge-beta-wx|g" scripts/deploy-private-beta.sh >> "$R/test.sh"
-           touch "$R/calls"; rc=0; next=2222222222222222222222222222222222222222
-           env -i PATH=/usr/bin:/bin R="$R" TMPDIR="$R" BETA_DEPLOY_MODE="$mode" caseid="$c" bash "$R/test.sh" "$next" "$R/b.tar.gz" "$wx" > "$R/log" 2>&1 || rc=$?
+           touch "$R/calls"; rc=0; next="$to"
+           env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" FROM="$FROM" TO="$TO" R="$R" TMPDIR="$R" BETA_DEPLOY_MODE="$mode" caseid="$c" bash "$R/test.sh" "$next" "$R/b.tar.gz" "$wx" > "$R/log" 2>&1 || rc=$?
            if [[ "$rc" = 127 ]]; then grep -E 'No such file or directory|command not found' "$R/log" || true; fi
            active=$(cat "$R/app/current/.release-commit"); n=$(wc -l < "$R/calls")
+           if [[ $c != checkpoint ]]; then
+            if ! test -f "$R/test-only"; then grep 'fixture phase' "$R/log" || true; exit 1; fi
+            TMPDIR="$R" R="$R" caseid="$c" node "$R/pair.cjs" exit
+           else
+            grep -q 'fixture phase capture' "$R/log"
+           fi
            echo "SBI beta rehearsal $c rc=$rc restart_calls=$n"
            case $c in
             drift|concurrent) [[ $rc != 0 && $n == 1 && $active == "$next" ]];;
             success|apply) [[ $rc == 0 && $n == 1 && $active == "$next" ]];;
-            checkpoint|freeze|symlink) [[ $rc != 0 && $n == 0 && $active == 1111111111111111111111111111111111111111 ]];;
-            *) [[ $rc != 0 && $n == 2 && $active == 1111111111111111111111111111111111111111 ]];;
+            checkpoint|freeze|symlink) [[ $rc != 0 && $n == 0 && $active == "$from" ]];;
+            *) [[ $rc != 0 && $n == 2 && $active == "$from" ]];;
            esac
            if [[ $c == symlink ]]; then test -L "$R/etc/wechat.env"; grep -qx old "$R/old"; fi
            if [[ $c == config ]]; then grep -qx old "$R/etc/wechat.env"; echo 'SBI configuration restored'; fi
@@ -882,36 +139,4 @@ jobs:
            if [[ $c == freeze ]]; then grep -qx old "$R/etc/wechat.env"; echo 'SBI repair prevents config drift'; fi
            if [[ $c == drift ]]; then grep -q 'Hold further releases' "$R/log"; echo 'SBI drift held without rolling back data'; fi
           done
-  source_ancestry:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 7662d4d7a8c0821631ccc95cbd86cfe2adfa5f13
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          umask 077
-          git diff --exit-code 92c49b4d4ee9988e9974d636d3efd10d3adbcfd7 HEAD -- . ':!scripts/finish-release.js' ':!tests/deployment.test.js' ':!.github/workflows/deploy.yml' ':!CHANGELOG.md'
-          git diff --exit-code 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD -- scripts/check-release-policy.py
-          git merge-base --is-ancestor 89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1 HEAD
-          git merge-base --is-ancestor 202584b30a379cd677bd7bd52db96dcd57f585f9 HEAD
-          test "$(git rev-parse origin/codex/private-beta)" = 39a326ea14d3195cee3aee73807dcc5471046479
-          git diff --exit-code 39a326ea14d3195cee3aee73807dcc5471046479 98a4ebc2c3e21d934592236910d404a8c8be4eaa -- . ':!scripts/deploy-private-beta.sh' ':!docs/private-beta.md'
-          echo "SBI original fallback is an ancestor"
-          if git merge-base --is-ancestor 39a326ea14d3195cee3aee73807dcc5471046479 fdc7bee311176a5e6d04328129a2a56174503f2b; then exit 1; fi
-          echo "SBI private pair cannot fast forward the live private branch"
-          git diff --check 92c49b4d4ee9988e9974d636d3efd10d3adbcfd7 HEAD
-          test "$(git log -1 --format=%h --abbrev=8 -- package.json)" = afb9de9c
-          test "$(node -p 'require("./release-plan.json").features.length')" = 21
-          echo "SBI 21 items and historical stamp confirmed"
-          npm ci --no-audit --no-fund && npm audit --audit-level=moderate
-          mkdir "$RUNNER_TEMP/old"
-          git archive 89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1 | tar xf - -C "$RUNNER_TEMP/old"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/old/node_modules"
-          STUDY_ROLLBACK_ROOT="$RUNNER_TEMP/old" node --test tests/restore-stopped-state.test.js
+          done

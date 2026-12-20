@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Pre-deployment checks (32H)
+
+- Keep prior web entry scripts and styles readable across compatible cutovers. Check file identity, space and collisions before proceeding.
+- Recheck stopped data, configuration, imported files, job ownership and recovered content before activation. Keep writes made after startup intact on failure. Add a two-account, two-snapshot recovery test.
+- [Rehearsal results and unresolved checks](docs/step32h.md) cover both separate inventories and rollback pairs. No environments were deployed. Private-only changes stay outside this application tree.
+
 ## Unreleased — Recovery and client compatibility (32G)
 
 - Keep external material references and intervening writes intact on failed activation. Check the recovery source and the returning service before resuming. Refuse reader or task mismatches.

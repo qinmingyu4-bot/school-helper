@@ -2,6 +2,7 @@
 
 ## 1.42.0 — 2026-12-20 — Study remediation (provisional, HOLD)
 
+- [32H](step32h.md) supersedes the earlier rehearsal pairs. The provisional plan has 21 scope items including safe retention of prior entry assets and stronger restoration checks. The public application fb6e3b09 pairs with 89c8a4e4. The separate private review d3bf730b pairs with 83823eeb. The manual release gate rejects the earlier version stamp. Rebuild and retest the final approved scope against the actual baseline before any release.
 - [32G](step32g.md) retains the MINOR proposal for 20 scope items including full material handling and the Docs split. Application candidate 548a927a and guarded predecessor c5426a36 were tested with disposable data. The private 498a5efa build has a separate inventory. Do not roll back directly to 1.41.1. Re-stamp and recheck the approved release and its exact recovery pair before any activation.
 - MINOR from 1.41.1 (202584b). The existing candidate also includes complete course upload checks, the Docs split, history pagination, tracing, queue recovery, shared stream accounting and isolated restore checks. See [step 32](step32-review.md) and the [candidate scope](../release-plan.json).
 - No deployment or owner sign-off. Revalidate the current version, cache keys, production catalog, payment notices, recovery pair and both environments before requesting release approval. The manual version guard rejects this working tree after post-version application changes.

@@ -2,6 +2,7 @@
 // Final check after all optional configuration restarts. A failed check must
 // leave the existing hold in place. Never print PM2 state or configuration.
 const { execFileSync } = require("node:child_process");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const path = require("node:path");
 const { homedir } = require("node:os");
@@ -18,11 +19,7 @@ function savedProcess(live, rows) {
   check(matches.length === 1 && saved.pm_cwd === live.pm_cwd && saved.pm_exec_path === live.pm_exec_path &&
     saved.exec_mode === live.exec_mode && saved.kill_timeout === live.kill_timeout);
   // PM2 can return success after a dump write error. Check the actual file.
-  const env = app => ({ ...app, ...app.env });
-  const before = env(live), after = env(saved);
-  for (const key of new Set([...Object.keys(live.env), ...Object.keys(saved.env)])) {
-    if(before[key]!==after[key])console.error("SBI env mismatch",typeof before[key],typeof after[key], JSON.stringify(before[key])===JSON.stringify(after[key]));check(before[key] === after[key]);
-  }
+  check(live.env && isDeepStrictEqual(live.env, saved.env));
 }
 
 async function finish(tag) {
@@ -59,7 +56,7 @@ async function finish(tag) {
   await transition("resume", root, tag, { processId: current });
 }
 
-if (require.main === module) finish(process.argv[2]).catch(e => { console.error("SBI type",e.name, e.stack.match(/finish-release[.]js:[0-9]+/g));
+if (require.main === module) finish(process.argv[2]).catch(() => {
   console.error("Final release check failed. Maintain isolation and inspect the active process, saved configuration and hold.");
   process.exitCode = 1;
 });

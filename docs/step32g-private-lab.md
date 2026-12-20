@@ -1,6 +1,6 @@
 # Isolated private compatibility build
 
-Do not publish or merge this tree to main. Built on 6b552747f6a25c0939b452661db8b2b52e3da7a3. The release catalog and task fingerprint in this tree are private only. Never pair this checkout with the release fallback. No status records or account data included.
+Do not publish or merge this tree to main. Compared with 548a927a49925e8e364919128ef2e02607dc8a05. The release catalog and task fingerprint in this tree are private only. Never pair this checkout with the release fallback. Uses the same storage-preserving recovery checks. No status records or account data included.
 
 Source revisions
 

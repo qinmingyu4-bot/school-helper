@@ -48,6 +48,9 @@ module.exports.restore = async (source, destination) => {
   return summary;
 };
 `);
+  for (const name of ["scripts/material-compat.js", "lib/material-files.js", "lib/database.js"]) {
+    await fs.copyFile(path.join(__dirname, "..", name), path.join(root, name));
+  }
   await fs.copyFile(path.join(__dirname, "../scripts/release-backup.js"), path.join(root, "scripts/release-backup.js"));
   await fs.copyFile(path.join(__dirname, "../scripts/deploy-release.sh"), path.join(root, "scripts/deploy-release.sh"));
   await fs.writeFile(path.join(root, "scripts/install-notes-converter.sh"),
@@ -381,4 +384,36 @@ test("recovery requires a healthy predecessor with the expected database and fro
     assert.doesNotMatch(calls, /save/);
     assert.equal(JSON.parse(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8")).users.alice.savedDuringRelease, true);
   }
+});
+
+test("failed activation preserves external material references and new writes byte for byte", async t => {
+  const d = await deployment(t);
+  const db = path.join(d.root, ".data/database.json");
+  const materials = require("../lib/material-files");
+  const value = { name: "lecture-07", pages: [1, 2, 3] };
+  const file = await materials.write(db, "alice", "course", "doc", value);
+  const record = { userId: "alice", courseId: "course", id: "doc", file };
+  const state = { ...JSON.parse(d.data), materials: { "alice#course#doc": record } };
+  const before = JSON.stringify(state);
+  await fs.writeFile(db, before);
+  const result = d.run({ DEPLOY_TEST_BAD_HEALTH: "1" });
+  assert.ok(result.status > 0);
+  assert.match(result.stderr, /Application switched database mode/);
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  state.users.alice.savedDuringRelease = true;
+  assert.equal(await fs.readFile(db, "utf8"), JSON.stringify(state));
+  assert.deepEqual(await materials.read(db, "alice", "course", "doc", file), value);
+  const [backup] = await fs.readdir(d.backupRoot);
+  assert.equal(await fs.readFile(path.join(d.backupRoot, backup, "database.json"), "utf8"), before);
+  await d.assertResumed();
+});
+
+test("changed private material reader blocks the switch before stopping the writer", async t => {
+  const d = await deployment(t, { changedModule: "material-files.js" });
+  const result = d.run();
+  assert.ok(result.status > 0);
+  assert.match(result.stderr, /compatibility needs/);
+  assert.equal(await fs.readFile(d.log, "utf8"), "");
+  assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+  await d.assertResumed();
 });

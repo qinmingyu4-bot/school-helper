@@ -103,6 +103,8 @@
 | R29 | 隐私页中英文混淆测试与实际扣款 | `public/privacy.html` | `tests/static-assets.test.js` | local landing preview serves the privacy page styles and keeps non-preview routes closed |
 | R30 | 内测示例课程误计为可发布项 | `lib/release-queue.js` | `tests/release-queue.test.js` | read live deployments on subsequent checks and distinguish missing evidence from empty |
 | R31 | 请求与轮询重叠时保存两次 | `lib/study-jobs.js` | `tests/study-jobs.test.js` | an accepting job has only one question writer when polling overlaps the request |
+| R32 | 失败回退改写主库里的外置资料引用 | `scripts/deploy-release.sh` | `tests/deployment.test.js` | failed activation preserves external material references and new writes byte for byte |
+| R33 | 两版读法不同仍停写切换 | `lib/material-files.js` | `tests/deployment.test.js` | changed private material reader blocks the switch before stopping the writer |
 
 ## 修改时怎么检查
 

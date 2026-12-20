@@ -5,7 +5,84 @@ on:
 permissions:
   contents: read
 jobs:
-  reproduce:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: c2029da6a6f5b2ff07967689743cb8605f7db4f5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Measure Git files and actual assets with the same counting rules
+        run: |
+          set -euo pipefail
+          parent=$(mktemp -d /tmp/sb31-source.XXXXXXXX)
+          trap 'rm -rf -- "$parent"' EXIT
+          cat > "$parent/inspect.cjs" <<'JS'
+          const fs=require("node:fs"),p=require("node:path"),cp=require("node:child_process");
+          const root=process.cwd(), files=fs.readFileSync(process.argv[2],"utf8").trim().split("\n");
+          const src=x=>fs.readFileSync(x,"utf8"), lines=s=>s.split("\n").length-Number(s.endsWith("\n"));
+          const groups={
+           web:files.filter(f=>/^public\/.*\.js$/.test(f)&&!/^public\/(vendor|assets|fonts)\//.test(f)),
+           css:files.filter(f=>/^public\/.*\.css$/.test(f)&&!/^public\/(vendor|assets|fonts)\//.test(f)),
+           server:files.filter(f=>/^(?:lib\/.*|server)\.js$/.test(f)),
+           tests:files.filter(f=>/^tests\/.*\.(?:js|cjs)$/.test(f))};
+          const totals={},cycles=[],graph={};
+          for(const [name,items] of Object.entries(groups)){
+           const sizes=items.map(f=>[f,lines(src(f))]);totals[name]={count:sizes.length,lines:sizes.reduce((n,pair)=>n+pair[1],0),largest:sizes.sort((a,b)=>b[1]-a[1]).slice(0,3)};
+          }
+          for(const f of groups.server){
+           graph[f]=Array.from(src(f).matchAll(/\brequire\(\s*["'](\.[^"']+)["']\s*\)/g),m=>p.join(p.dirname(f),m[1]).replace(/(\.js)?$/,'.js')).filter(n=>groups.server.includes(n));
+          }
+          const seen=new Set(),trail=[];
+          function visit(n){if(trail.includes(n)){cycles.push(trail.slice(trail.indexOf(n)));return}if(seen.has(n))return;seen.add(n);trail.push(n);graph[n].forEach(visit);trail.pop()}
+          Object.keys(graph).forEach(visit);
+          const core=Object.fromEntries(['public/app.js','server.js','lib/database.js','public/course-notes.js'].map(f=>[f,lines(src(f))]));
+          for(const name of ["routeApi","handleAction","render","loadPage","sendStudyChat"]){
+           const f=src(name==="routeApi"?"server.js":"public/app.js"),m=f.match(new RegExp("^( *)(?:async )?function "+name+"\\(","m"));if(!m)continue;
+           const end=f.indexOf("\n"+m[1]+"}",m.index);if(end<0)continue;
+           const body=f.slice(m.index,end);core[name]=lines(body)+1;if(name==="routeApi")core.dbSites=(body.match(/\bdb\.\w+\s*\(/g)||[]).length;
+          }
+          const html=src("public/index.html");
+          const old=files.filter(f=>/^public\//.test(f)&&/patch|fix|hotfix|rescue|router/i.test(p.basename(f)));
+          console.log("SB31 CORE "+JSON.stringify(core));
+          console.log("SB31 TOTAL "+JSON.stringify(totals));
+          console.log("SB31 OLD "+JSON.stringify({files:old.length,referenced:old.filter(f=>html.includes(p.basename(f))),cycles:cycles.slice(0,8)}));
+          (async()=>{
+          const make=require(p.join(root,"lib/static-assets.js")).createStaticAssets;
+          const assets=make(p.resolve("public"),{".js":"application/javascript",".css":"text/css",".html":"text/html"});
+          await assets.prepare();
+          async function get(file,enc){
+           let b;
+           const url=new URL(file,"http://127.0.0.1");
+           await assets.send({method:"GET",headers:{"accept-encoding":enc}},{writeHead(status){if(status!==200)throw Error("unexpected "+status)},end(bytes){b=bytes}},url.pathname,url);return b;
+          }
+          const main=(await get("/index.html","identity")).toString();
+          const rows={};
+          for(const f of main.matchAll(/(?:href|src)="(\/assets\/app\.[^"]+\.(?:css|js))"/g)){
+           const file=f[1];rows[file.split(".").pop()]=[(await get(file,"identity")).length,(await get(file,"br")).length]
+          }
+          console.log("SB31 BUNDLE "+JSON.stringify(rows));
+          })().catch(e=>{console.error(e.message);process.exitCode=1})
+          JS
+          for ref in ef83d02fdeb5d2cb933f13e089c7cf3bca0bc7e0 202584b30a379cd677bd7bd52db96dcd57f585f9 c2029da6a6f5b2ff07967689743cb8605f7db4f5; do
+            mkdir "$parent/$ref"
+            git archive "$ref" public lib tests server.js package.json | tar -x -C "$parent/$ref"
+            git ls-tree -r --name-only "$ref" > "$parent/paths"
+            echo "SB31 REF $ref"
+            (cd "$parent/$ref" && node "$parent/inspect.cjs" "$parent/paths")
+            echo "SB31 CHURN $(git log -30 --first-parent --format=%H "$ref" | while read sha; do git diff --name-only "$sha^1" "$sha" -- public/app.js server.js; done | sort | uniq -c | xargs)"
+          done
+          git grep -nE 'readAiEvents|extractResponsesText|usage_cost|ai-provider-result|chat-stream' -- tests | cut -c1-140 | head -40
+          echo 'SB31 package deltas'
+          git diff --stat 202584b30a379cd677bd7bd52db96dcd57f585f9 c2029da6a6f5b2ff07967689743cb8605f7db4f5 -- package.json package-lock.json
+  original03:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -13,67 +90,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-          ref: c2029da6a6f5b2ff07967689743cb8605f7db4f5
+          ref: 426b8b4c7ede5684a20d3d408f9f4ae5ba6b867b
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Compare reply and both ledgers with a synthetic 36 percent allowance
+      - name: Verify original user journeys
         run: |
-          cat > tests/isolated.cjs <<'JS'
-          const { test } = require("node:test");
-          const assert = require("node:assert/strict");
-          const fs = require("node:fs/promises");
-          const os = require("node:os");
-          const path = require("node:path");
-          const { StudyBridgeDatabase } = require("../lib/database");
-          const { memoryDynamo } = require("./helpers/community-dynamo");
-          const { createAiCosts } = require("../lib/ai-costs");
-          const { createAiUsage, cost } = require("../lib/ai-usage");
-          const date = "2026-11-20";
-          const payload = { usage: { input_tokens: 12000, output_tokens: 100, input_tokens_details: {
-            cached_tokens: 4000, cache_write_tokens: 7000, cache_write_tokens_details: { ttl_30m_tokens: 3000, ttl_12h_tokens: 4000 }
-          } }, output: [{ type: "web_search_call" }] };
-          const url = "https://api.openai.com/v1/responses";
-          const options = { method: "POST", body: JSON.stringify({ model: "gpt-6.1-sol", input: "PRIVATE_PROMPT" }) };
-          async function fixture(t, dynamo = false) {
-            const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sb-costs-"));
-            t.after(() => fs.rm(dir, { recursive: true, force: true }));
-            const db = new StudyBridgeDatabase(); db.local.file = path.join(dir, "db.json");
-            db.dynamo = dynamo ? memoryDynamo().store : null;
-            return db;
-          }
-          
-          const source = require("node:fs").readFileSync("server.js","utf8");
-          const functions = ["function extractResponsesText","async function readAiEvents"].map(name=>{
-           const i=source.indexOf(name);assert.ok(i>0);return source.slice(i,source.indexOf("\n}",i)+2);
-          });
-          const readAiEvents = Function("readEvents",functions.join("\n")+"\nreturn readAiEvents")(require("../public/chat-stream").readEvents);
-          for (const kind of ["responses","chat"]) for (const suffix of ["","\n","\n\n","empty"]) {
-            test("compare text and usage "+kind+" "+JSON.stringify(suffix),async t=>{
-              const db=await fixture(t), now=()=>Date.parse(date+"T12:00:00Z");
-              await db.createUser({id:"alice",email:"alice@example.test"});
-              const responses=kind==="responses";
-              const first=responses?{type:"response.output_text.delta",delta:"中文"}:{choices:[{delta:{content:"中文"}}]};
-              const last=responses?{type:"response.completed",response:{status:"completed",usage:{input_tokens:100,output_tokens:20}}}:{choices:[{finish_reason:"stop"}],usage:{prompt_tokens:100,completion_tokens:20}};
-              const wire=(suffix==="empty"?"":"data: "+JSON.stringify(first)+"\n\n")+"data: "+JSON.stringify(last)+(suffix==="empty"?"\n\n":suffix);
-              const costs=createAiCosts({db,now,env:{},request:async u=>u.endsWith("/input_tokens")?Response.json({input_tokens:100}):new Response(wire)});
-              const usage=createAiUsage({db,now,request:(u,o,meta)=>costs.fetch(u,o,{...meta,userId:"alice",source:"study"})});
-              await usage.settle(await usage.reserve("alice",320000),320000);
-              const attempts=[];
-              for(let n=0;n<2;n++){
-                const r=await usage.run("alice",()=>usage.fetch(responses?url:"https://api.openai.com/v1/chat/completions",{method:"POST",requireReportedUsage:true,
-                  body:JSON.stringify({model:"gpt-6-luna",stream:true,...(responses?{input:"sample"}:{messages:[{role:"user",content:"sample"}]})})}));
-                try{let result=await readAiEvents(r,kind,{onDelta:()=>{},onStatus:()=>{}});attempts.push(result==="中文"?"ok":"no-answer")}catch(e){attempts.push(e.message)}
-              }
-              const stat=await usage.status("alice"), bill=await costs.report(date,date,"alice");
-              console.log("SB31 "+JSON.stringify({kind,suffix,attempts,debit:Math.round(stat.usedUsd*1e6)-320000,pending:stat.pendingUsd,reported:bill.calculatedUsd*1e6,failed:bill.failedUsd}));
-            });
-          }
-          JS
-          node --test tests/isolated.cjs
-          git grep -nE 'readAiEvents|extractResponsesText|ai-provider-result' -- tests | cut -c1-150 || true
-          git ls-files tests | grep -E '(billing|alipay|regression|today|co-admin|daily-|quota|member|step03|job-|\.cjs$)' | head -115
-          git ls-files .github/workflows
-          git grep -l 'step03' -- docs | head -20
+          for tz in UTC America/Toronto Asia/Shanghai; do
+            echo "SB31 TIME $tz"
+            TZ=$tz node --test tests/daily-checklist.test.js
+            if [ "$tz" != UTC ]; then
+              TZ=$tz node --test tests/regression-*.test.js tests/billing-http.test.js tests/alipay-http.test.js tests/private-beta.test.js
+            fi
+          done

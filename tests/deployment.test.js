@@ -30,6 +30,12 @@ async function deployment(t, { compatible = true, changedModule, corruptRestore 
   await fs.writeFile(path.join(root, "package.json"), '{"version":"1.1.106"}');
   await fs.writeFile(path.join(root, "public/app.js"), 'const VERSION = "1.1.106";');
   await fs.mkdir(path.join(root, "lib"));
+  for (const file of ["scripts/stage-client-assets.js","lib/static-assets.js"]) {
+    await fs.copyFile(path.join(__dirname, "..", file), path.join(root, file));
+  }
+  for (const name of ["index","login","landing","sample-course"]) {
+    await fs.writeFile(path.join(root,"public",name+".html"), '<style>body { color: black; }</style><script src="/app.js"></script>');
+  }
   await fs.copyFile(path.join(__dirname, "../server.js"), path.join(root, "server.js"));
   async function installTransition() {
     for (const directory of ["lib", "scripts"]) {
@@ -441,4 +447,32 @@ test("a changed external file blocks activation and restart while preserving the
   const [backup] = await fs.readdir(d.backupRoot);
   assert.equal(await fs.readFile(path.join(d.backupRoot, backup, "creative-files/draft"), "utf8"), "OLD");
   assert.equal(await fs.readFile(path.join(dir, "draft"), "utf8"), "NEW");
+});
+
+test("old and new entry scripts both survive an activation failure", async t => {
+  const d = await deployment(t);
+  const result = d.run({ DEPLOY_TEST_BAD_HEALTH: "1" });
+  assert.ok(result.status > 0);
+  assert.match(result.stderr, /Application switched database mode/);
+  assert.equal(d.git("rev-parse","HEAD"),d.previous);
+  const assets = path.join(d.root,"public/assets");
+  const files = (await fs.readdir(assets)).filter(f=> /^app\.[a-f0-9]{24}\.js$/.test(f));
+  assert.equal(files.length,2);
+  const scripts = await Promise.all(files.map(f => fs.readFile(path.join(assets,f),"utf8")));
+  for (const version of ["1.1.106","1.1.107"]) assert.ok(scripts.some(text=>text.includes(version)));
+  await d.assertResumed();
+});
+
+test("unrecognized assets abort before stopping the writer without touching existing files", async t => {
+  const d = await deployment(t);
+  const assets = path.join(d.root,"public/assets");
+  await fs.mkdir(assets);
+  await fs.writeFile(path.join(assets,"unrelated"),"existing");
+  const result = d.run();
+  assert.ok(result.status > 0);
+  assert.match(result.stderr,/Unrecognized file/);
+  assert.doesNotMatch(await fs.readFile(d.log,"utf8"),/stop studybridge/);
+  assert.equal(await fs.readFile(path.join(assets,"unrelated"),"utf8"),"existing");
+  assert.equal(d.git("rev-parse","HEAD"),d.previous);
+  await d.assertResumed();
 });

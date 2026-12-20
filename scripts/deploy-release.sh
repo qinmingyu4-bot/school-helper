@@ -26,13 +26,15 @@ done
 # Both sides must share the reviewed worker, request index and recovery format.
 git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
   scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js \
-  lib/{material-files,database,local-backup,backup-imports,backup-creative}.js scripts/{deploy-release.sh,release-backup.js} || {
+  lib/{material-files,database,local-backup,backup-imports,backup-creative,static-assets}.js \
+  scripts/{deploy-release.sh,release-backup.js,stage-client-assets.js} || {
   echo "Study task compatibility needs a newly verified rollback target." >&2
   exit 1
 }
 # Refuse an older deployment tool that could resume after a failed recovery.
 for rev in "$previous" "$target"; do
-  git cat-file -e "$rev:lib/material-files.js" &&
+  git cat-file -e "$rev:scripts/stage-client-assets.js" &&
+    git cat-file -e "$rev:lib/material-files.js" &&
     git grep -qF 'require("./material-files").read(' "$rev" -- lib/database.js &&
     git grep -qF 'verify_recovery_source()' "$rev" -- scripts/deploy-release.sh &&
     git grep -qF 'verifyLive,' "$rev" -- lib/local-backup.js || {
@@ -147,6 +149,8 @@ trap recover EXIT
 mkdir "$staging/candidate"
 git archive "$target" | tar -x -C "$staging/candidate"
 (cd "$staging/candidate" && npm ci --omit=dev)
+asset_tool="$staging/candidate/scripts/stage-client-assets.js"
+node "$asset_tool" "$PWD" "$staging/candidate" --check
 bash "$staging/candidate/scripts/install-notes-converter.sh" main "$(id -un)"
 test -d "$staging/candidate/node_modules"
 test "$(git rev-parse HEAD)" = "$previous"
@@ -182,6 +186,9 @@ if (result.error || result.status !== 0) process.exit(1);
 BACKUP
 rm -rf -- "$rehearsal"
 rehearsal=""
+# The writer is stopped. Preserve both sets of original entry assets in the
+# checkout before switching, including for clients returning after recovery.
+node "$asset_tool" "$PWD" "$staging/candidate"
 if [ "$mode" = "--rollback" ]; then
   git switch --detach "$target"
 else

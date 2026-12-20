@@ -1,7 +1,7 @@
 name: Verify Study release in Chromium and WebKit
 on:
   push:
-    branches: ['codex/step11a-rc-20261215', 'codex/release-*', 'codex/studybridge-remediation-20261214']
+    branches: ['codex/step11a-rc-20261215', 'codex/release-*', 'codex/studybridge-remediation-20261214', 'codex/steps19-21-remediation-20261216', 'codex/step32-review-20261220']
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
       matrix:
         engine: [chromium, webkit]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +30,34 @@ jobs:
       - name: Test approved features using a disposable local account
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/promotion-141.cjs ${{ matrix.engine }}
 
+      - name: Keep upload, recovery and tracing checks in the release suite
+        if: matrix.engine == 'chromium'
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/study-regressions.tap"
+          node --test --test-reporter=tap tests/module-map.test.js tests/study-upload-integrity.test.js \
+            tests/study-upload-continuity.test.js tests/study-upload-rollback.test.js tests/office-study.test.js \
+            tests/study-job-partial-resume.test.js tests/request-trace.test.js | tee "$results"
+          grep -E '^ok [0-9]+ - 23F exam mode ' "$results"
+          grep -E '^ok [0-9]+ - 23G Docs ' "$results"
+          grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$results"
+          for db in local memoryDynamo; do
+            grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$results"
+          done
+          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$results"; done
+      - name: Retain drafts on upload overflow and reuse unconfirmed submission IDs
+        env:
+          OFFICE_PLAYWRIGHT_MODULE: ${{ runner.temp }}/entry/node_modules/playwright
+        run: |
+          set -euo pipefail
+          engine=${{ matrix.engine }}
+          node tests/browser/study-drafts.cjs "$engine" | tee "$RUNNER_TEMP/drafts.log"
+          grep -F "04C PASS $engine 23F keep same-name files" "$RUNNER_TEMP/drafts.log"
+          node tests/browser/study-progress-reentry.cjs "$engine" | tee "$RUNNER_TEMP/reentry.log"
+          grep -F "SB31A $engine receipt preserved" "$RUNNER_TEMP/reentry.log"
+
+      # This historical job belongs only to the named step 11 archive. The
+      # current pair must be re-selected and rehearsed for each release.
       - name: Check both directions against the protected rollback commit
         if: github.ref_name == 'codex/release-remediation-1.42.0-20261215' && matrix.engine == 'chromium'
         run: |

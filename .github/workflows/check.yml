@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  safety:
+  coverage:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -18,8 +18,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Verify backup and recovery, including a corrupted restore copy
+      - name: Prove all registered regressions are required, even if a whole row disappears
         run: |
           set -euo pipefail
-          bash -n scripts/deploy-release.sh
-          node --test tests/deployment.test.js tests/release-backup.test.js tests/local-backup.test.js tests/backup-*.test.js tests/service-drain.test.js tests/study-transition.test.js
+          npm run check
+          node --test tests/module-map.test.js
+          python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
+          python3 -m unittest discover -s tests -p 'test_release_policy.py'
+          for id in R01 R09 R16 R24; do
+            sed -i "/^| $id |/d" docs/module-map.md
+            if node --test tests/module-map.test.js >"$RUNNER_TEMP/negative"; then exit 1; fi
+            grep -F "Missing regression in docs/module-map.md: $id" "$RUNNER_TEMP/negative"
+            git restore -- docs/module-map.md
+            echo "SB32 removed $id rejected"
+          done
+          git diff --exit-code

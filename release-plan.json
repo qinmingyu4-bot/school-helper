@@ -3,12 +3,22 @@
   "previousVersion": "1.41.1",
   "version": "1.42.0",
   "level": "minor",
-  "reason": "New tab-scoped Study draft recovery, task progress and usage reporting accompany operational fixes. Preserve the production catalog and exclude pending beta features.",
+  "reason": "MINOR candidate from 1.41.1. Add the Docs study split, complete course upload coverage, paged history, task recovery and request tracing. Preserve existing plans, permissions and the production catalog. Private beta extras remain separate.",
   "features": [
     "Restore unsent Study text and recover the intended page without duplicate mobile startup requests",
     "Protect progress, isolate failed jobs and resume only unfinished answers and independent reviews",
     "Keep overlapping submissions, cancellations and explicit retries distinct across restarts and guarded rollback",
     "Report initial, manual and automatic Study attempts without changing prices or entitlements",
-    "Verify complete local backups and hold new Study submissions while a compatible version is activated"
+    "Verify complete local backups and hold new Study submissions while a compatible version is activated",
+    "Keep sign-in, navigation, draft ownership, course changes and progress recovery consistent after mobile re-entry and failed network requests",
+    "Load grade planning on demand and preserve the legacy browser entry points, role checks, account recovery and membership safeguards",
+    "Keep course, conversation, calendar, note and direct-message writes scoped and safe to retry, including deletion and lost acknowledgements",
+    "Check complete course and attachment coverage, mixed-language lecture ranges and explicit omissions before requesting an AI answer",
+    "Use the saved answer in the SB Docs study split with revision, selection, resizing, read-only and attachment protections",
+    "Correlate errors and requests without retaining private text; keep optional storage observation off until authorized",
+    "Page older history in Study and Docs while preserving existing attachment, export, search and course boundaries",
+    "Dispatch question sets fairly, preserve verified partial work, isolate save failures and reconcile interrupted provider usage",
+    "Match streamed text completion with usage accounting, preserve submission IDs on attachment reselection and require explicit new submissions",
+    "Check single-writer handover, fresh isolated recovery and preservation of new records before switching compatible releases"
   ]
 }

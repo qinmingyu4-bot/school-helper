@@ -1,400 +1,109 @@
-name: Isolated Step 32H
+name: Step 32I isolated acceptance
 on:
   push:
     branches: ['codex/step32h-lab-20261220']
 permissions:
   contents: read
 jobs:
-  real_process:
+  historical_backup:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-          ref: 380dc7d3bac398926afe33885e1e6e57013bb94e
+          ref: d05895fdf1e79de7d8cf02deb1c7ae53fb5b7296
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
-          set -euo pipefail
-          OLD=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-          NEW=380dc7d3bac398926afe33885e1e6e57013bb94e
           set -euo pipefail
           umask 077
-          parent="$(mktemp -d /tmp/sb32h.XXXXXXXX)"
-          mkdir -p "$parent"/{bin,home,tools,backups,state,pm}
-          git clone -q --no-hardlinks --no-checkout "$PWD" "$parent/work"
-          git -C "$parent/work" remote remove origin
-          git -C "$parent/work" checkout --quiet --detach "$OLD"
-          test -z "$(git -C "$parent/work" remote)"
-          test ! -f /etc/nginx/sites-available/studybridge-domain
-          test ! -f /etc/nginx/sites-available/studybridge-ip
-          npm install --prefix "$parent/tools" --no-audit --no-fund --ignore-scripts pm2@6.0.8
-          (cd "$parent/work" && npm ci --omit=dev --no-audit --no-fund --cache "$parent/cache")
-          cat > "$parent/bin/dpkg-query" <<'FAKE'
-          #!/bin/sh
-          printf 'install ok installed\ninstall ok installed\ninstall ok installed\n'
-          FAKE
-          cat > "$parent/bin/sudo" <<'FAKE'
-          #!/bin/sh
-          test "$1" = -n || exit 60
-          case "$2" in
-            tee) cat >/dev/null ;;
-            systemctl|install) : ;;
-            *) exit 60 ;;
-          esac
-          FAKE
-          cat > "$parent/bin/curl" <<'PROBE'
-          #!/usr/bin/env bash
-          set -eu
-          [[ "$*" == *"http://127.0.0.1:$PORT/"* ]] || exit 60
-          /usr/bin/curl "$@"
-          if [[ "$*" == *"/live-app.js" ]] && [ -f "$TRIAL/fail" ]; then
-            label=$(cat "$TRIAL/fail")
-            mv "$TRIAL/fail" "$TRIAL/injected-$label"
-            node "$TRIAL/check.cjs" "add" "$label"
-            printf 'probe-only mismatch' > "${!#}"
-          fi
-          PROBE
-          chmod 700 "$parent"/bin/*
-          cat > "$parent/server.cjs" <<'APP'
-          const http=require("node:http"),listen=http.Server.prototype.listen;
-          http.Server.prototype.listen=function(port,host,done){return listen.call(this,Number(process.env.PORT),"127.0.0.1",done)};
-          require(process.cwd()+"/tests/fixtures/echo-ai");
-          require(process.cwd()+"/server");
-          APP
-          cat > "$parent/check.cjs" <<'CHECK'
-          const fs=require("node:fs/promises"),a=require("node:assert/strict"),p=require("node:path");
-          const {TRIAL,PORT,LOCAL_DB_FILE:db,STUDYBRIDGE_RELEASE_BACKUP_ROOT:back}=process.env;
-          const here=process.cwd(), snap=require(here+"/lib/local-backup");
-          const mat=require(here+"/lib/material-files");
-          const [action,label,n,m]=process.argv.slice(2);
-          const read=async file=>JSON.parse(await fs.readFile(file,"utf8"));
-          const url="http://127.0.0.1:"+PORT;
-          (async()=>{
-            let meta=action==="init"?{docs:[]}:await read(TRIAL+"/meta");
-            const api=async(path,body,status=200)=>{
-              const res=await fetch(url+path,{method:body?"POST":"GET",redirect:"error",headers:{"content-type":"application/json",cookie:meta.cookie||""},body:body?JSON.stringify(body):undefined});
-              a.equal(res.status,status,"synthetic "+path.split("/").at(-1)+" status "+res.status);
-              if(path.endsWith("register"))meta.cookie=res.headers.get('set-cookie').split(';')[0];
-              return res.json();
-            };
-            if(action==="init"){
-              const password=require('node:crypto').randomUUID();
-              meta.user=(await api("/api/auth/register",{name:"Trial",email:"trial@example.test",password,passwordConfirm:password},201)).user.id;
-              meta.path="/api/courses/"+(await api("/api/courses",{name:"Rollback lab"},201)).course.id;
-            }
-            const source=(await fs.readFile(here+"/tests/fixtures/schedule-full.pdf")).toString("base64");
-            const verify=async(file,count)=>{
-              const state=await read(file);
-              a.equal(Object.keys(state.documents).length,count);
-              a.ok(state.users[meta.user]);
-              for(const id of meta.docs.slice(0,count)){
-                a.ok(state.documents[id]);
-                const row=Object.values(state.materials).find(x=>x.id==="DOCFILE#"+id+"#PDF");
-                a.ok(row&&row.file&&!row.value);
-                a.equal(row.userId,meta.user);
-                const copy=await mat.read(file,row.userId,row.courseId,row.id,row.file);
-                a.equal(copy.dataUrl==="data:application/pdf;base64,"+source,true);
-              }
-            };
-            if(action==="init"||action==="add"){
-              const result=await api(meta.path+"/documents",{title:label,fileName:label+".pdf",fileType:"application/pdf",fileData:source},201);
-              a.equal(result.document.hasSourcePdf,true);
-              meta.docs.push(result.document.id);
-              await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
-              await verify(db,meta.docs.length);
-              console.log("SB32H accepted and read back external PDF", label,meta.docs.length);
-              return;
-            }
-            const {documents}=await api(meta.path+"/documents");
-            a.deepEqual(documents.map(d=>d.id).sort(),[...meta.docs].sort());
-            a.equal((await api("/api/me")).user.id,meta.user);
-            await verify(db,Number(n));
-            await snap.verifyLive(db);
-            const names=(await fs.readdir(back)).filter(x=>x.startsWith("release-")).sort();
-            const seen=meta.seen||[],fresh=names.filter(k=>!seen.includes(k));
-            a.equal(fresh.length,1);
-            const dir=p.join(back,fresh[0]),manifest=await read(p.join(dir,"manifest.json"));
-            a.equal(manifest.previousCommit,process.env.FROM);
-            a.equal(manifest.targetCommit,process.env.TO);
-            a.equal((await fs.stat(dir)).mode & 0o077,0);
-            const dest=TRIAL+"/restored-"+label;
-            await snap.restore(dir,dest);
-            await verify(snap.layout(dest).db,Number(m));
-            if(label.startsWith("failed")){
-              a.ok((await read(p.join(dir,"recovered-health.json"))).ok);
-              a.ok((await fs.readFile(p.join(dir,"recovered-app.js"))).equals(await fs.readFile("public/app.js")));
-            }
-            meta.seen=names;
-            await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
-            console.log("SB32H verified",label,"live",n,"restored",m);
-          })().catch(e=>{console.error(e.stack.slice(0,650));process.exitCode=1});
-          CHECK
-          cat > "$parent/run" <<'RUN'
-          set -euo pipefail
-          umask 077
-          export PATH="$TRIAL/bin:$TRIAL/tools/node_modules/.bin:$PATH"
-          export PM2_HOME="$TRIAL/pm" HOME="$TRIAL/home" npm_config_cache="$TRIAL/cache" npm_config_offline=true npm_config_audit=false npm_config_fund=false
-          export NODE_ENV=test PORT=32871 STUDYBRIDGE_DB=local LOCAL_DB_FILE="$TRIAL/state/db.json"
-          export LOCAL_DB_BACKUP_DISABLED=true MAILBOX_SYNC_DISABLED=true REQUIRE_INVITE_CODE=false REQUIRE_EMAIL_VERIFICATION=false
-          export SESSION_SECRET="$(node -p 'require("node:crypto").randomUUID()')" OPENAI_API_KEY=fixture OPENAI_WEB_SEARCH=false
-          export STUDYBRIDGE_RELEASE_BACKUP_ROOT="$TRIAL/backups"
-          cd "$TRIAL/work"
-          test "$(command -v sudo)" = "$TRIAL/bin/sudo"
-          test ! -e .env
-          node scripts/configure-web-push.js "$PWD/.env" https://example.invalid --ensure
-          trap 'pm2 kill >/dev/null 2>&1 || true' EXIT
-          pm2 start "$TRIAL/server.cjs" --name studybridge --cwd "$PWD" --kill-timeout 40000 > /dev/null
-          /usr/bin/curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/api/health" -o /dev/null
-          node "$TRIAL/check.cjs" init initial
-          test "$(git rev-parse HEAD)" = "$OLD"
-          test ! -e public/assets
-          run_case() {
-            local name="$1" mode="$2" count="$3" saved="$4" previous target result=0
-            previous="$(git rev-parse HEAD)"
-            target="$NEW"
-            if [ "$mode" = "--rollback" ]; then target="$OLD"; fi
-            test "$previous" != "$target"
-            if [[ "$name" = failed* ]]; then echo "$name" > "$TRIAL/fail"; fi
-            timeout 155s bash scripts/deploy-release.sh "$target" "$PWD" "$mode" > "$TRIAL/$name.log" 2>&1 || result=$?
-            grep -E '^SB32H|^Isolated release|^Release failed|^Verified local|^Shutdown not confirmed|^Error|^Study transition|^AssertionError|^Recovery source|^Previous service|^Release backup|^Could not stop|^npm error code' "$TRIAL/$name.log" || true
-            if [[ "$name" = failed* ]]; then
-              [ "$result" -gt 0 ] && [ "$result" -ne 124 ] && [ -f "$TRIAL/injected-$name" ] || exit 20
-              grep -Fq 'Application is not serving the expected release' "$TRIAL/$name.log"
-              test "$(git rev-parse HEAD)" = "$previous"
-            else
-              if [ "$result" != 0 ]; then tail -16 "$TRIAL/$name.log"; exit 21; fi
-              test "$(git rev-parse HEAD)" = "$target"
-              node "$TRIAL/check.cjs" add "$name"
-            fi
-            test ! -e .study-transition
-            test "$(find public/assets -type f | wc -l)" -eq 12
-            for asset in public/assets/*; do
-              /usr/bin/curl -fsS "http://127.0.0.1:$PORT/${asset#public/}" -o "$TRIAL/checked"
-              cmp "$asset" "$TRIAL/checked"
-            done
-            echo "SB32H cached entries verified for $name"
-            pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0));if(a.length!==1||a[0].pm2_env.status!=="online"||a[0].pm2_env.exec_mode!=="fork_mode"||!a[0].pid)process.exit(1)'
-            FROM="$previous" TO="$target" node "$TRIAL/check.cjs" verify "$name" "$count" "$saved"
-          }
-          run_case failed-forward deploy 2 1
-          run_case forward deploy 3 2
-          run_case failed-back --rollback 4 3
-          run_case back --rollback 5 4
-          echo "SB32H PM2 and exact release scripts: all four paths passed"
-          RUN
-          env -i PATH="$PATH" TRIAL="$parent" OLD="$OLD" NEW="$NEW" bash "$parent/run"
-  handover:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 380dc7d3bac398926afe33885e1e6e57013bb94e
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          npm ci
-          set -euo pipefail
-          old=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-          new=380dc7d3bac398926afe33885e1e6e57013bb94e
-          git merge-base --is-ancestor "$old" "$new"
-          git diff --exit-code "$old" "$new" -- lib scripts server.js package-lock.json ':!lib/ai-reply-stream.js' ':!lib/ai-costs.js'
-          git diff --exit-code "$old" "$new" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap}.js lib/{problem-set,chat-write-store,material-commit,service-drain}.js
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          for rev in "$old" "$new"; do
-            git grep -qF 'studyTransition.acknowledgeStop(__dirname)' "$rev" -- server.js
-            git grep -qF 'verify_recovery_source()' "$rev" -- scripts/deploy-release.sh
-          done
-          pair=$(mktemp -d /tmp/sb32pair.XXXXXXXX)
-          trap 'rm -rf -- "$pair"' EXIT
-          mkdir "$pair/old" "$pair/new" "$pair/live" "$pair/earlier"
-          git archive "$old" | tar -x -C "$pair/old"
-          git archive "$new" | tar -x -C "$pair/new"
-          git archive 202584b30a379cd677bd7bd52db96dcd57f585f9 | tar -x -C "$pair/live"
-          git archive ff87585f2e374f43c312ba7a09d52d94d89a5345 | tar -x -C "$pair/earlier"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
-          export OLD_MAIN="$pair/live" SAFE_ROOT="$pair/old" SB_FROM=202584b30a379cd677bd7bd52db96dcd57f585f9 SB_TO="$old"
-          export STUDYBRIDGE_DB=local NODE_ENV=test
-          cd "$pair/new"
-          node <<'BOOT'
-          const a=require('node:assert/strict'),fs=require('node:fs/promises'),p=require('node:path');
-          const {OLD_MAIN:old,SAFE_ROOT:safe,SB_FROM:from,SB_TO:to}=process.env,cur=process.cwd();
-          const {backupRelease}=require(safe+'/scripts/release-backup'),{verifyBootstrap}=require(safe+'/scripts/verify-study-bootstrap'),{layout,restore}=require(safe+'/lib/local-backup');
-          function open(dir,file){const DB=require(dir+'/lib/database').StudyBridgeDatabase,d=new DB();d.dynamo=null;d.local.file=file;return d}
-          ;(async()=>{const t=await fs.mkdtemp(p.join(require('node:os').tmpdir(),'sb32-'));try{
-          const root=p.join(t,'source'),file=p.join(root,'data','live.json'),d=open(old,file),scope={userId:'a',courseId:'c'};
-          await d.local.write(s=>{s.users.a={id:'a',membershipTier:'plus'}});await d.createCourse({id:'c',userId:'a',name:'lesson'});await d.createDocument({...scope,id:'n',name:'class-note',text:'note'});
-          const msg=(db,id)=>db.createMessage({...scope,id,role:'user',content:id});await msg(d,'m1');await d.writeMaterial('a','c','CHAT#one',[{text:'original'}]);
-          for(const n of [1,2]){const directory=p.join(t,'backup'+n),dest=p.join(t,'restore'+n);
-          await backupRelease({root,directory,env:{LOCAL_DB_FILE:file},previousCommit:from,targetCommit:to});await verifyBootstrap(file,directory,from,to);await a.rejects(verifyBootstrap(file,directory,to,from),/Baseline mismatch/);
-          await restore(directory,dest);const copy=layout(dest).db;a.deepEqual(JSON.parse(await fs.readFile(copy,'utf8')),JSON.parse(await fs.readFile(file,'utf8')));
-          for(const dir of [safe,cur]){const r=open(dir,copy);a.equal((await r.getUser('a')).membershipTier,'plus');a.equal((await r.getCourse('a','c')).name,'lesson');a.equal((await r.listDocuments('a','c'))[0].text,'note');a.deepEqual(await r.readMaterial('a','c','CHAT#one'),[{text:'original'}]);a.deepEqual((await r.listMessages('a','c')).map(x=>x.content).sort(),n===1?['m1']:['m1','m2']);a.equal((await r.listMessages('b','c')).length,0)}
-          if(n===1){await msg(d,'m2');await a.rejects(verifyBootstrap(file,directory,from,to),/Database changed/);a.equal((await open(safe,copy).listMessages('a','c')).length,1)}
-          console.log('SB32 BOOTSTRAP',n,'old writer, safe + candidate read, snapshot and ownership OK')}
-          }finally{await fs.rm(t,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
-          BOOT
-          node <<'REPLAY'
-          const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),{createHash}=require('node:crypto');
-          const dirs={legacy:process.env.OLD_MAIN,baseline:process.env.SAFE_ROOT,remediation:process.cwd()};
-          const root = name=>dirs[name];
-          const lib = (name, file) => require(path.join(root(name), "lib", file));
-          const digest = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-          const location = dir => path.join(dir, "local.json");
-          const userId = "fixture", courseId = "class", conversationId = "default";
-          const owner = { userId, courseId };
-          const note = { ...owner, id: "doc_blank_replay", title: "isolated", blankNote: true, text: "" };
-          const context = { user: { id: userId, preferences: {} }, course: { id: courseId },
-            conversationId, message: "sample", mode: "study", attachments: [] };
-          const alias = "request-repeat";
-          const task = key => "task_" + digest([userId, courseId, conversationId, key]).slice(0, 40);
-          const detected = { questions: [] };
-
-          function open(name, dir) {
-            process.env.LOCAL_DB_FILE = location(dir);
-            const db = new (lib(name, "database").StudyBridgeDatabase)();
-            assert.equal(db.local.file, location(dir));
-            assert.equal(db.dynamo, null);
-            return db;
-          }
-
-
-          async function seedReplay(dir) {
-            const db = open("remediation", dir);
-            await db.createUser({ id: userId, email:"a@example.invalid", profile:{sbId:"SAMPLE01"} });
-            await db.createCourse({id:courseId,userId,name:"Example"});
-            await db.createDocument(note);
-            await db.deleteDocument(userId, courseId, note.id);
-            const jobs = lib("remediation", "study-jobs").createStudyJobs({ db, admitUpload: () => assert.fail("unexpected submission") });
-            await jobs.stop();
-            const job = { ...owner, conversationId, createdAt: new Date().toISOString(), questions: [], batches: [],
-              id: task("first-request"), status: "queued", fingerprint: digest(["sample", "study", [], {}]), paperHash: digest(detected) };
-            await db.saveStudyJob(job);
-            const linked = await jobs.create(context, detected, alias);
-            assert.deepEqual(linked.requestAliases, [task(alias)]);
-            await db.saveStudyJob({ ...linked, status: "completed" }, linked.revision);
-            const stopped = await db.saveStudyJob({ ...job, id: task("second-request"), status: "accepting",
-              requestId: "second-request", acceptRef: "STUDYACCEPT#test" }, null, null, { input: { detected } });
-            assert.equal((await jobs.cancel(stopped)).resumeAcceptance, true);
-          }
-
-          async function replay(temp, name) {
-            const dir = path.join(temp, "copy-" + name);
-            await fs.cp(path.join(temp, "replay"), dir, { recursive: true });
-            const db = open(name, dir);
-            let rejected = false;
-            try { await db.createDocument(note); }
-            catch (error) { assert.equal(error.code, "NoteRemoved"); rejected = true; }
-            const saved = await db.getDocumentHeader(userId, courseId, note.id);
-            assert.equal(Boolean(saved), !rejected);
-            const jobs = lib(name, "study-jobs").createStudyJobs({ db, admitUpload: () => ({ id: "would-submit" }) });
-            await jobs.stop();
-            const found = await jobs.create(context, detected, alias);
-            const retry = await jobs.retry(await db.getStudyJob(userId, courseId, task("second-request")));
-            const verdict = [rejected, found.id === task("first-request"), retry.status, Boolean(retry.resumeAcceptance)];
-            const compatible = name === "baseline" || name === "remediation";
-            assert.deepEqual(verdict, compatible ? [true, true, "accepting", false] : [false, false, "queued", true]);
-            if (!compatible) assert.equal(found.id, "would-submit");
-            console.log("verified replay", name, compatible ? "preserved" : "incompatible", ...verdict);
-          }
-
-
-          (async()=>{process.env.STUDYBRIDGE_DB='local';const tmp=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'replay32-'));try{
-          await seedReplay(path.join(tmp,'replay'));
-          for(const key of Object.keys(dirs))await replay(tmp,key);
-          }finally{await fs.rm(tmp,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1})
-          REPLAY
-          for v in old; do
-            (cd "$pair/$v" && STUDY_ROLLBACK_ROOT="$pair/new" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js)
-            STUDY_ROLLBACK_ROOT="$pair/$v" node --test tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js
-            echo "SB32 bidirectional $v"
-          done
-          for i in 1 2 3; do
-            STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
-          done
-  nginx:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 380dc7d3bac398926afe33885e1e6e57013bb94e
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          set -euo pipefail
-          npm ci
-          set -euo pipefail
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
-          python3 -m unittest discover -s tests -p 'test_release_policy.py'
-          sudo apt-get update -qq && sudo apt-get install -y nginx
-          npm run check
-          NGINX_BIN=/usr/sbin/nginx REQUIRE_NGINX_TEST=1 TZ=UTC npm test | tee "$RUNNER_TEMP/all"
-          grep -Ei '^ok [0-9]+ - real Nginx negotiates HTTP/2' "$RUNNER_TEMP/all"
-          grep -E '^ok [0-9]+ - 23F exam mode ' "$RUNNER_TEMP/all"
-          grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$RUNNER_TEMP/all"
-          for db in local memoryDynamo; do grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$RUNNER_TEMP/all"; done
-          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/all"; done
-          node <<'NODE'
-          const fs=require("fs"),assert=require('assert/strict')
-          const log=fs.readFileSync(process.env.RUNNER_TEMP+'/all','utf8').split('\n')
-          const ids=fs.readFileSync('docs/module-map.md','utf8').split('\n').filter(s=>s.startsWith('| R'))
-          assert.ok(ids.length===37)
-          for(const s of ids){const title=s.split('|')[5].trim();assert(log.some(x=>/^ok \d+ - /.test(x)&&x.endsWith(' - '+title)),s)}
-          console.log('SB32 registered cases passed',ids.length)
-          NODE
-  verify_final:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 380dc7d3bac398926afe33885e1e6e57013bb94e
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
           test "$(git rev-parse origin/main)" = 202584b30a379cd677bd7bd52db96dcd57f585f9
           test "$(git rev-parse origin/codex/private-beta)" = 39a326ea14d3195cee3aee73807dcc5471046479
-          test "$(git rev-parse HEAD)" = 380dc7d3bac398926afe33885e1e6e57013bb94e
-          git diff --check 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 HEAD
-          git diff --exit-code fb6e3b095c54fee967d4f1fd964af334636371f9 HEAD -- . ':!docs/' ':!CHANGELOG.md' ':!tests/restore-stopped-state.test.js'
-          test "$(git rev-parse HEAD:docs/step25-acceptance.pdf)" = e59551347b2c2f941fcef774265bbf584bb733a4
-          for rev in 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 HEAD; do
-           rc=0
-           git merge-tree --write-tree --name-only "$rev" 39a326ea14d3195cee3aee73807dcc5471046479 > "$RUNNER_TEMP/history" || rc=$?
-           test "$rc" = 1
-           sed -n '2,/^$/p' "$RUNNER_TEMP/history" | sed '/^$/d' > "$RUNNER_TEMP/$rev.list"
-          done
-          { cat "$RUNNER_TEMP/6315f7c0f4e45a301d0973f2da2bc46b17a6b210.list"; echo lib/backup-imports.js; echo scripts/deploy-release.sh; } | LC_ALL=C sort > "$RUNNER_TEMP/want"
-          diff -u "$RUNNER_TEMP/want" "$RUNNER_TEMP/HEAD.list"
-          test "$(wc -l < "$RUNNER_TEMP/HEAD.list")" = 64
-          python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
-          rc=0
-          python3 scripts/check-release-policy.py --manual > "$RUNNER_TEMP/manual" 2>&1 || rc=$?
-          test "$rc" = 1
-          grep -Fx 'ValueError: Manual release must have a fresh version increment' "$RUNNER_TEMP/manual"
-          echo 'SB32H manual release remains blocked'
-          npm ci
-
-          mkdir "$RUNNER_TEMP/prior"
-          git archive 89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1 | tar -x -C "$RUNNER_TEMP/prior"
-          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/prior/node_modules"
-          STUDY_ROLLBACK_ROOT="$RUNNER_TEMP/prior" node --test tests/restore-stopped-state.test.js
-
-          npm audit --audit-level=moderate
+          test "$(git rev-parse HEAD)" = d05895fdf1e79de7d8cf02deb1c7ae53fb5b7296
+          npm ci --ignore-scripts --no-audit --no-fund
+          export OLD=202584b30a379cd677bd7bd52db96dcd57f585f9 NEW=d05895fdf1e79de7d8cf02deb1c7ae53fb5b7296
+          export DIR=$(mktemp -d "$RUNNER_TEMP/sb-i.XXXXXX")
+          mkdir "$DIR/legacy" "$DIR/pair"
+          git archive "$OLD" | tar -x -C "$DIR/legacy"
+          git archive 89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1 | tar -x -C "$DIR/pair"
+          ln -s "$PWD/node_modules" "$DIR/legacy/node_modules"
+          ln -s "$PWD/node_modules" "$DIR/pair/node_modules"
+          node <<'NODE'
+          const assert = require("node:assert/strict"), fs=require("node:fs/promises"), path=require("node:path"), crypto=require("node:crypto");
+          const {OLD,NEW,DIR}=process.env;
+          const root=path.join(DIR,"legacy"), database=path.join(root,".data","studybridge.json"), pair=path.join(DIR,"pair");
+          const old=require(root+"/scripts/release-backup"), cap=require("./scripts/release-backup"), lib=require("./lib/local-backup");
+          const {verifyBootstrap}=require("./scripts/verify-study-bootstrap");
+          const db=new (require(root+"/lib/database").StudyBridgeDatabase)();
+          db.dynamo=null;db.local.file=database;
+          const opts={root,env:{LOCAL_DB_FILE:database,STUDYBRIDGE_DB:"local"},previousCommit:OLD,targetCommit:NEW};
+          const read=f=>fs.readFile(f,"utf8").then(JSON.parse);
+          const sha=v=>crypto.createHash("sha256").update(v).digest("hex");
+          async function run(){
+            await fs.writeFile(path.join(root,".env"),"ONLY_SYNTHETIC=1\n",{flag:"wx",mode:0o600});
+            await db.local.write(s=>{s.aiCosts={day: {one:{amountMicros:4}}}; for (let u of ['one','two']) {
+              s.users[u]={id:u,membershipTier:u==="one"?"plus":"standard"};
+              s.courses[u]={id:u,userId:u};
+              s.messages["m"+u]={id:"m"+u,userId:u,courseId:u,content:"sample"+u,createdAt:"2026-01-01T00:00:00.000Z"};
+              s.documents[u]={id:u,userId:u,courseId:u,text:"note"+u};
+            }});
+            for(let u of ['one','two'])await db.writeMaterial(u,u,"CHAT#same",[{text:"data-"+u}]);
+            const id=crypto.randomUUID(), imp=path.join(path.dirname(database),"class-note-imports",id);
+            await fs.mkdir(imp,{recursive:true});
+            await fs.writeFile(path.join(imp,"source"),"sample");
+            await fs.writeFile(path.join(imp,"status.json"),JSON.stringify({id,owner:"one",state:"working",updated:1,name:"sample.docx",size:6}));
+            const prior=path.join(DIR,"v1"), original=await fs.readFile(database);
+            await old.backupRelease({...opts,directory:prior});
+            const legacy=await read(prior+"/manifest.json");
+            assert.equal(legacy.format,1);assert.equal(legacy.snapshotVersion,undefined);assert.equal(legacy.importInventory,undefined);
+            assert.equal(legacy.materialFiles.length,2);
+            assert.equal(sha(await fs.readFile(prior+"/database.json")),legacy.files[0].sha256);
+            assert.deepEqual(await read(prior+"/database.json"),JSON.parse(original));
+            await assert.rejects(fs.stat(prior+"/class-note-imports"),{code:"ENOENT"});
+            for(const m of legacy.materialFiles)assert.equal(sha(await fs.readFile(prior+"/material-files/"+m.name)),m.sha256);
+            console.log("SBI original 1.41.1 release script wrote a valid DB and two files without the pending import");
+            await assert.rejects(verifyBootstrap(database,prior,OLD,NEW),/Incomplete or inconsistent local backup/);
+            await assert.rejects(lib.restore(prior,DIR+"/bad-output"),/Incomplete or inconsistent local backup/);
+            await assert.rejects(fs.stat(DIR+"/bad-output"),{code:"ENOENT"});
+            assert.deepEqual(await fs.readFile(database),original);
+            console.log("SBI both direct bootstrap and restore from historical format blocked without modifying origin");
+            const snapshots=[];
+            for(let i=0;i<2;i++){
+              const location=path.join(DIR,"v2-"+i), expected=await read(database), out=path.join(DIR,"copy-"+i);
+              const m=await cap.backupRelease({...opts,directory:location});
+              assert.equal(m.snapshotVersion,2);assert.equal(m.materialFiles.length,2);assert.equal(m.importInventory.length,2);
+              await verifyBootstrap(database,location,OLD,NEW);
+              await cap.verifyReleaseCopy(location,await fs.mkdtemp(DIR+"/trial-"),m,root);
+              const r=await lib.restore(location,out);
+              assert.equal(r.jobs,1);assert.deepEqual(await read(out+"/database.json"),expected);
+              assert.equal((await read(out+"/class-note-imports/"+id+"/status.json")).state,"queued");
+              assert.equal((await read(imp+"/status.json")).state,"working");
+              assert.equal(await fs.readFile(out+"/class-note-imports/"+id+"/source","utf8"),"sample");
+              await assert.rejects(fs.stat(out+"/.env"),{code:"ENOENT"});
+              for(let obj of [process.cwd(),pair]){
+                const reader=new (require(obj+"/lib/database").StudyBridgeDatabase)();
+                reader.dynamo=null;reader.local.file=out+"/database.json";
+                for(let u of ["one","two"])assert.deepEqual(await reader.readMaterial(u,u,"CHAT#same"),[{text:"data-"+u}]);
+                assert.equal(await reader.getDocumentHeader("two","one","one"),null);
+                assert.equal((await reader.getUser("one")).membershipTier,"plus");
+              }
+              assert.equal(Object.keys(expected.messages).length,2+i);assert.equal(Object.keys(expected.aiCosts.day).length,1+i);
+              snapshots.push({location,expected});
+              console.log("SBI complete snapshot "+(i+1)+" verified with two readers, queued only on copy, no settings exported");
+              if(!i){
+                await db.local.write(s=>{s.messages.more={...s.messages.mone,id:"more",content:"after"};s.aiCosts.day.more={amountMicros:8}});
+                await assert.rejects(verifyBootstrap(database,location,OLD,NEW),/Database changed/);
+                await assert.rejects(cap.verifyFrozen(root,m),/Frozen snapshot mismatch/);
+              }
+            }
+            for(let row of snapshots)assert.deepEqual((await lib.verify(row.location)).state,row.expected);
+            assert.deepEqual(await read(prior+"/manifest.json"),legacy);
+            assert.deepEqual(await read(database),snapshots[1].expected);
+            console.log("SBI earlier snapshot rejected as stale, latest message and cost intact, both batches independently verified");
+          }
+          run().catch(e=>{console.error(e);process.exitCode=1});
+          NODE
+          STUDY_ROLLBACK_ROOT="$DIR/pair" node --test tests/restore-stopped-state.test.js

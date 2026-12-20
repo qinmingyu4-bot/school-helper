@@ -6,6 +6,17 @@ const { parseEnv } = require("node:util");
 const root = path.resolve(__dirname, "..");
 const file = process.env.BETA_CONFIG_FILE || path.join(root, ".env.beta");
 const config = fs.existsSync(file) ? parseEnv(fs.readFileSync(file, "utf8")) : {};
+// The private service stores these two values beside its main config.
+// The sidecar may neither enable login nor change the service or data root.
+const wechatFile = path.join(path.dirname(file), "wechat.env");
+if (config.STUDYBRIDGE_WECHAT_LOGIN === "beta" && fs.existsSync(wechatFile)) {
+  const wechat = parseEnv(fs.readFileSync(wechatFile, "utf8"));
+  if (!wechat.WECHAT_OA_APP_ID?.trim() || !wechat.WECHAT_OA_APP_SECRET?.trim()) {
+    throw new Error("Incomplete private beta WeChat settings.");
+  }
+  config.WECHAT_OA_APP_ID = wechat.WECHAT_OA_APP_ID;
+  config.WECHAT_OA_APP_SECRET = wechat.WECHAT_OA_APP_SECRET;
+}
 const origin = new URL(config.APP_BASE_URL || "http://127.0.0.1:4361");
 const preview = origin.protocol === "http:" && origin.hostname === "127.0.0.1";
 if (origin.href !== origin.origin + "/" || origin.username || origin.password ||

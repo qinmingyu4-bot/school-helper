@@ -64,8 +64,12 @@ test("private beta protects the complete site and revokes existing access across
     await Promise.race([once(child.stdout, "data"), exited.then(() => { throw new Error("Beta server exited before startup"); })]);
     return stop;
   };
+  await fs.writeFile(path.join(dir, "wechat.env"),
+    "WECHAT_OA_APP_ID=wx-fixture\nWECHAT_OA_APP_SECRET=fixture\nSTUDYBRIDGE_WECHAT_LOGIN=beta\nAPP_BASE_URL=https://example.invalid\n");
   const stop = await start();
   const get = (route, cookie = "", headers = {}) => fetch(origin + route, { headers: { cookie, ...headers }, redirect: "manual" });
+  const wechat = () => get("/beta/wechat/start", "", { "user-agent": "MicroMessenger" });
+  assert.doesNotMatch((await wechat()).headers.get("location") || "", /open\.weixin\.qq\.com/);
   const post = (route, fields, cookie = "", from = origin) => fetch(origin + "/beta/" + route, {
     method: "POST", body: new URLSearchParams(fields), headers: { cookie, origin: from }, redirect: "manual"
   });
@@ -238,7 +242,13 @@ test("private beta protects the complete site and revokes existing access across
     row.id === "legacy-mark" || row.id === "cleared-mark").map(row => [row.revision, true]));
   Object.assign(legacy.users[registered.id], { role: "student", membershipTier: "standard" });
   await fs.writeFile(dbFile, JSON.stringify(legacy));
+  await fs.appendFile(config, "STUDYBRIDGE_WECHAT_LOGIN=beta\n");
   await start();
+  const login = new URL((await wechat()).headers.get("location"));
+  assert.equal(login.origin + login.pathname, "https://open.weixin.qq.com/connect/oauth2/authorize");
+  assert.equal(login.searchParams.get("appid"), "wx-fixture");
+  assert.equal(login.searchParams.get("redirect_uri"), origin + "/api/auth/wechat/callback");
+  assert.equal(login.searchParams.get("scope"), "snsapi_base");
   const me = async cookies => (await (await get("/api/me", cookies)).json()).user;
   assert.equal((await me(signedIn)).role, "co-admin");
   const afterImport = await readQueue(origin, signedIn);

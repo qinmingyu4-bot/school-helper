@@ -5,274 +5,89 @@ on:
 permissions:
   contents: read
 jobs:
-  config:
+  wx_candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-          ref: 92c49b4d4ee9988e9974d636d3efd10d3adbcfd7
+          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
           set -euo pipefail
-          OLD=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-          NEW=92c49b4d4ee9988e9974d636d3efd10d3adbcfd7
-          set -euo pipefail
           umask 077
-          parent="$(mktemp -d /tmp/sb32h.XXXXXXXX)"
-          mkdir -p "$parent"/{bin,home,tools,backups,state,pm}
-          git clone -q --no-hardlinks --no-checkout "$PWD" "$parent/work"
-          git -C "$parent/work" remote remove origin
-          git -C "$parent/work" checkout --quiet --detach "$OLD"
-          test -z "$(git -C "$parent/work" remote)"
-          test ! -f /etc/nginx/sites-available/studybridge-domain
-          test ! -f /etc/nginx/sites-available/studybridge-ip
-          npm install --prefix "$parent/tools" --no-audit --no-fund --ignore-scripts pm2@6.0.8
-          (cd "$parent/work" && npm ci --omit=dev --no-audit --no-fund --cache "$parent/cache")
-          cat > "$parent/bin/dpkg-query" <<'FAKE'
-          #!/bin/sh
-          printf 'install ok installed\ninstall ok installed\ninstall ok installed\n'
-          FAKE
-          cat > "$parent/bin/sudo" <<'FAKE'
-          #!/bin/sh
-          test "$1" = -n || exit 60
-          case "$2" in
-            tee) cat >/dev/null ;;
-            systemctl|install) : ;;
-            *) exit 60 ;;
-          esac
-          FAKE
-          cat > "$parent/bin/curl" <<'PROBE'
-          #!/usr/bin/env bash
-          set -eu
-          [[ "$*" == *"http://127.0.0.1:$PORT/"* ]] || exit 60
-          /usr/bin/curl "$@"
-          if [[ "$*" == *"/live-app.js" ]] && [ -f "$TRIAL/fail" ]; then
-            label=$(cat "$TRIAL/fail")
-            mv "$TRIAL/fail" "$TRIAL/injected-$label"
-            node "$TRIAL/check.cjs" "add" "$label"
-            printf 'probe-only mismatch' > "${!#}"
-          fi
-          PROBE
-          chmod 700 "$parent"/bin/*
-          cat > "$parent/server.cjs" <<'APP'
-          const http=require("node:http"),listen=http.Server.prototype.listen;
-          http.Server.prototype.listen=function(port,host,done){return listen.call(this,Number(process.env.PORT),"127.0.0.1",done)};
-          process.env.NODE_ENV="test"; require(process.cwd()+"/tests/fixtures/echo-ai"); require("node:net").Socket.prototype.connect=function(){throw Error("no outbound")};
-          require(process.cwd()+"/server");
-          APP
-          cat > "$parent/check.cjs" <<'CHECK'
-          const fs=require("node:fs/promises"),a=require("node:assert/strict"),p=require("node:path");
-          const {TRIAL,PORT,LOCAL_DB_FILE:db,STUDYBRIDGE_RELEASE_BACKUP_ROOT:back}=process.env;
-          const here=process.cwd(), snap=require(here+"/lib/local-backup");
-          const mat=require(here+"/lib/material-files");
-          const [action,label,n,m]=process.argv.slice(2);
-          const read=async file=>JSON.parse(await fs.readFile(file,"utf8"));
-          const url="http://127.0.0.1:"+PORT;
-          (async()=>{
-            let meta=action==="init"?{docs:[]}:await read(TRIAL+"/meta");
-            const api=async(path,body,status=200)=>{
-              const res=await fetch(url+path,{method:body?"POST":"GET",redirect:"error",headers:{"content-type":"application/json",cookie:meta.cookie||""},body:body?JSON.stringify(body):undefined});
-              a.equal(res.status,status,"synthetic "+path.split("/").at(-1)+" status "+res.status);
-              if(path.endsWith("register"))meta.cookie=res.headers.get('set-cookie').split(';')[0];
-              return res.json();
-            };
-            if(action==="init"){
-              const password=require('node:crypto').randomUUID();
-              meta.user=(await api("/api/auth/register",{name:"Trial",email:"trial@example.test",password,passwordConfirm:password},201)).user.id;
-              meta.path="/api/courses/"+(await api("/api/courses",{name:"Rollback lab"},201)).course.id;
-            }
-            const source=(await fs.readFile(here+"/tests/fixtures/schedule-full.pdf")).toString("base64");
-            const verify=async(file,count)=>{
-              const state=await read(file);
-              a.equal(Object.keys(state.documents).length,count);
-              a.ok(state.users[meta.user]);
-              for(const id of meta.docs.slice(0,count)){
-                a.ok(state.documents[id]);
-                const row=Object.values(state.materials).find(x=>x.id==="DOCFILE#"+id+"#PDF");
-                a.ok(row&&row.file&&!row.value);
-                a.equal(row.userId,meta.user);
-                const copy=await mat.read(file,row.userId,row.courseId,row.id,row.file);
-                a.equal(copy.dataUrl==="data:application/pdf;base64,"+source,true);
-              }
-            };
-            if(action==="init"||action==="add"){
-              const result=await api(meta.path+"/documents",{title:label,fileName:label+".pdf",fileType:"application/pdf",fileData:source},201);
-              a.equal(result.document.hasSourcePdf,true);
-              meta.docs.push(result.document.id);
-              await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
-              await verify(db,meta.docs.length);
-              console.log("SBI accepted and read back external PDF", label,meta.docs.length);
-              return;
-            }
-            const {documents}=await api(meta.path+"/documents");
-            a.deepEqual(documents.map(d=>d.id).sort(),[...meta.docs].sort());
-            a.equal((await api("/api/me")).user.id,meta.user);
-            await verify(db,Number(n));
-            await snap.verifyLive(db);
-            const names=(await fs.readdir(back)).filter(x=>x.startsWith("release-")).sort();
-            const seen=meta.seen||[],fresh=names.filter(k=>!seen.includes(k));
-            a.equal(fresh.length,1);
-            const dir=p.join(back,fresh[0]),manifest=await read(p.join(dir,"manifest.json"));
-            a.equal(manifest.previousCommit,process.env.FROM);
-            a.equal(manifest.targetCommit,process.env.TO);
-            a.equal((await fs.stat(dir)).mode & 0o077,0);
-            const dest=TRIAL+"/restored-"+label;
-            await snap.restore(dir,dest);
-            await verify(snap.layout(dest).db,Number(m));
-            if(label.startsWith("failed")){
-              a.ok((await read(p.join(dir,"recovered-health.json"))).ok);
-              a.ok((await fs.readFile(p.join(dir,"recovered-app.js"))).equals(await fs.readFile("public/app.js")));
-            }
-            meta.seen=names;
-            await fs.writeFile(TRIAL+"/meta",JSON.stringify(meta),{mode:0o600});
-            console.log("SBI verified",label,"live",n,"restored",m);
-          })().catch(e=>{console.error(e.stack.slice(0,650));process.exitCode=1});
-          CHECK
-          cat > "$parent/run" <<'RUN'
-          set -euo pipefail
-          umask 077
-          export PATH="$TRIAL/bin:$TRIAL/tools/node_modules/.bin:$PATH"
-          export PM2_HOME="$TRIAL/pm" HOME="$TRIAL/home" npm_config_cache="$TRIAL/cache" npm_config_offline=true npm_config_audit=false npm_config_fund=false
-          export NODE_ENV=test PORT=3000 STUDYBRIDGE_DB=local LOCAL_DB_FILE="$TRIAL/state/db.json"
-          export LOCAL_DB_BACKUP_DISABLED=true MAILBOX_SYNC_DISABLED=true REQUIRE_INVITE_CODE=false REQUIRE_EMAIL_VERIFICATION=false
-          export SESSION_SECRET="$(node -p 'require("node:crypto").randomUUID()')" OPENAI_API_KEY=fixture OPENAI_WEB_SEARCH=false
-          export STUDYBRIDGE_RELEASE_BACKUP_ROOT="$TRIAL/backups"
-          cd "$TRIAL/work"
-          test "$(command -v sudo)" = "$TRIAL/bin/sudo"
-          test ! -e .env
-          node scripts/configure-web-push.js "$PWD/.env" https://example.invalid --ensure
-          trap 'pm2 kill >/dev/null 2>&1 || true' EXIT
-          pm2 start "$TRIAL/server.cjs" --name studybridge --cwd "$PWD" --kill-timeout 40000 > /dev/null
-          /usr/bin/curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/api/health" -o /dev/null
-          node "$TRIAL/check.cjs" init initial
-          test "$(git rev-parse HEAD)" = "$OLD"
-          test ! -e public/assets
-          trap 'echo "SBI config failed at line $LINENO"' ERR
-          ln -s "$PWD" "$HOME/school-helper"
-          cat > "$TRIAL/bin/pm2" <<'PM'
-          #!/bin/bash
-          set -eu
-          if [ "$1" = restart ] && [ -f "$TRIAL/reject" ]; then mv "$TRIAL/reject" "$TRIAL/rejected"; exit 91; fi
-          if [ "$1" = jlist ] && [ -e "$TRIAL/uncertain" ]; then printf '[]\n'; exit 0; fi
-          if [ "$1" = save ] && [ -e "$TRIAL/unsaved" ]; then exit 90; fi
-          exec "$TRIAL/tools/node_modules/.bin/pm2" "$@"
-          PM
-          chmod 700 "$TRIAL/bin/pm2"
-          hash -r
-          test "$(command -v pm2)" = "$TRIAL/bin/pm2"
-          cat > "$TRIAL/python-config" <<'PY'
-          import runpy,socket,sys
-          script=sys.argv.pop(1)
-          socket.socket.connect=lambda *a: sys.exit(96)
-          f=runpy.run_path(script)['main']
-          f.__globals__.update(preflight=lambda v: None,verify=lambda v: None)
-          f()
-          PY
-          cat > "$TRIAL/stripe.cjs" <<'JS'
-          const net=require('node:net'), connect=net.Socket.prototype.connect;
-          net.Socket.prototype.connect=function(...args){
-           const o=Array.isArray(args[0])?args[0][0]:args[0];
-           if(o?.host!=='127.0.0.1'&&args[1]!=='127.0.0.1')throw Error('loopback only');
-           return connect.apply(this,args)
-          };
-          const {createRequire}=require('node:module'),app=createRequire(process.cwd()+'/server.js');
-          const {API_VERSION}=app('./lib/billing-service');
-          class Local {
-           accounts={retrieve:()=>({id:'acct_Local',country:'CA',charges_enabled:true,payouts_enabled:true,capabilities:{alipay_payments:'active'}})};
-           webhookEndpoints={retrieve:()=>({livemode:true,status:'enabled',url:'https://studybridge.ink/api/billing/alipay/webhook',api_version:API_VERSION,enabled_events:['*']})};
-           prices={retrieve:id=>({livemode:true,active:true,type:'one_time',currency:'cad',unit_amount:id==='price_month'?1999:6999,tax_behavior:'exclusive',product:{active:true,tax_code:'txcd_10105001'}})};
-           tax={settings:{retrieve:()=>({status:'active'})}};
-          }
-          require.cache[app.resolve('stripe')]={exports:Local,loaded:true};
-          const get=global.fetch;
-          global.fetch=(url,opt)=>{if(new URL(url).origin!=='http://127.0.0.1:3000')throw Error('local only');return get(url,opt)};
+          npm ci --no-audit --no-fund
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/node_modules"
+          for rev in 83823eeb829fb00f97bd3bda3521b651274c69f5 d3bf730bef98b2356feafc79444ef0c2adf4266c; do
+           d=$(mktemp -d "$RUNNER_TEMP/side.XXXXXXXX")
+           git archive "$rev" lib | tar -x -C "$d"
+           git archive "$GITHUB_SHA" scripts/start-private-beta.js | tar -x -C "$d"
+           (
+           cd "$d"
+           cat >server.js <<'JS'
+          const a=require('node:assert/strict');
+          const q=require('./lib/wechat-login').configuration({headers:{'user-agent':'MicroMessenger'}});
+          a.equal(process.env.STUDYBRIDGE_PRIVATE_BETA,'true');
+          if(q){a.equal(q.appId,'side-test');a.equal(q.secret,'fake-value')}
+          console.log(q?'on':'off')
           JS
-          git show "$NEW:.github/workflows/deploy.yml" | sed -n '/^          if \[\[ -n .*GOOGLE_CLIENT_ID/,$p' | sed 's/^          //' > "$TRIAL/tail"
-          grep -Fq 'node scripts/study-transition.js resume' "$TRIAL/tail"
-          grep -Fq 'configure-alipay.js' "$TRIAL/tail"
-          bash -n "$TRIAL/tail"
-          cat > "$TRIAL/sim" <<'SIM'
-          set -euo pipefail
-          export LIGHTSAIL_USER=lab LIGHTSAIL_HOST=invalid GITHUB_SHA="$NEW"
-          ssh() (
-            unset GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET SMTP_CONFIG_JSON ALIPAY_CONFIG_JSON
-            case "$4" in
-              *configure-google-login.py*) python3 "$TRIAL/python-config" aws/configure-google-login.py "$NEW" ;;
-              *configure-smtp-email.py*) python3 "$TRIAL/python-config" aws/configure-smtp-email.py "$NEW" ;;
-              *configure-alipay.js*) node -r "$TRIAL/stripe.cjs" aws/configure-alipay.js "$NEW" ;;
-              bash) test "$7" = "$NEW"; bash -s -- "$NEW" ;;
-              *) exit 92 ;;
-            esac
-          )
-          case "$1" in
-           google|all) export GOOGLE_CLIENT_ID=1-local.apps.googleusercontent.com GOOGLE_CLIENT_SECRET=GOCSPX-fixture ;;&
-           smtp|all) export SMTP_CONFIG_JSON='{"username":"AAAAAAAAAAAAAAAAAAAA","password":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}' ;;&
-           alipay|all) export ALIPAY_CONFIG_JSON='{"secretKey":"sk_live_fixture","webhookSecret":"whsec_fixture","webhookId":"we_fixture","accountId":"acct_Local","ownerEmail":"trial@example.test","monthPriceId":"price_month","semesterPriceId":"price_term"}' ;;
-          esac
-          source "$TRIAL/tail"
-          SIM
-          paused() {
-            test "$(cat .study-transition/release)" = "$NEW"
-            node -e 'const a=require("./lib/study-transition").admission(process.cwd());a.enter(()=>process.exit(2)).catch(e=>require("assert").equal(e.statusCode,503))'
-          }
-          reject() {
-            local r=0
-            timeout 75s bash "$TRIAL/sim" "$1" > "$TRIAL/$1.log" 2>&1 || r=$?
-            echo "SBI $1 blocked rc=$r"
-            test "$r" = 1
-            paused
-          }
-          printf '#!/bin/sh\nexit 92\n' > "$TRIAL/bin/ssh"
-          chmod 700 "$TRIAL/bin/ssh"
-          timeout 155s bash scripts/deploy-release.sh "$NEW" "$PWD" --keep-paused > "$TRIAL/upgrade.log" 2>&1
-          test "$(git rev-parse HEAD)" = "$NEW"
-          paused
-          cp .env "$TRIAL/orig"
-          timeout 75s bash "$TRIAL/sim" off > "$TRIAL/off.log" 2>&1
-          test ! -e .study-transition
-          cmp .env "$TRIAL/orig"
-          echo 'SBI disabled configuration confirmed'
-          node scripts/study-transition.js hold "$PWD" "$NEW"
-          for part in google smtp alipay; do
-            echo "SBI checking $part"
-            touch "$TRIAL/reject"
-            reject "$part"
-            test -f "$TRIAL/rejected"
-            rm "$TRIAL/rejected"
-            cmp .env "$TRIAL/orig"
-            /usr/bin/curl -fsS --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$PORT/api/health" -o /dev/null
-            pm2 jlist | node -e 'const a=JSON.parse(require("fs").readFileSync(0));if(a.length!==1||a[0].pm2_env.status!=="online"||!a[0].pid)process.exit(1)'
+           printf 'WECHAT_OA_APP_ID=side-test\nWECHAT_OA_APP_SECRET=fake-value\nSTUDYBRIDGE_WECHAT_LOGIN=beta\n' >wechat.env
+           result=""
+           for mode in beta public ''; do
+             printf 'STUDYBRIDGE_WECHAT_LOGIN=%s\n' "$mode" >config
+             value=$(BETA_CONFIG_FILE="$PWD/config" WECHAT_OA_APP_ID=noinherit WECHAT_OA_APP_SECRET=noinherit node scripts/start-private-beta.js)
+             result="$result $value"
+           done
+           echo "SBI config beta/public/default $rev$result"
+           if [ "$rev" = 39a326ea14d3195cee3aee73807dcc5471046479 ]; then test "$result" = " on on on"; else test "$result" = " on off off"; fi
+           )
           done
-          NEW="$OLD" timeout 75s bash "$TRIAL/sim" off > "$TRIAL/stale.log" 2>&1 && exit 22 || test "$?" = 1
-          paused
-          echo 'SBI stale checkout rejected'
-          touch "$TRIAL/uncertain"
-          reject off
-          rm "$TRIAL/uncertain"
-          node "$TRIAL/check.cjs" add config
-          echo 'SBI all configurations enabled'
-          timeout 105s bash "$TRIAL/sim" all > "$TRIAL/all.log" 2>&1
-          test ! -e .study-transition
-          test "$(git rev-parse HEAD)" = "$NEW"
-          for k in GOOGLE_CLIENT_ID SMTP_HOST ALIPAY_MODE; do grep -q "^$k=." .env; done
-          /usr/bin/curl -fsS "http://127.0.0.1:$PORT/app.js" -o "$TRIAL/received"
-          cmp public/app.js "$TRIAL/received"
-          FROM="$OLD" TO="$NEW" node "$TRIAL/check.cjs" verify configs 2 1
-          node scripts/study-transition.js hold "$PWD" "$NEW"
-          sed 's/1-local\.apps/2-local.apps/' "$TRIAL/sim" > "$TRIAL/rotate"
-          timeout 75s bash "$TRIAL/rotate" google > "$TRIAL/rotate.log" 2>&1
-          test ! -e .study-transition
-          pm2 jlist | node -e 'const fs=require("node:fs"),a=require("node:assert/strict"),live=JSON.parse(fs.readFileSync(0))[0].pm2_env,dump=JSON.parse(fs.readFileSync(process.env.PM2_HOME+"/dump.pm2"))[0];const id=x=>x.GOOGLE_CLIENT_ID??x.env?.GOOGLE_CLIENT_ID;a.ok(id(live).startsWith("2-local."));a.ok(fs.readFileSync(".env","utf8").includes(id(live)));console.log("SBI Google-only PM2 snapshot "+(id(live)===id(dump)?"current":"STALE"))'
-          timeout 155s bash scripts/deploy-release.sh "$OLD" "$PWD" --rollback > "$TRIAL/back.log" 2>&1
-          test ! -e .study-transition
-          test "$(git rev-parse HEAD)" = "$OLD"
-          node "$TRIAL/check.cjs" add rollback
-          FROM="$NEW" TO="$OLD" node "$TRIAL/check.cjs" verify rollback 3 2
-          echo 'SBI actual PM2, config controls, rollback and PDF increments verified'
-          RUN
-          env -i PATH="$PATH" TRIAL="$parent" OLD="$OLD" NEW="$NEW" bash "$parent/run"
+          git restore --source="$GITHUB_SHA" scripts/start-private-beta.js tests/private-beta.test.js
+          node --test tests/{private-beta,wechat-login,beta-checkpoint,beta-study-state,verify-beta-restore,auth-continuity,regression-hosted-roles,sample-courses}.test.js
+  wx_fallback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 83823eeb829fb00f97bd3bda3521b651274c69f5
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          umask 077
+          npm ci --no-audit --no-fund
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/node_modules"
+          for rev in 83823eeb829fb00f97bd3bda3521b651274c69f5 d3bf730bef98b2356feafc79444ef0c2adf4266c; do
+           d=$(mktemp -d "$RUNNER_TEMP/side.XXXXXXXX")
+           git archive "$rev" lib | tar -x -C "$d"
+           git archive "$GITHUB_SHA" scripts/start-private-beta.js | tar -x -C "$d"
+           (
+           cd "$d"
+           cat >server.js <<'JS'
+          const a=require('node:assert/strict');
+          const q=require('./lib/wechat-login').configuration({headers:{'user-agent':'MicroMessenger'}});
+          a.equal(process.env.STUDYBRIDGE_PRIVATE_BETA,'true');
+          if(q){a.equal(q.appId,'side-test');a.equal(q.secret,'fake-value')}
+          console.log(q?'on':'off')
+          JS
+           printf 'WECHAT_OA_APP_ID=side-test\nWECHAT_OA_APP_SECRET=fake-value\nSTUDYBRIDGE_WECHAT_LOGIN=beta\n' >wechat.env
+           result=""
+           for mode in beta public ''; do
+             printf 'STUDYBRIDGE_WECHAT_LOGIN=%s\n' "$mode" >config
+             value=$(BETA_CONFIG_FILE="$PWD/config" WECHAT_OA_APP_ID=noinherit WECHAT_OA_APP_SECRET=noinherit node scripts/start-private-beta.js)
+             result="$result $value"
+           done
+           echo "SBI config beta/public/default $rev$result"
+           if [ "$rev" = 39a326ea14d3195cee3aee73807dcc5471046479 ]; then test "$result" = " on on on"; else test "$result" = " on off off"; fi
+           )
+          done
+          git restore --source="$GITHUB_SHA" scripts/start-private-beta.js tests/private-beta.test.js
+          node --test tests/{private-beta,wechat-login,beta-checkpoint,beta-study-state,verify-beta-restore,auth-continuity,regression-hosted-roles,sample-courses}.test.js

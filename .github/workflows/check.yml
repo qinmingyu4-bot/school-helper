@@ -46,7 +46,7 @@ jobs:
               blocks=page.get_text("blocks")
               assert all(b[0]>=30 and b[2]<572 and b[1]>12 and b[3]<825 for b in blocks)
               print("PDF OK",181+i,len(blocks),round(max(b[2] for b in blocks),2))
-          print('SB32G 41 previous bodies and links retained, 5 new pages checked')
+          print('SB32G 41 original bodies and links retained, 5 new pages checked')
           PY
           git diff --exit-code 6b552747f6a25c0939b452661db8b2b52e3da7a3 8d62241a0561f14a79dfebed584c9c8d81368d5f -- scripts/deploy-release.sh lib/study-jobs.js lib/local-backup.js package.json package-lock.json
           rc=0

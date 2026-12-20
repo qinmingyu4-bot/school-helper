@@ -428,3 +428,49 @@ for (const kind of ["responses", "chat"]) {
     }
   });
 }
+
+for (const kind of ["responses", "chat"]) {
+  test("completed and interrupted streams remain distinct before transport EOF: " + kind, async t => {
+    const { readAiEvents } = require("../lib/ai-reply-stream");
+    const now = () => Date.parse(date + "T12:00:00Z"), seen = [];
+    t.mock.method(require("../lib/request-trace"), "dispatch", () => ({
+      received() {}, resume() {}, end(state) { seen.push(state); }
+    }));
+    for (const mode of ["complete", "early", "abort"]) {
+      const db = await fixture(t), abort = new AbortController();
+      const frames = kind === "responses"
+        ? [{type:"response.output_text.delta",delta:"ok"},
+           {type:"response.completed",response:{status:"completed",output_text:"ok",usage:{input_tokens:100,output_tokens:20}}}]
+        : [{choices:[{delta:{content:"ok"}}]},
+           {choices:[{finish_reason:"stop"}],usage:{prompt_tokens:100,completion_tokens:20}}];
+      const wire = frames.slice(0,mode === "early" ? 1 : 2).map(x => "data: " + JSON.stringify(x) + "\n\n").join("")
+        + (kind === "chat" && mode !== "early" ? "data: [DONE]\n\n" : "");
+      let calls = 0;
+      const costs = createAiCosts({db, now, env:{}, request:async () => {
+        calls++;
+        return new Response(new ReadableStream({start(c) {
+          c.enqueue(Buffer.from(wire));
+          for (let i=0; i<6; i++) c.enqueue(Buffer.from(": ping\n\n"));
+        }}));
+      }});
+      const reply = await costs.fetch(kind === "responses" ? url : "https://api.openai.com/v1/chat/completions",
+        {method:"POST",replyKind:kind,signal:abort.signal,body:JSON.stringify({stream:true,model:"gpt-6-luna"})},
+        {userId:"alice",source:"study"});
+      if (mode === "early") {
+        const reader = reply.body.getReader();
+        await reader.read();
+        await reader.cancel();
+      } else {
+        assert.equal(await readAiEvents(reply, kind, {onDelta:async () => {
+          if (mode === "abort") abort.abort();
+        }}), "ok");
+      }
+      assert.deepEqual(seen.splice(0), [mode === "complete" ? "completed" : "interrupted"]);
+      const rows = await db.listAiCosts([date]);
+      assert.equal(calls, 1);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].amountMicros, mode === "early" ? null : 20);
+      assert.equal(rows[0].status, mode === "early" ? "unknown" : "calculated");
+    }
+  });
+}

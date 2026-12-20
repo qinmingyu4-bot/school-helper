@@ -476,3 +476,16 @@ test("unrecognized assets abort before stopping the writer without touching exis
   assert.equal(d.git("rev-parse","HEAD"),d.previous);
   await d.assertResumed();
 });
+
+test("final restart snapshot must match the one live writer without printing its environment", () => {
+  const { savedProcess } = require("../scripts/finish-release");
+  const live = { name: "studybridge", pm_cwd: "/app", pm_exec_path: "/app/server.js",
+    exec_mode: "fork_mode", kill_timeout: 40000, env: { GOOGLE_CLIENT_ID: "fixture", SMTP_HOST: "relay", metadata: { revision: 2 } } };
+  savedProcess(live, [{ name: "other" }, structuredClone(live)]);
+  for (const rows of [[], [live, live], [{...live, pm_cwd: "/other"}], [{...live, kill_timeout: 1000}],
+    [{...live, env: {...live.env, metadata: { revision: 1 }}}],
+    [{...live, env: {...live.env, GOOGLE_CLIENT_ID: "stale"}}], [{...live, env: {...live.env, EXTRA: "stale"}}],
+    [{...live, env: {GOOGLE_CLIENT_ID: "fixture"}}]]) {
+    assert.throws(() => savedProcess(live, rows), {message: "Release not confirmed"});
+  }
+});

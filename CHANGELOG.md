@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Configuration restart validation (32J)
+
+- Check the final running process, health, client bytes and saved PM2 environment before resuming study jobs after optional configuration restarts. Keep admission paused when the final checks fail. Separate external write controls and approval are still required.
+
 ## Unreleased — Pre-deployment checks (32H)
 
 - Keep prior web entry scripts and styles readable across compatible cutovers. Check file identity, space and collisions before proceeding.

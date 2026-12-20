@@ -22,6 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           npm run check
+          node -e 'console.log(require("esbuild").transformSync(require("fs").readFileSync("tests/study-upload-integrity.test.js","utf8")).code.split("\n").find(x=>x.includes("23F exam mode")))'
           node --test tests/module-map.test.js
           python3 scripts/check-release-policy.py --base 202584b30a379cd677bd7bd52db96dcd57f585f9
           python3 -m unittest discover -s tests -p 'test_release_policy.py'
@@ -31,5 +32,12 @@ jobs:
             grep -F "Missing regression in docs/module-map.md: $id" "$RUNNER_TEMP/negative"
             git restore -- docs/module-map.md
             echo "SB32 removed $id rejected"
+          done
+          for change in "s/^test(\"23F exam mode/test.skip(\"23F exam mode/" "s/{timeout:30000}/{skip:true,timeout:30000}/"; do
+            sed -i "$change" tests/study-upload-integrity.test.js
+            if node --test tests/module-map.test.js >"$RUNNER_TEMP/negative"; then exit 1; fi
+            grep -F 'Missing or disabled regression R17' "$RUNNER_TEMP/negative"
+            git restore -- tests/study-upload-integrity.test.js
+            echo 'SB32 disabled R17 rejected'
           done
           git diff --exit-code

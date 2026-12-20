@@ -39,7 +39,7 @@ test("registered regressions have active named tests in the standard test suite"
     if (!cases.has(file)) {
       // Strip comments and normalize formatting without loading or running the test file.
       const { code } = transformSync(read(file), { legalComments: "none" });
-      cases.set(file, new Set([...code.matchAll(/^test\("([^"]+)", (?:async )?(?:\(|\w+ =>)/gm)].map(m => m[1])));
+      cases.set(file, new Set([...code.matchAll(/^test\("([^"]+)", (?:\{ timeout: \d+(?:e\d+)? \}, )?(?:async )?(?:\(|\w+ =>)/gm)].map(m => m[1])));
     }
     assert.ok(cases.get(file).has(title), "Missing or disabled regression " + id + " " + issue + " in " + file + ": " + title);
   }

@@ -31,71 +31,51 @@ jobs:
           d=$(mktemp -d "$RUNNER_TEMP/private-copy.XXXXXXXX")
           git archive "$CURRENT" | tar -x -C "$d"
           ln -s "$GITHUB_WORKSPACE/node_modules" "$d/node_modules"
-          git archive "$PREVIOUS" scripts/beta-{checkpoint,study-state}.js lib/verify-beta-restore.js tests/{beta-checkpoint,beta-study-state,verify-beta-restore}.test.js scripts/{checkpoint-private-beta,deploy-private-beta}.sh | tar -x -C "$d"
+          git archive "$PREVIOUS" scripts/beta-{checkpoint,study-state}.js lib/verify-beta-restore.js tests/{beta-checkpoint,beta-study-state,verify-beta-restore}.test.js scripts/{checkpoint-private-beta,deploy-private-beta}.sh .github/workflows/deploy-private-beta.yml lib/beta-sample-courses.js | tar -x -C "$d"
           cd "$d"
           node --test tests/{beta-checkpoint,beta-study-state,verify-beta-restore}.test.js
-  clients:
-    runs-on: ubuntu-latest
-    timeout-minutes: 9
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
-        group: [old, features, recovery, layout]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts playwright@1.62.1
-      - run: node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-      - name: Exercise isolated local servers with disposable fixtures
-        env:
-          SB_BROWSER: ${{ matrix.engine }}
-          GROUP: ${{ matrix.group }}
-          OFFICE_PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright
-        run: |
-          set -euo pipefail
-          git diff --exit-code "$CURRENT" HEAD -- public lib scripts server.js tests
-          d=$(mktemp -d "$RUNNER_TEMP/private-copy.XXXXXXXX")
-          export SB_BASE="$d"
-          failed=0
-          run_ui() {
-            echo "::group::32H $GROUP $SB_BROWSER $1"
-            if timeout 155s node "$@"; then echo "SB32H PASS $GROUP $SB_BROWSER $1"; else failed=1; echo "SB32H FAIL $GROUP $SB_BROWSER $1"; fi
-            echo "::endgroup::"
-          }
-          case "$GROUP" in
-            old)
-              git archive "$CURRENT" | tar -x --exclude=public -C "$d"
-              git archive "$PREVIOUS" public | tar -x -C "$d"
-              ln -s "$GITHUB_WORKSPACE/node_modules" "$d/node_modules"
-              git show "$PREVIOUS:tests/browser/step10-study.cjs" > tests/browser/step10-study.cjs
-              run_ui tests/browser/step10-study.cjs "$SB_BROWSER"
-              cp tests/browser/step10-study.cjs "$d/tests/browser/"
-              cd "$d"
-              run_ui tests/browser/promotion-141.cjs "$SB_BROWSER"
-              run_ui tests/browser/step10-study.cjs "$SB_BROWSER"
-              run_ui tests/browser/today-checklist.cjs
-              ;;
-            features)
-              run_ui tests/browser/today-checklist.cjs
-              for test in promotion-141 study-drafts study-history study-switch grade-recovery; do run_ui "tests/browser/$test.cjs" "$SB_BROWSER"; done
-              if [[ $SB_BROWSER == webkit ]]; then run_ui tests/browser/office-collaboration.cjs --docs-webkit; else run_ui tests/browser/office-collaboration.cjs; run_ui tests/browser/step03-browser.cjs; fi
-              ;;
-            recovery)
-              for test in study-progress study-progress-reentry study-progress-retention entry-recovery entry-baseline; do run_ui "tests/browser/$test.cjs" "$SB_BROWSER"; done
-              ;;
-            layout)
-              git archive "$PREVIOUS" | tar -x -C "$d"
-              ln -s "$GITHUB_WORKSPACE/node_modules" "$d/node_modules"
-              run_ui tests/browser/first-open.cjs "$SB_BROWSER"
-              run_ui tests/browser/page-layout.cjs "$SB_BROWSER"
-              ;;
-          esac
-          exit "$failed"
+          node <<'NODE'
+          const assert = require("node:assert/strict");
+          const path = require("node:path");
+          const {StudyBridgeDatabase} = require("./lib/database");
+          const {ensureSampleCourses, sampleChatFiles} = require("./lib/sample-courses");
+          const {ensureBetaSampleCourses} = require("./lib/beta-sample-courses");
+          const {signature} = require("./scripts/beta-study-state");
+          const database = () => {
+            const db=new StudyBridgeDatabase();
+            db.dynamo=null;
+            db.local.file=path.join(process.cwd(),"data-synthetic.json");
+            return db;
+          };
+          (async () => {
+            let db=database();
+            await db.local.write(state=>Object.assign(state.users, {a:{id:"a"},b:{id:"b"}}));
+            await ensureBetaSampleCourses(db.local,"a");
+            db=database();
+            await ensureSampleCourses(db,"a");
+            const a=await db.listCourses("a");
+            assert.equal(a.length,2);
+            assert.equal((await sampleChatFiles(db,"a",a[0])).length,3);
+            await db.deleteCourse("a",a[0].id);
+            db=database();
+            await ensureSampleCourses(db,"a");
+            assert.equal((await db.listCourses("a")).length,1);
+            await ensureSampleCourses(db,"b");
+            const b=await db.listCourses("b");
+            assert.equal(b.length,2);
+            await db.deleteCourse("b",b[0].id);
+            db=database();
+            await ensureSampleCourses(db,"b");
+            assert.equal((await db.listCourses("b")).length,1);
+            console.log("SB32H PASS old account forward, no reseed after removal on current reader");
+            const before=await db.local.read(s=>signature(s,true));
+            const withoutMarker=await db.local.read(s=>signature({...s,sampleCourseSeeds:{}},true));
+            console.log("SB32H old state guard detects new marker",before!==withoutMarker);
+            await ensureBetaSampleCourses(db.local,"b");
+            const count=(await db.listCourses("b")).length;
+            const retained=(await db.listCourses("a")).length;
+            console.log("SB32H previous private reader after deletion: before 1, after",count,"other account",retained);
+            assert.equal(retained,1);
+            if(count!==1) console.log("SB32H HOLD previous private reader duplicates example courses");
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          NODE

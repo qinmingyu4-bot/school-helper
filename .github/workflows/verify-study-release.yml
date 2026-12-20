@@ -38,6 +38,7 @@ jobs:
           node --test --test-reporter=tap tests/module-map.test.js tests/study-upload-integrity.test.js \
             tests/study-upload-continuity.test.js tests/study-upload-rollback.test.js tests/office-study.test.js \
             tests/study-job-partial-resume.test.js tests/request-trace.test.js | tee "$results"
+          grep -E '^ok [0-9]+ - 20 completed questions: both request IDs survive code rollback without new work' "$results"
           grep -E '^ok [0-9]+ - 23F exam mode ' "$results"
           grep -E '^ok [0-9]+ - 23G Docs ' "$results"
           grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$results"
@@ -75,7 +76,7 @@ jobs:
         if: matrix.engine == 'chromium' && (github.ref_name == 'codex/steps19-21-remediation-20261216' || github.ref_name == 'codex/step32g-safety-20261220')
         run: |
           set -euo pipefail
-          old=afb9de9c9cd6e84fcac689480705cfdb416a473f
+          old=8d62241a0561f14a79dfebed584c9c8d81368d5f
           new="$(git rev-parse HEAD)"
           test "$old" != "$new"
           git merge-base --is-ancestor "$old" "$new"
@@ -98,6 +99,7 @@ jobs:
             if [ "$side" = new ]; then other=old; fi
             (cd "$pair/$side" && STUDY_ROLLBACK_ROOT="$pair/$other" node --test --test-reporter=tap \
               tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js) | tee "$pair/$side.tap"
+            grep -E '^ok [0-9]+ - 20 completed questions: both request IDs survive code rollback without new work' "$pair/$side.tap"
             for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$pair/$side.tap"; done
             for db in local memoryDynamo; do grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$pair/$side.tap"; done
           done

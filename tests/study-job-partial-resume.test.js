@@ -67,7 +67,21 @@ for (const outage of ["answer", "review", "none"]) test(outage === "none"
     return jobs.publicJob(saved);
   }
   open(root);
-  t.after(async () => { await jobs.stop(); await fs.rm(dir, { recursive: true, force: true }); });
+  // Hold only the last slot release. Publication can finish while the
+  // previous writer is still in its finally block.
+  let unblock, releasing = false;
+  if (outage === "none") {
+    const barrier = new Promise(resolve => { unblock = resolve; });
+    const release = db.studySlot.bind(db);
+    db.studySlot = async (slot, token, until, acquire) => {
+      if (until === 0 && token !== "hold" && calls.review.length === 20) {
+        releasing = true;
+        await barrier;
+      }
+      return release(slot, token, until, acquire);
+    };
+  }
+  t.after(async () => { unblock?.(); await jobs.stop(); await fs.rm(dir, { recursive: true, force: true }); });
   await db.createCourse({ userId: scope.userId, id: scope.courseId, name: "Economics" });
   const submit = key => jobs.create(context, jobs.detectSet({ ...context, sources: [paper] }), key);
   const messages = () => db.listMessages(scope.userId, scope.courseId, Infinity, scope.conversationId);
@@ -102,7 +116,20 @@ for (const outage of ["answer", "review", "none"]) test(outage === "none"
   assert.deepEqual(calls.review, outage === "answer" ? ids.slice(0, 15) : outage === "review" ? ids.concat(ids.slice(15)) : ids);
   await replayBoth(status);
 
-  await jobs.stop();
+  if (outage === "none") {
+    let returned = false;
+    const stopped = jobs.stop().then(() => { returned = true; });
+    try {
+      for (let i=0; i<100 && !releasing; i++) await delay(5);
+      assert.equal(releasing, true, "expected to reach final slot release");
+      await delay(30);
+      assert.equal(returned, false, "stop returned while the last slot release was pending");
+    } finally {
+      unblock();
+      await stopped;
+    }
+    assert.equal(await db.local.read(state => state.studySlots[0].expiresAt), 0);
+  } else await jobs.stop();
   await hydrate(db.local.file);
   online = true;
   open(target);

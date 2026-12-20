@@ -102,6 +102,7 @@
 | R28 | 依赖替换导致流式工作簿写入失败 | `package.json` | `tests/office-routes.test.js` | streaming workbook archive reopens with formulas, cached answers and styles |
 | R29 | 隐私页中英文混淆测试与实际扣款 | `public/privacy.html` | `tests/static-assets.test.js` | local landing preview serves the privacy page styles and keeps non-preview routes closed |
 | R30 | 内测示例课程误计为可发布项 | `lib/release-queue.js` | `tests/release-queue.test.js` | read live deployments on subsequent checks and distinguish missing evidence from empty |
+| R31 | 请求与轮询重叠时保存两次 | `lib/study-jobs.js` | `tests/study-jobs.test.js` | an accepting job has only one question writer when polling overlaps the request |
 
 ## 修改时怎么检查
 

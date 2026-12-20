@@ -66,9 +66,10 @@ jobs:
            tar czf "$R/b.tar.gz" -C "$R/package" .
            mode=repair; wx=''; if [[ $c =~ ^(config|first|concurrent|freeze|apply)$ ]]; then if [[ $c != freeze ]]; then mode=standard; fi; if [[ $c != first ]]; then echo old > "$R/etc/wechat.env"; fi; wx="$R/studybridge-beta-wx.abcdefgh"; echo new > "$wx"; fi
            cat "$T/stubs" > "$R/test.sh"
-           sed -e "s|/opt/studybridge-beta|$R/app|g;s|/etc/studybridge-beta|$R/etc|g;s|/tmp/studybridge-beta-wx|$R/studybridge-beta-wx|g" scripts/deploy-private-beta.sh >> "$R/test.sh"
+           sed -e "s|/usr/bin/node -e|$(command -v node) -e|g;s|/opt/studybridge-beta|$R/app|g;s|/etc/studybridge-beta|$R/etc|g;s|/tmp/studybridge-beta-wx|$R/studybridge-beta-wx|g" scripts/deploy-private-beta.sh >> "$R/test.sh"
            touch "$R/calls"; rc=0; next=2222222222222222222222222222222222222222
            env -i PATH=/usr/bin:/bin R="$R" TMPDIR="$R" BETA_DEPLOY_MODE="$mode" caseid="$c" bash "$R/test.sh" "$next" "$R/b.tar.gz" "$wx" > "$R/log" 2>&1 || rc=$?
+           if [[ "$rc" = 127 ]]; then grep -E 'No such file or directory|command not found' "$R/log" || true; fi
            active=$(cat "$R/app/current/.release-commit"); n=$(wc -l < "$R/calls")
            echo "SBI beta rehearsal $c rc=$rc restart_calls=$n"
            case $c in

@@ -5,14 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
-  regressions:
+  private_cases:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: cd5941ac0f7be34c3c77b944a6b134053b14f67c
+          ref: f29a628137556d4212054028cd36c7944ba60129
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -20,9 +20,36 @@ jobs:
       - run: |
           set -euo pipefail
           npm ci
-          code=0
-          node --test --test-reporter=tap --test-name-pattern='only one question writer|20 completed questions' tests/study-job-partial-resume.test.js tests/study-jobs.test.js | tee /tmp/red || code=$?
-          test "$code" = 1
-          grep -F "stop returned while the last slot release was pending" /tmp/red
-          grep -F "two simultaneous question writers" /tmp/red
-          grep -Fx "# fail 2" /tmp/red
+          npm run check
+          for i in {1..12}; do
+            node --test --test-reporter=tap --test-name-pattern='only one question writer|20 completed questions|32G references survive' tests/study-job-partial-resume.test.js tests/study-jobs.test.js > "$RUNNER_TEMP/stress" || { cat "$RUNNER_TEMP/stress"; exit 1; }
+            grep -F 'ok 1 - 20 completed questions' "$RUNNER_TEMP/stress"
+            grep -F 'only one question writer' "$RUNNER_TEMP/stress" | grep '^ok '
+            grep -Fx '# fail 0' "$RUNNER_TEMP/stress"
+            echo "SB32G controlled race run $i passed"
+          done
+          node --test tests/study-*.test.js tests/service-drain.test.js tests/backup-*.test.js tests/deployment.test.js tests/alipay-ui.test.js tests/static-assets.test.js
+  fallback_cases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 8d62241a0561f14a79dfebed584c9c8d81368d5f
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -euo pipefail
+          npm ci
+          npm run check
+          for i in {1..12}; do
+            node --test --test-reporter=tap --test-name-pattern='only one question writer|20 completed questions|32G references survive' tests/study-job-partial-resume.test.js tests/study-jobs.test.js > "$RUNNER_TEMP/stress" || { cat "$RUNNER_TEMP/stress"; exit 1; }
+            grep -F 'ok 1 - 20 completed questions' "$RUNNER_TEMP/stress"
+            grep -F 'only one question writer' "$RUNNER_TEMP/stress" | grep '^ok '
+            grep -Fx '# fail 0' "$RUNNER_TEMP/stress"
+            echo "SB32G controlled race run $i passed"
+          done
+          node --test tests/study-*.test.js tests/service-drain.test.js tests/backup-*.test.js tests/deployment.test.js tests/alipay-ui.test.js tests/static-assets.test.js

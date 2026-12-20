@@ -5,81 +5,69 @@ on:
 permissions:
   contents: read
 jobs:
-  compare_inventory:
+  inventory:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: fb6e3b095c54fee967d4f1fd964af334636371f9
+          ref: d3bf730bef98b2356feafc79444ef0c2adf4266c
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
           set -euo pipefail
-          for base in 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 fb6e3b095c54fee967d4f1fd964af334636371f9; do
-           r=0
-           git merge-tree --write-tree --name-only "$base" 39a326ea14d3195cee3aee73807dcc5471046479 > "$RUNNER_TEMP/overlap" || r=$?
-           test "$r" = 1
-           sed -n '2,/^$/p' "$RUNNER_TEMP/overlap" | sed '/^$/d' > "$RUNNER_TEMP/$base"
-           wc -l "$RUNNER_TEMP/$base"
-          done
-          diff -u "$RUNNER_TEMP/6315f7c0f4e45a301d0973f2da2bc46b17a6b210" "$RUNNER_TEMP/fb6e3b095c54fee967d4f1fd964af334636371f9" || test "$?" = 1
-          git diff --name-status 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 fb6e3b095c54fee967d4f1fd964af334636371f9
-          git diff --name-status fb6e3b095c54fee967d4f1fd964af334636371f9 d3bf730bef98b2356feafc79444ef0c2adf4266c
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: fb6e3b095c54fee967d4f1fd964af334636371f9
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
           set -euo pipefail
-          npm ci
-          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-          set -euo pipefail
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          engine=${{ matrix.engine }}
+          BASE=fb6e3b095c54fee967d4f1fd964af334636371f9
+          SAFE=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
+          PROD=fb6e3b095c54fee967d4f1fd964af334636371f9
+          BETA=39a326ea14d3195cee3aee73807dcc5471046479
           test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          test "$(git rev-parse HEAD)" = "fb6e3b095c54fee967d4f1fd964af334636371f9"
-          git diff --exit-code HEAD 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 -- public lib/ai-reply-stream.js lib/study-jobs.js package.json package-lock.json server.js
-          rc=0
-          git merge-tree --write-tree --name-only HEAD 39a326ea14d3195cee3aee73807dcc5471046479 > "$RUNNER_TEMP/unmerged" || rc=$?
-          test "$rc" = 1
-          sed -n '2,/^$/p' "$RUNNER_TEMP/unmerged"
-          for variant in old-page-candidate old-page-fallback new-page-fallback; do
-            echo "SB32H start $variant $engine"
-            work=$(mktemp -d /tmp/cross-32g.XXXXXXXX)
-            backend=89c8a4e463dafd4202c8cd1d768ff6a0f9f84cd1
-            frontend=202584b30a379cd677bd7bd52db96dcd57f585f9
-            if [ "$variant" = old-page-candidate ]; then backend=fb6e3b095c54fee967d4f1fd964af334636371f9; fi
-            if [ "$variant" = new-page-fallback ]; then frontend=fb6e3b095c54fee967d4f1fd964af334636371f9; fi
-            git archive "$backend" | tar -x --exclude=public -C "$work"
-            git archive "$frontend" public tests/browser/office-collaboration.cjs | tar -x -C "$work"
-            ln -s "$GITHUB_WORKSPACE/node_modules" "$work/node_modules"
-            (
-              cd "$work"
-              if [ "$engine" = webkit ]; then
-                sed -i 's/const { chromium } = require/const { webkit: chromium } = require/' tests/browser/step03-browser.cjs
-                grep -F 'webkit: chromium' tests/browser/step03-browser.cjs
-              fi
-              node tests/browser/step03-browser.cjs
-              node tests/browser/promotion-141.cjs "$engine"
-              if [ "$engine" = chromium ]; then node tests/browser/office-collaboration.cjs; fi
-              if [ "$engine" = webkit ] && [ "$variant" = new-page-fallback ]; then node tests/browser/office-collaboration.cjs --docs-webkit; fi
-            )
-            echo "SB32H ok $variant $engine"
-          done
+          test "$(git rev-parse origin/codex/private-beta)" = "$BETA"
+          git diff --exit-code "$BETA" -- releases/beta-updates.json
+          git diff --exit-code origin/main "$PROD" -- releases/beta-updates.json
+          git merge-base --is-ancestor "$SAFE" "$PROD"
+          r=0
+          git merge-tree --write-tree --name-only "$BASE" "$BETA" > "$RUNNER_TEMP/overlap" || r=$?
+          test "$r" = 1
+          sed -n '2,/^$/p' "$RUNNER_TEMP/overlap" | sed '/^$/d' > "$RUNNER_TEMP/list"
+          wc -l "$RUNNER_TEMP/list"
+          r=0
+          git merge-tree --write-tree --name-only 6315f7c0f4e45a301d0973f2da2bc46b17a6b210 "$BETA" > "$RUNNER_TEMP/old-overlap" || r=$?
+          test "$r" = 1
+          sed -n '2,/^$/p' "$RUNNER_TEMP/old-overlap" | sed '/^$/d' > "$RUNNER_TEMP/old-list"
+          test "$(wc -l < "$RUNNER_TEMP/old-list")" = 62
+          { cat "$RUNNER_TEMP/old-list"; echo lib/backup-imports.js; echo scripts/deploy-release.sh; } | LC_ALL=C sort > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/list"
+          test "$(wc -l < "$RUNNER_TEMP/list")" = 64
+          git diff --name-only "$PROD" HEAD > "$RUNNER_TEMP/moved"
+          echo 'SB32G conflict triage - same as reviewed candidate'
+          comm -23 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
+          echo 'SB32G conflict triage - targeted integration'
+          comm -12 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
+          if git grep -nE '^(<{7} |>{7} )' HEAD -- public lib tests server.js; then exit 1; fi
+          git show "$PROD:releases/beta-updates.json" > "$RUNNER_TEMP/pre.json"
+          node <<'CAT'
+          const a=require('node:assert/strict'),rows=require('./releases/beta-updates.json'),prod=require(process.env.RUNNER_TEMP+'/pre.json');
+          const ids=x=>new Set(x.map(t=>t.id));
+          a.equal(rows.length,70);a.equal(prod.length,64);a.equal(ids(rows).size,70);a.equal(ids(prod).size,64);
+          const diffs=[];
+          for(const p of prod){const q=rows.find(x=>x.id===p.id);a.ok(q);const {commit:pc,...pv}=p,{commit:qc,...qv}=q;a.deepEqual(qv,pv);if(pc!==qc)diffs.push(p.id)}
+          a.deepEqual(diffs.sort(),['first-visit-sign-in','stripe-plus-pass-checkout']);
+          a.deepEqual(rows.filter(t=>!ids(prod).has(t.id)).map(t=>t.id).sort(),["beta-sample-courses","chat-file-reference-chips","daily-checklist-header-ddl","sb-fix-03-role","study-daily-checklist-timeline","wechat-web-signin"]);
+          console.log("SB32G inventory OK: 64 common and 6 accounted separately");
+          CAT
+          git diff --exit-code "$PROD" HEAD -- scripts/deploy-release.sh scripts/stage-client-assets.js scripts/release-backup.js lib/local-backup.js lib/backup-imports.js package.json package-lock.json release-plan.json
+          git diff --exit-code 83823eeb829fb00f97bd3bda3521b651274c69f5 HEAD -- lib/study-jobs.js lib/private-beta.js lib/sample-courses.js lib/database.js lib/verify-beta-restore.js scripts/beta-study-state.js scripts/beta-checkpoint.js
+          if git diff --quiet "$PROD" HEAD -- lib/study-jobs.js; then exit 1; fi
+          git diff --exit-code 284f7ff8e6851217edc63fa5084ed8fd29580f59 HEAD -- public server.js lib/sample-courses.js lib/study-jobs.js
+          npm ci
+          npm audit --audit-level=moderate
+          node --test tests/private-beta.test.js tests/{study-drafts,wechat-login,daily-checklist,study-jobs,api-compatibility,navigation-loading,release-queue,regression-role-quota,coadmin-plus,pdf-study-http}.test.js
+          node --test tests/{beta-checkpoint,beta-study-state,verify-beta-restore,auth-continuity,regression-hosted-roles,sample-courses}.test.js
+          mkdir "$RUNNER_TEMP/old-base" "$RUNNER_TEMP/pair"
+          git archive 39a326ea14d3195cee3aee73807dcc5471046479 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/old-base"
+          git archive 83823eeb829fb00f97bd3bda3521b651274c69f5 public lib/static-assets.js | tar -x -C "$RUNNER_TEMP/pair"
+          node tests/asset-cutover.cjs "$RUNNER_TEMP/old-base" "$RUNNER_TEMP/pair"

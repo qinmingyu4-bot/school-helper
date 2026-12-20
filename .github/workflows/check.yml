@@ -12,27 +12,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ea54804eda4e8acf7ce11662679d7458b0f2baeb
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: |
           set -euo pipefail
-          npm view archiver version
-          npm view archiver-utils version
-          npm view glob version engines
-          npm view minimatch version
-          npm pkg set 'overrides.exceljs.archiver=7.0.1' 'overrides.archiver-utils.glob=15.0.9'
-          npm install --package-lock-only --ignore-scripts --no-fund --no-audit
-          npm ci --ignore-scripts --no-fund
-          npm ls archiver archiver-utils zip-stream glob minimatch --all || true
-          npm audit --omit=dev --json | node -e 'const r=JSON.parse(require("fs").readFileSync(0));console.log("AUD",r.metadata.vulnerabilities);for(let v of Object.values(r.vulnerabilities))console.log("AUD",v.name,v.range,v.via.map(x=>x.range||x))' || true
-          grep -n 'glob' node_modules/archiver-utils/index.js || true
-          node -e 'let g=require("glob");console.log("API",Object.keys(g));'
-          node -e 'let a=require("archiver")("zip"); console.log(typeof a.glob); console.log(require("exceljs").Workbook.name)'
-          node - <<'NODE'
-          const fs=require("fs"),before=JSON.parse(require("child_process").execSync("git show HEAD:package-lock.json")),after=require("./package-lock.json");
-          const delta={};for(const k of new Set([...Object.keys(before.packages),...Object.keys(after.packages)]))if(JSON.stringify(after.packages[k])!==JSON.stringify(before.packages[k]))delta[k]=after.packages[k]||null;
-          for(const [k,v] of Object.entries(delta)) console.log("LOCKITEM "+JSON.stringify([k,v]));
-          NODE
-          sha256sum package-lock.json
+          npm ci --no-fund
+          npm audit --omit=dev --audit-level=moderate
+          npm audit --audit-level=moderate
+          npm ls exceljs archiver archiver-utils zip-stream glob --all
+          npm run build:office
+          git diff --stat
+          git diff --exit-code -- public
+          node --test tests/office*.test.js tests/deployment.test.js tests/local-backup.test.js tests/release-backup.test.js

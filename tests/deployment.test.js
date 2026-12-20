@@ -119,15 +119,18 @@ if (process.argv[2] === 'jlist') {
 const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2), output = args[args.indexOf('-o') + 1];
+const prior = JSON.parse(fs.readFileSync('package.json')).version === '1.1.106';
+const badHealth = !prior && process.env.DEPLOY_TEST_BAD_HEALTH;
 if (args.some(arg => arg.endsWith('/api/health'))) {
-  if (process.env.DEPLOY_TEST_BAD_HEALTH) {
+  if (badHealth) {
     const live = path.join(process.env.DEPLOY_TEST_ROOT, '.data/database.json');
     const data = JSON.parse(fs.readFileSync(live, 'utf8'));
     data.users.alice.savedDuringRelease = true;
     fs.writeFileSync(live, JSON.stringify(data));
   }
-  fs.writeFileSync(output, JSON.stringify({ok:true,db:process.env.DEPLOY_TEST_BAD_HEALTH ? 'dynamodb' : 'local',schedulePush:{configured:true,workerEnabled:!process.env.DEPLOY_TEST_BAD_PUSH}}));
-} else fs.copyFileSync(path.join(process.env.DEPLOY_TEST_ROOT,'public/app.js'), output);
+  fs.writeFileSync(output, JSON.stringify({ok:!(prior && process.env.DEPLOY_RECOVERY_HEALTH),db:badHealth || (prior && process.env.DEPLOY_RECOVERY_DB) ? 'dynamodb' : 'local',schedulePush:{configured:true,workerEnabled:prior || !process.env.DEPLOY_TEST_BAD_PUSH}}));
+} else if (prior && process.env.DEPLOY_RECOVERY_APP) fs.writeFileSync(output, 'wrong release');
+else fs.copyFileSync(path.join(process.env.DEPLOY_TEST_ROOT,'public/app.js'), output);
 `, { mode: 0o700 });
   const log = path.join(temporary, "pm2.log");
   await fs.writeFile(log, "", { flag: "wx" });
@@ -231,14 +234,15 @@ test("preflight rejects a broken database before stopping the service", async (t
   assert.deepEqual(await fs.readdir(d.backupRoot), []);
 });
 
-test("failure after preflight restarts the previous version without installing new code", async (t) => {
+test("live data corruption after preflight leaves the writer stopped and admission paused", async (t) => {
   const d = await deployment(t);
   const result = d.run({DEPLOY_TEST_LATE_FAILURE:"1"});
   assert.notEqual(result.status, 0);
   assert.equal(d.git("rev-parse", "HEAD"), d.previous);
   assert.equal(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8"), "corrupt after preflight");
-  assert.match(await fs.readFile(d.log, "utf8"), /stop studybridge\njlist\njlist\nrestart studybridge --update-env\nsave\njlist\njlist\n$/);
-  await d.assertResumed();
+  assert.match(result.stderr, /Recovery source unverified/);
+  assert.doesNotMatch(await fs.readFile(d.log, "utf8"), /restart |save/);
+  assert.equal(await fs.readFile(path.join(d.root, ".study-transition/release"), "utf8"), d.target);
 });
 
 test("failed startup verification rolls back code while preserving user data and the verified backup", async (t) => {
@@ -363,4 +367,18 @@ test("a corrupted rehearsal copy prevents installation and preserves the origina
   assert.equal(await fs.readFile(path.join(d.backupRoot, entries[0], "database.json"), "utf8"), d.data);
   assert.match(await fs.readFile(d.log, "utf8"), /stop studybridge[\s\S]*restart studybridge --update-env/);
   await d.assertResumed();
+});
+
+test("recovery requires a healthy predecessor with the expected database and frontend before resume", async t => {
+  for (const fault of ["DEPLOY_RECOVERY_HEALTH", "DEPLOY_RECOVERY_DB", "DEPLOY_RECOVERY_APP"]) {
+    const d = await deployment(t), result = d.run({ DEPLOY_TEST_BAD_HEALTH: "1", [fault]: "1" });
+    assert.ok(result.status > 0);
+    assert.match(result.stderr, /Previous service not verified/);
+    assert.equal(d.git("rev-parse", "HEAD"), d.previous);
+    assert.equal(await fs.readFile(path.join(d.root, ".study-transition/release"), "utf8"), d.target);
+    const calls = await fs.readFile(d.log, "utf8");
+    assert.equal(calls.split("restart studybridge").length - 1, 2);
+    assert.doesNotMatch(calls, /save/);
+    assert.equal(JSON.parse(await fs.readFile(path.join(d.root, ".data/database.json"), "utf8")).users.alice.savedDuringRelease, true);
+  }
 });

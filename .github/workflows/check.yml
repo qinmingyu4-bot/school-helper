@@ -5,69 +5,14 @@ on:
 permissions:
   contents: read
 jobs:
-  inventory:
+  regressions:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: f6be186b2d69d3aba228a07af52a6ee31b6245b2
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          BASE=f1d7f3c6c1c3edf9f00483baf65d1d33bbf503b6
-          SAFE=afb9de9c9cd6e84fcac689480705cfdb416a473f
-          PROD=a4bb37f5702f4698728dd930534753049eb5fdb9
-          BETA=39a326ea14d3195cee3aee73807dcc5471046479
-          test "$(git rev-parse origin/main)" = "202584b30a379cd677bd7bd52db96dcd57f585f9"
-          test "$(git rev-parse origin/codex/private-beta)" = "$BETA"
-          git diff --exit-code "$PROD" -- .github scripts/deploy-release.sh package.json package-lock.json release-plan.json lib/local-backup.js lib/ai-costs.js lib/ai-reply-stream.js
-          git diff --exit-code "$BETA" -- releases/beta-updates.json
-          git diff --exit-code origin/main "$PROD" -- releases/beta-updates.json
-          git diff --check "$PROD" HEAD
-          git merge-base --is-ancestor "$SAFE" "$PROD"
-          git merge-base --is-ancestor "$PROD" HEAD
-          r=0
-          git merge-tree --write-tree --name-only "$BASE" "$BETA" > "$RUNNER_TEMP/overlap" || r=$?
-          test "$r" = 1
-          sed -n '2,/^$/p' "$RUNNER_TEMP/overlap" | sed '/^$/d' > "$RUNNER_TEMP/list"
-          test "$(wc -l < "$RUNNER_TEMP/list")" = 58
-          git diff --name-only "$PROD" HEAD > "$RUNNER_TEMP/moved"
-          echo 'SB32G conflict triage - same as reviewed candidate'
-          comm -23 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
-          echo 'SB32G conflict triage - targeted integration'
-          comm -12 "$RUNNER_TEMP/list" "$RUNNER_TEMP/moved"
-          if git grep -nE '^(<{7} |>{7} )' HEAD -- public lib tests server.js; then exit 1; fi
-          git show "$PROD:releases/beta-updates.json" > "$RUNNER_TEMP/pre.json"
-          node <<'CAT'
-          const a=require('node:assert/strict'),rows=require('./releases/beta-updates.json'),prod=require(process.env.RUNNER_TEMP+'/pre.json');
-          const ids=x=>new Set(x.map(t=>t.id));
-          a.equal(rows.length,70);a.equal(prod.length,64);a.equal(ids(rows).size,70);a.equal(ids(prod).size,64);
-          const diffs=[];
-          for(const p of prod){const q=rows.find(x=>x.id===p.id);a.ok(q);const {commit:pc,...pv}=p,{commit:qc,...qv}=q;a.deepEqual(qv,pv);if(pc!==qc)diffs.push(p.id)}
-          a.deepEqual(diffs.sort(),['first-visit-sign-in','stripe-plus-pass-checkout']);
-          a.deepEqual(rows.filter(t=>!ids(prod).has(t.id)).map(t=>t.id).sort(),["beta-sample-courses","chat-file-reference-chips","daily-checklist-header-ddl","sb-fix-03-role","study-daily-checklist-timeline","wechat-web-signin"]);
-          console.log("SB32G inventory OK: 64 common and 6 accounted separately");
-          CAT
-          npm ci
-          npm audit --audit-level=moderate
-          node --test tests/private-beta.test.js tests/{study-drafts,wechat-login,daily-checklist,study-jobs,api-compatibility,navigation-loading,release-queue,regression-role-quota,coadmin-plus,pdf-study-http}.test.js
-  browsers:
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [chromium, webkit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: f6be186b2d69d3aba228a07af52a6ee31b6245b2
+          ref: cd5941ac0f7be34c3c77b944a6b134053b14f67c
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
@@ -75,45 +20,9 @@ jobs:
       - run: |
           set -euo pipefail
           npm ci
-          npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
-          node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
-          set -euo pipefail
-          export OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright"
-          engine=${{ matrix.engine }}
-          export SB_BROWSER="$engine"
-          node tests/browser/promotion-141.cjs "$engine"
-          node tests/browser/today-checklist.cjs
-          for name in study-drafts study-history study-switch study-progress-reentry grade-recovery; do node "tests/browser/$name.cjs" "$engine"; done
-  integrated:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: f6be186b2d69d3aba228a07af52a6ee31b6245b2
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -euo pipefail
-          npm ci
-          set -euo pipefail
-          python3 -m unittest discover -s tests -p 'test_release_policy.py'
-          sudo apt-get update -qq && sudo apt-get install -y nginx
-          npm run check
-          NGINX_BIN=/usr/sbin/nginx REQUIRE_NGINX_TEST=1 TZ=UTC npm test | tee "$RUNNER_TEMP/all"
-          grep -Ei '^ok [0-9]+ - real Nginx negotiates HTTP/2' "$RUNNER_TEMP/all"
-          grep -E '^ok [0-9]+ - 23F exam mode ' "$RUNNER_TEMP/all"
-          grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$RUNNER_TEMP/all"
-          for db in local memoryDynamo; do grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$RUNNER_TEMP/all"; done
-          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$RUNNER_TEMP/all"; done
-          node <<'NODE'
-          const fs=require("fs"),assert=require('assert/strict')
-          const log=fs.readFileSync(process.env.RUNNER_TEMP+'/all','utf8').split('\n')
-          const ids=fs.readFileSync('docs/module-map.md','utf8').split('\n').filter(s=>s.startsWith('| R'))
-          assert.ok(ids.length>=24)
-          for(const s of ids){const title=s.split('|')[5].trim();assert(log.some(x=>/^ok \d+ - /.test(x)&&x.endsWith(' - '+title)),s)}
-          console.log('SB32 registered cases passed',ids.length)
-          NODE
+          code=0
+          node --test --test-reporter=tap --test-name-pattern='only one question writer|20 completed questions' tests/study-job-partial-resume.test.js tests/study-jobs.test.js | tee /tmp/red || code=$?
+          test "$code" = 1
+          grep -F "stop returned while the last slot release was pending" /tmp/red
+          grep -F "two simultaneous question writers" /tmp/red
+          grep -Fx "# fail 2" /tmp/red

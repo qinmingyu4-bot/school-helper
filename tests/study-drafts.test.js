@@ -95,6 +95,76 @@ test("course retry retains only a receipt and draft flags when files must be res
   assert.equal(open().get(b).text, "edited");
 });
 
+test("unconfirmed attachment retries survive notice dismissal and incremental reselection", () => {
+  for (const dismiss of [false, true]) for (const text of ["", "question"]) {
+    const { open, rows } = fixture(), first = open();
+    const files = ["one", "two"].map(body => ({ name:"same.txt", body }));
+    const original = first.begin(b, text, files, true);
+    first.finish(b, original, false, true);
+    let retry = open();
+    if (dismiss) {
+      retry.set(b, { ...retry.get(b), reselect:false });
+      assert.equal(retry.get(b).requestId, original.requestId);
+      assert.equal(retry.get(b).retryFiles, 2);
+      retry = open();
+    }
+    const copy = files.map(file => ({ ...file }));
+    retry.set(b, { ...retry.get(b), files:copy.slice(0,1) });
+    assert.equal(retry.get(b).retryFiles, 2);
+    assert.deepEqual(JSON.parse([...rows.values()][0]), {
+      text, files:true, sending:true, requestId:original.requestId, fileCount:2
+    });
+    assert.equal(open("other").get(b), undefined);
+    assert.equal(open().get(c).requestId, undefined);
+    retry.set(b, { ...retry.get(b), files:copy });
+    const second = retry.begin(b, text, copy, true);
+    assert.equal(second.requestId, original.requestId);
+    retry.finish(b, second, true);
+    assert.equal(rows.size, 0);
+    assert.notEqual(retry.begin(b, text, copy, true).requestId, original.requestId);
+  }
+});
+
+test("reselection never forces a changed attachment or an explicit new draft to reuse a ticket", () => {
+  for (const replace of [false,true]) {
+    const {open} = fixture(), tab = open(), files = [{ name:"a.txt", body:"one" }];
+    const original = tab.begin(b, "same", files, true);
+    tab.finish(b, original, false, true);
+    const retry = open();
+    retry.set(b, { ...retry.get(b), reselect:false });
+    retry.set(b, { ...retry.get(b), files });
+    assert.equal(retry.get(b).requestId, original.requestId);
+    const next = replace ? [{ name:"a.txt", body:"two" }] : files;
+    retry.set(b, { ...retry.get(b), files:next }, !replace);
+    assert.equal(retry.get(b).requestId, undefined);
+    assert.equal(retry.get(b).retryFiles, undefined);
+    assert.equal(retry.get(b).text, "same");
+    assert.equal(retry.get(b).files, next);
+    assert.equal(open().get(b).unconfirmed, false);
+    assert.notEqual(retry.begin(b, "same", next, true).requestId, original.requestId);
+  }
+});
+
+test("the recovered attachment notice and explicit new-question choice respect owner and language", t => {
+  const ui = require("../public/i18n");
+  const source = require("node:fs").readFileSync(require.resolve("../public/app"),"utf8");
+  const notice = source.slice(source.indexOf("  function draftNotice("), source.indexOf("  function composerHtml("));
+  const {open} = fixture(), first = open();
+  first.finish(b, first.begin(b, "same", [{name:"one.txt"}], true), false, true);
+  t.after(() => ui.setLanguage("zh-CN"));
+  function render(owner) {
+    return require("node:vm").runInNewContext(notice + "\ndraftNotice()", {
+      ui, studyDrafts:open(owner), studyReplyKey:() => b
+    });
+  }
+  ui.setLanguage("zh-CN");
+  assert.match(render("student"), /改为新提问/);
+  ui.setLanguage("en");
+  assert.match(render("student"), /Check your conversation before resending/);
+  assert.match(render("student"), /Prepare a new question/);
+  assert.doesNotMatch(render("other"), /new-draft-submission|unconfirmed/);
+});
+
 test("malformed and unavailable storage do not block editing or retain stale text",()=>{
   const {open,rows}=fixture();
   open().set(a,{text:"value"},true);

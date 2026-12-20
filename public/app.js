@@ -1416,6 +1416,8 @@
     studyDrafts.set(key, { ...studyDrafts.get(key), text:input.value, files:[...state.uploadFiles] }, edited);
     const status = root.querySelector("[data-study-draft-storage]");
     if (status) status.hidden = !studyDrafts.get(key)?.unsaved;
+    const notice = root.querySelector("[data-study-unconfirmed]");
+    if (notice) notice.hidden = !studyDrafts.get(key)?.unconfirmed;
   }
 
   document.addEventListener("input", event => { if (event.target.id === "chatInput") rememberComposer(true); });
@@ -1427,7 +1429,7 @@
     return ui.html`
       <small role="status" data-study-draft-storage ${draft?.unsaved ? "" : "hidden"}>草稿暂时无法保存，请保留当前页面。</small>
       ${draft?.reselect ? ui.html`<small role="status" data-study-draft-files>附件未保留，请重新选择。 <button type="button" data-action="dismiss-draft-files">知道了</button></small>` : ""}
-      ${draft?.unconfirmed ? ui.html`<small role="status">上次发送结果未确认，请先核对聊天记录。</small>` : ""}`;
+      ${draft?.unconfirmed ? ui.html`<small role="status" data-study-unconfirmed><span>上次发送结果未确认，请先核对聊天记录。</span>${draft.retryFiles ? ui.html` <button type="button" data-action="new-draft-submission">改为新提问</button>` : ""}</small>` : ""}`;
   }
 
   function composerHtml() {
@@ -1762,6 +1764,9 @@
     if (!practice) dictation.cancel();
     const text = practice ? ui.text(practice.action === "submit" ? "提交了模拟试卷。" : "请逐题详细解析这份模拟试卷。") : input?.value || "";
     const files = practice ? [] : [...state.uploadFiles];
+    if (!practice && studyDrafts.get(studyReplyKey())?.retryFiles > files.length) {
+      throw new Error(ui.text("请先选齐原附件，或改为新提问。"));
+    }
     if (!text.trim() && !files.length) throw new Error(ui.text("请输入问题或上传文件。"));
     const preferenceEditor = captureLearningStyle();
     const previewUrls = [];
@@ -1814,6 +1819,7 @@
         body: JSON.stringify({ conversationId: reply.conversationId, message: text, mode: reply.mode, attachments, learningStyle: reply.learningStyle, stream: true,
           thinkingEffort: reply.thinkingEffort,
           ...(practice ? { practice: { ...practice, ownerId: reply.userId, language: ui.getLanguage() } } : {}),
+          ...(submission?.retryFiles && submission.unconfirmed ? { retryAttachments: true } : {}),
           background: !practice && Boolean(studyTasks), requestId: submission?.requestId || crypto.randomUUID() })
       });
       attempt.requestId = response.headers.get("x-request-id");
@@ -4363,6 +4369,14 @@
       }
       if (action === "pick-chat-file") {
         $("chatFile")?.click();
+        return;
+      }
+      if (action === "new-draft-submission") {
+        if (studySubmissionBlocked() || !studyDrafts.get(studyReplyKey())?.retryFiles) return;
+        if (confirm(ui.text("保留当前草稿并改为新提问？下次发送可能重新消耗额度。"))) {
+          rememberComposer(true);
+          render();
+        }
         return;
       }
       if (action === "dismiss-draft-files") {

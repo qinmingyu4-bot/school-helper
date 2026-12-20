@@ -26,6 +26,8 @@
             row = { text:saved.text, reselect:saved.files === true, unconfirmed:saved.sending === true };
             if (row.unconfirmed && typeof saved.requestId === "string" && /^[\w-]{8,100}$/.test(saved.requestId)) {
               row.requestId = saved.requestId;
+              // Dismissing the notice does not confirm that the original request failed.
+              if (row.reselect) row.retryFiles = Number.isSafeInteger(saved.fileCount) && saved.fileCount > 1 ? saved.fileCount : 1;
             }
           }
         } catch { /* In-memory editing still works with private storage disabled. */ }
@@ -34,10 +36,12 @@
       return rows.get(key);
     }
     function persist(key, row, sending = false) {
-      const text = row.text || "", files = attached(row) || Boolean(row.reselect);
+      const text = row.text || "", files = attached(row) || Boolean(row.reselect || row.retryFiles);
+      const count = row.requestId && (row.retryFiles || row.files?.length);
       try {
         if (text || files) storage().setItem(prefix + key, JSON.stringify({
-          text, files, sending: sending || Boolean(row.unconfirmed), requestId: row.requestId
+          text, files, sending: sending || Boolean(row.unconfirmed), requestId: row.requestId,
+          ...(count > 1 ? { fileCount: count } : {})
         }));
         else storage().removeItem(prefix + key);
         row.unsaved = false;
@@ -53,13 +57,15 @@
       const prev = get(key);
       if (!prev) return;
       if (attached(next)) next.reselect = false;
-      // After a reload the files must be reselected. The original ID lets
-      // the server check their actual contents against a previously saved set.
-      const changedFiles = !prev.reselect && next.files && (next.files.length !== (prev.files?.length || 0)
-        || next.files.some((file, index) => file !== prev.files[index]));
+      // Append-only reselection may take several picker visits. The server checks
+      // the actual content against the original request, never just names or count.
+      const prior = prev.files || [];
+      const changedFiles = next.files && ((!prev.retryFiles && next.files.length !== prior.length)
+        || prior.some((file, index) => file !== next.files[index]));
       if (edited || (prev.requestId && (prev.text !== next.text || changedFiles))) {
         next.unconfirmed = false;
         delete next.requestId;
+        delete next.retryFiles;
       }
       rows.set(key, next);
       // Clearing the composer during submission is not a user edit.

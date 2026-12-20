@@ -18,20 +18,20 @@ jobs:
           node-version: 22
       - run: |
           set -euo pipefail
-          git ls-tree HEAD scripts/deploy-release.sh
-          git diff --name-status 202584b30a379cd677bd7bd52db96dcd57f585f9..HEAD -- public | head -120 || true
-          git merge-tree --write-tree --name-only HEAD 39a326ea14d3195cee3aee73807dcc5471046479 > "$RUNNER_TEMP/conflicts" || test $? = 1
-          sed '/^$/q' "$RUNNER_TEMP/conflicts"
-          git log --format='%H %s' -25 --first-parent 39a326ea14d3195cee3aee73807dcc5471046479
-          for sha in 83297d383 7cbbd871d 4940c8912 d104c0c82 878b23b74 a9f0a4969 604546259; do
-            git show --format='%H %s' --stat "$sha" 
+          echo "SCOPE"
+          for c in 7cbbd871d 4940c8912 3a05b6811 d4b2058d6 d104c0c82 878b23b74 a9f0a4969 604546259; do
+            git diff "$c^" "$c" -- public lib tests server.js | git apply --3way --whitespace=nowarn 2>&1 | grep -v 'cleanly' || true
+            git diff --name-only --diff-filter=U | while read -r f; do echo FILE="$f"; grep -n -E '^(<<<<<<<|=======|>>>>>>>)' "$f" || true; done
+            git restore --staged --worktree -- . 
           done
-          git ls-files | grep -E 'step32|study.*(interrupt|stream)|rollback|quota|32.*(pdf|manual)|\.github/workflows'
-          npm pkg set 'overrides.exceljs.archiver=7.0.1'
-          npm install --package-lock-only --no-fund --no-audit --ignore-scripts
-          npm ci --ignore-scripts --no-fund
-          npm ls archiver archiver-utils zip-stream glob --all || true
-          npm audit --omit=dev --json | node -e 'let d=JSON.parse(require("fs").readFileSync(0)); console.log("AUDIT",d.metadata,Object.keys(d.vulnerabilities))' || true
+          echo "END_SCOPE"
+          for kind in current modern minor; do
+            if [ "$kind" = modern ]; then npm pkg set 'overrides.exceljs.archiver=7.0.1'; fi
+            if [ "$kind" = minor ]; then npm update glob minimatch --package-lock-only --ignore-scripts --no-audit --no-fund; fi
+            npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+            npm audit --omit=dev --json | node -e 'const r=JSON.parse(require("fs").readFileSync(0));for(let v of Object.values(r.vulnerabilities))console.log("AUD",v.name,v.range,v.via.map(x=>x.range||x),v.fixAvailable)' || true
+            echo "END_$kind"
+          done
           node - <<'NODE'
           const fs=require("fs"),before=JSON.parse(require("child_process").execSync("git show HEAD:package-lock.json")),after=require("./package-lock.json");
           const delta={};for(const k of new Set([...Object.keys(before.packages),...Object.keys(after.packages)]))if(JSON.stringify(after.packages[k])!==JSON.stringify(before.packages[k]))delta[k]=after.packages[k]||null;

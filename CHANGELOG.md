@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Recovery and client compatibility (32G)
+
+- Keep external material references and intervening writes intact on failed activation. Check the recovery source and the returning service before resuming. Refuse reader or task mismatches.
+- Wait for slot cleanup on shutdown and share one acceptance per task attempt. Distinguish confirmed completion from interruption and recover a matching missing suffix without resubmitting.
+- Clarify live charges in both languages. Preserve spreadsheet streaming while updating the vulnerable file matching dependency.
+- Test cached clients, saved Docs content, rollback archives and 33 named regressions. Keep beta-only functionality on its isolated integration branch. See [scope, evidence and field checks](docs/step32g.md). The 1.42.0 MINOR proposal includes new product capabilities and still needs approval.
+
 ## Unreleased — Restore validation and repeatable release checks (32)
 
 - Rehearse the current local snapshot in a separate private directory before a guarded version change. Check free space for both copies and stop the switch on a failed restore.

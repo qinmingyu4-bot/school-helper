@@ -14,16 +14,18 @@ const grants = require("../lib/coadmin-plus");
 
 // Exercise the real authorization, membership and invite handlers without booting
 // the HTTP server. Sessions, transport and the calendar are synthetic.
-const source = require("node:fs").readFileSync(require.resolve("../server.js"), "utf8");
+const source = ["../lib/services/accounts", "../lib/http/auth", "../lib/routes/admin", "../server"]
+  .map(name => require("node:fs").readFileSync(require.resolve(name), "utf8")).join("\n");
 function section(start, end) {
   const from = source.indexOf(start), to = source.indexOf(end, from);
-  assert.ok(from >= 0 && to > from, "expected account handler in server.js");
+  assert.ok(from >= 0 && to > from, "expected account handler");
   return source.slice(from, to);
 }
 const handlers = new vm.Script([
   section("function withEffectiveRole(", "function publicResetRequest("),
   section("async function requireAdminSession(", "async function requireAdmin("),
-  section("function feedbackJson(", "staticAssets.prepare()"),
+  section("function feedbackJson(", "const server = http.createServer"),
+  section("async function handleRequest(", "staticAssets.prepare()"),
   "async function route(req, res, method, url) {",
   section("const membershipMatch = url.pathname.match(", "const resetMatch = url.pathname.match("),
   "}",

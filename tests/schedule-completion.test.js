@@ -85,7 +85,7 @@ test("server AI context uses the shared completion rule without rewriting saved 
   ];
   const documents = items.map((item) => ({ id: item.title, type: "Schedule", title: `[SCHEDULE_ITEM] ${item.title}`, text: JSON.stringify(item) }));
   const before = JSON.stringify(documents);
-  const source = fs.readFileSync(require.resolve("../server"), "utf8");
+  const source = fs.readFileSync(require.resolve("../lib/services/schedule"), "utf8");
   const helpers = source.slice(source.indexOf("function parseScheduleDocument("), source.indexOf("function formatScheduleContext("));
   const context = vm.createContext({ scheduleItemPrefix: "[SCHEDULE_ITEM]", scheduleCourseName: "Schedule & Deadlines", scheduleImport: importer, db: { listCourses: async () => [{ id: "planner" }], listDocuments: async () => documents } });
   vm.runInContext(helpers, context);

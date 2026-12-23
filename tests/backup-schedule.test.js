@@ -9,7 +9,8 @@ const vm = require("node:vm");
 const snapshots = require("../lib/local-backup");
 
 // Run only the scheduling code. Never start the server, read .env or use a real store.
-const source = fsSync.readFileSync(require.resolve("../server.js"), "utf8");
+const source = fsSync.readFileSync(require.resolve("../server.js"), "utf8") +
+  fsSync.readFileSync(require.resolve("../lib/workers/backups"), "utf8");
 function section(start, end) {
   const from = source.indexOf(start), to = source.indexOf(end, from);
   assert.ok(from >= 0 && to > from, "server backup code must be present");
@@ -17,7 +18,7 @@ function section(start, end) {
 }
 const scheduler = new vm.Script([
   section("const localBackupDisabled =", "const legacyOpenAiModel ="),
-  section("function localDatabaseFilePath()", "function autoSyncStatusClean()"),
+  section("function localDatabaseFilePath()", "return { localDatabaseFilePath,"),
   "({ ensure: ensureLocalDatabaseBackup, status: localBackupStatusClean, schedule: scheduleLocalDatabaseBackups })"
 ].join("\n"));
 
@@ -35,9 +36,9 @@ async function fixture(t, env = {}) {
   };
   const context = {
     db, path, fs: io, fsSync, crypto: require("node:crypto"),
-    os: { homedir: () => root }, __dirname: root,
+    os: { homedir: () => root }, appRoot: root,
     process: { env: { LOCAL_DB_BACKUP_RETENTION: "3", ...env } },
-    require(name) { assert.equal(name, "./lib/local-backup"); return api; },
+    require(name) { assert.equal(name, "../local-backup"); return api; },
     setInterval: (run, ms) => timers.push({ run, ms }),
     setTimeout: (run, ms) => timers.push({ run, ms })
   };

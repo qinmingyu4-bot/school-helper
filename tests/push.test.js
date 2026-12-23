@@ -60,7 +60,8 @@ test("server-wired at-time reminders include classes without end times but skip 
   ];
   const documents = items.map((item) => ({ id: item.id, type: "Schedule", text: JSON.stringify({ title: item.id, ...item }) }));
   const source = await fs.readFile(path.join(__dirname, "../server.js"), "utf8");
-  const helpers = source.slice(source.indexOf("function parseScheduleDocument("), source.indexOf("function formatScheduleContext("));
+  const schedule = await fs.readFile(require.resolve("../lib/services/schedule"), "utf8");
+  const helpers = schedule.slice(schedule.indexOf("function parseScheduleDocument("), schedule.indexOf("function formatScheduleContext("));
   const wiring = source.match(/^const schedulePush = .+;$/m)[0];
   const sandbox = vm.createContext({
     db: Object.assign(Object.create(setup.db), { listCourses: async () => [{ id: "planner" }], listDocuments: async () => documents }),

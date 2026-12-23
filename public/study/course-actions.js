@@ -9,10 +9,6 @@ window.StudyBridgeModules.studyCourseActions = function ({
     return;
   });
 
-  onAction("daily-*", async (button) => {
-    await features.scheduleDaily.handleDailyAction(button); return;
-  });
-
   onAction("learning-open", async (button) => {
     learningLoop.open(); return;
   });

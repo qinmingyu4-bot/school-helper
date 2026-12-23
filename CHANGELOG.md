@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Private beta modular refactoring
+
+- Separate browser feature factories and action handlers, HTTP routes and services, and database methods by domain. Keep the existing UI, API, beta admission checks, storage formats and shared write queue.
+- Add module registration and routing checks, plus a [cross-version rollback test](docs/beta-modules.md) using disposable data. Extend CI path filters for the new module directories.
+
 ## Private beta candidate — 2026-12-14 — Co-admin Plus grants and sign-in (sb-fix-03-role)
 
 - Share the three monthly grants per Co-admin across single-use invitations and direct upgrades. Preserve the creator controls, pending release review and previously issued invitations.

@@ -192,8 +192,8 @@ window.StudyBridgeModules.scheduleDaily = function ({
   }
 
   return {
-    get scheduleDailyOptions() { return scheduleDailyOptions; }, set scheduleDailyOptions(value) { scheduleDailyOptions = value; },
-    get studyDaily() { return studyDaily; }, set studyDaily(value) { studyDaily = value; }, dailyWrites,
+    get scheduleDailyOptions() { return scheduleDailyOptions; },
+    get studyDaily() { return studyDaily; }, dailyWrites,
     syncDailyEntries, refreshDailyPreview, currentStudyDaily, syncStudyDaily, showStudyDaily, handleStudyDaily,
     refreshStudyDailyIfIdle, handleDailyAction
   };

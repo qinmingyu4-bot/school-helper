@@ -56,7 +56,7 @@ window.StudyBridgeModules.scheduleDrafts = function ({
 
   return {
     syncScheduleTimeZone,
-    get draftSaveError() { return draftSaveError; }, set draftSaveError(value) { draftSaveError = value; },
+    get draftSaveError() { return draftSaveError; },
     syncScheduleDraft
   };
 };

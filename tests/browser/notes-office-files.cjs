@@ -22,7 +22,7 @@ async function run() {
       execFileSync('soffice',['--headless','--convert-to',old,'--outdir',dir,path.join(dir,'lecture.'+format)]);
       for (const ext of [format,old]) {
         const filename='lecture.'+ext;
-        const pdf=await convertOffice(filename,await fs.readFile(path.join(dir,filename)),'/run/studybridge-notes-beta.sock');
+        const pdf=await convertOffice(filename,await fs.readFile(path.join(dir,filename)),process.env.STUDYBRIDGE_NOTE_CONVERTER_SOCKET || '/run/studybridge-notes-beta.sock');
         assert.equal((await PDFDocument.load(pdf)).getPageCount(),2,filename);
         console.log(filename+' preserved both pages');
       }

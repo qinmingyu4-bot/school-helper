@@ -4,6 +4,10 @@ window.StudyBridgeModules.scheduleActions = function ({
   $, SCHEDULE_PREFIX, api, features, loadPage, onAction, root, runtime, scheduleCalendarView, scheduleImport,
   scheduleManagement, scheduleManagementUi, scheduleVoiceRecorder, setToast, state, ui
 }) {
+  onAction("daily-*", async (button) => {
+    await features.scheduleDaily.handleDailyAction(button); return;
+  });
+
   onAction("schedule-day", async (button) => {
     if (!scheduleImport.validDate(button.dataset.date)) return;
     state.scheduleSelectedDate = button.dataset.date;

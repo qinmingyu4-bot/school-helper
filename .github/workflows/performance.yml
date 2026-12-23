@@ -8,6 +8,8 @@ on:
       - 'aws/web-performance.py'
       - 'public/**'
       - 'server.js'
+      - 'lib/http/**'
+      - 'lib/routes/**'
       - 'tests/*performance*'
       - 'tests/static-assets.test.js'
       - '.github/workflows/performance.yml'

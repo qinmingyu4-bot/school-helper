@@ -150,7 +150,7 @@ window.StudyBridgeModules.adminReleases = function ({
   }
 
   return {
-    get releaseQueueView() { return releaseQueueView; }, set releaseQueueView(value) { releaseQueueView = value; },
+    get releaseQueueView() { return releaseQueueView; },
     releaseQueueHtml, toggleHiddenReleases, saveReleaseAcceptance, saveReleaseMark, refreshReleaseQueue,
     syncVisibleReleaseQueue
   };

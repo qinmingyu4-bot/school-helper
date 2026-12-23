@@ -575,7 +575,7 @@
         if (!preview.open || !features.studyWorkspace.isStudyToolPreviewCurrent(preview)) return;
         preview.close();
       }
-      const handler = handlers.get(action) || handlers.get(action.split("-", 1)[0] + "-*");
+      const handler = handlers.get(action) || (action.includes("-") && handlers.get(action.split("-", 1)[0] + "-*"));
       if (handler) return await handler(button, action);
     } catch (error) {
       if (action === "logout") {

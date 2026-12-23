@@ -1,21 +1,22 @@
+const { wire } = require("./helpers/browser-feature");
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const app = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
+const app = fs.readFileSync(require.resolve("../public/study/history"), "utf8");
 const notes = fs.readFileSync(require.resolve('../public/course-notes.js'), 'utf8');
 const helper = app.slice(app.indexOf('  async function addStudyCourse('), app.indexOf('  async function selectConversation('));
 
 function studyHarness(result = { course: { id: 'new-course' } }) {
   const calls = [];
-  const context = vm.createContext({
+  const context = wire(vm.createContext({
     state: { page: 'tools', tool: 'notes', courses: [{ id: 'existing' }], user: { id: 'alice' } }, pageLoadGeneration: 0,
     ui: { text: x => x }, mobileNavigation: { closeStudyPanel() {} },
     async loadPage(page) { context.pageLoadGeneration++; context.state.page = page; calls.push(page); },
     async studyCourseDialog(options) { calls.push('dialog'); if (result) await options.submit('CSC108'); return result; },
     async api(path, options) { calls.push([path, options.body.name]); },
     async selectConversation(id) { calls.push(id); }
-  });
+  }), "studyDirectory");
   vm.runInContext(helper, context);
   return { context, calls };
 }
@@ -64,7 +65,7 @@ test('empty and populated course pickers always offer localized Add course witho
       nodes[`[data-picker-toggle="${key}"]`] = { previousElementSibling:{}, querySelector: () => ({}), setAttribute() {} };
       nodes[`#note-${key}-menu`] = { hidden: true };
     }
-    const c = vm.createContext({ host: {}, busy: false, $: key => nodes[key], t: (zh, en) => english ? en : zh, esc: x => x });
+    const c = wire(vm.createContext({ host: {}, busy: false, $: key => nodes[key], t: (zh, en) => english ? en : zh, esc: x => x }), "studyDirectory");
     vm.runInContext(notes.slice(notes.indexOf('  function syncPickers('), notes.indexOf('  function openPicker(')), c);
     c.syncPickers('course'); c.syncPickers('document');
     const materialMenu=nodes['#note-document-menu'].innerHTML;
@@ -84,13 +85,13 @@ test('empty and populated course pickers always offer localized Add course witho
 test('notes saves before creating, blocks duplicate clicks and preserves the material on cancel or save failure', async () => {
   for (const failure of [false, true]) {
     const calls = []; let click, finish;
-    const c = vm.createContext({
+    const c = wire(vm.createContext({
       host: { addEventListener: (_name, fn) => { click = fn; } }, busy: false, epoch: 0,
       items: [], selectedSticky: -1, finishGesture() {}, syncControls() {}, paint() {},
       closePickers: () => calls.push('close'), status: message => calls.push(message),
       save: () => new Promise((resolve, reject) => { calls.push('save'); finish = () => failure ? reject(new Error('offline')) : resolve(); }),
       ctx: { addStudyCourse: async () => { calls.push('dialog'); return null; } }
-    });
+    }), "studyDirectory");
     const handler = notes.slice(notes.indexOf('  function bind() {'), notes.indexOf("    host.addEventListener('change'")) + '\n}';
     vm.runInContext(handler, c); c.bind();
     const event = { target: { closest: () => ({ dataset: { note: 'add-course' } }) } };
@@ -104,14 +105,14 @@ test('notes saves before creating, blocks duplicate clicks and preserves the mat
 
 test('successful in-place creation selects the new course for upload without navigation', async () => {
   const calls = [], select = {}; let click;
-  const c = vm.createContext({
+  const c = wire(vm.createContext({
     host: { addEventListener: (_name, fn) => { click = fn; } }, busy: false, epoch: 0,
     course: 'old', items: [], selectedSticky: -1, finishGesture() {}, syncControls() {}, paint() {},
     closePickers() {}, save: async () => {}, status: message => { throw Error(message); },
     ctx: { courses: [{ id: 'old' }], addStudyCourse: async () => ({ id: 'new-course' }) },
     mount: async context => { calls.push(Array.from(context.courses, course => course.id)); },
     switchCourse: async id => { c.course = id; }, $: () => select, syncPickers() {}
-  });
+  }), "studyDirectory");
   vm.runInContext(notes.slice(notes.indexOf('  function bind() {'), notes.indexOf("    host.addEventListener('change'")) + '\n}', c);
   c.bind();
   await click({ target: { closest: () => ({ dataset: { note: 'add-course' } }) } });

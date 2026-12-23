@@ -1,3 +1,4 @@
+const { wire } = require("./helpers/browser-feature");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const catalog = require("../releases/beta-updates.json");
@@ -33,8 +34,8 @@ test("read live deployments on subsequent checks and distinguish missing evidenc
 });
 
 test("open review panels refresh quietly and ignore a read started before a local change", async () => {
-  const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
-  const section = source.slice(source.indexOf("  let releaseQueueView ="), source.indexOf("  function adminPage("));
+  const source = require("node:fs").readFileSync(require.resolve("../public/admin/releases"), "utf8");
+  const section = source.slice(source.indexOf("  let releaseQueueView ="), source.lastIndexOf("\n  return {\n"));
   const state = { user: { id: "reviewer" }, mode: "admin" };
   const document = { hidden: false, activeElement: null };
   let rendered = "";
@@ -52,7 +53,7 @@ test("open review panels refresh quietly and ignore a read started before a loca
   const report = accepted => ({ version: shipped().version, checkedAt: new Date().toISOString(),
     pending: [{ ...catalog[0], accepted, hidden }], csrfToken: "session-token" });
   const vm = require("node:vm");
-  const context = vm.createContext({
+  const context = wire(vm.createContext({
     state, document, ui: require("../public/i18n"), esc: String, formatDate: String,
     canAccessAdminConsole: () => true, canManageInvites: () => true, $: () => panel,
     api: async (_, options) => {
@@ -68,7 +69,7 @@ test("open review panels refresh quietly and ignore a read started before a loca
       if (slow) return new Promise(resolve => { resolveSlowRead = resolve; });
       return report(accepted);
     }
-  });
+  }), "coreRender", "coreText");
   vm.runInContext(section, context);
   await context.refreshReleaseQueue();
   assert.equal(checked(), false);

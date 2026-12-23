@@ -1,10 +1,11 @@
+const { wire } = require("./helpers/browser-feature");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+const source = fs.readFileSync(require.resolve("../public/schedule/imports"), "utf8");
 const clearFilePreview = source.slice(source.indexOf("  function clearScheduleFilePreview()"), source.indexOf("  function removeScheduleFile()"));
-const save = source.slice(source.indexOf("  async function confirmScheduleImport()"), source.indexOf("  function toolsPage()"));
+const save = source.slice(source.indexOf("  async function confirmScheduleImport()"), source.lastIndexOf("\n  return {\n"));
 
 function harness({ origin = "quick", count = 1, failAt = 0, duplicates = false } = {}) {
   const text = "十一月三日早上九点从多伦多飞香港";
@@ -24,7 +25,7 @@ function harness({ origin = "quick", count = 1, failAt = 0, duplicates = false }
   };
   const notices = [], renders = [];
   let calls = 0, cancelled = 0, focused = 0;
-  const context = vm.createContext({ ui: require("../public/i18n"), state, Intl, Set,
+  const context = wire(vm.createContext({ ui: require("../public/i18n"), state, Intl, Set,
     requestAnimationFrame: (fn) => fn(), setTimeout: (fn) => fn(),
     updateSchedulePreviewCount() {}, updateScheduleReviewValidationNotice() {}, focusScheduleDraftIssue() { focused++; },
     updateScheduleSaveProgress() {}, loadScheduleItems: async () => {},
@@ -38,7 +39,7 @@ function harness({ origin = "quick", count = 1, failAt = 0, duplicates = false }
       if (++calls === failAt) throw new Error("保存失败");
       return { saved: duplicates ? 0 : body.items.length, duplicates: duplicates ? body.items.length : 0, items: [], courses: [] };
     }
-  });
+  }), "coreRender", "scheduleReview", "scheduleCalendar", "scheduleQuick", "scheduleUpcoming", "scheduleDrafts");
   vm.runInContext(clearFilePreview + save, context);
   return { state, text, notices, renders, run: () => context.confirmScheduleImport(), cancelled: () => cancelled, calls: () => calls, focused: () => focused };
 }

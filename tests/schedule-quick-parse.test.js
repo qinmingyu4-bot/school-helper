@@ -1,19 +1,20 @@
+const { wire } = require("./helpers/browser-feature");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
-const parse = source.slice(source.indexOf("  async function parseScheduleQuick()"), source.indexOf("  function scheduleClockSignature("));
+const source = fs.readFileSync(require.resolve("../public/schedule/quick"), "utf8");
+const parse = source.slice(source.indexOf("  async function parseScheduleQuick()"), source.lastIndexOf("\n  return {\n"));
 
 function harness() {
   const state = { user: { id: "one" }, page: "schedule", scheduleQuickText: "11月2号12点是朋友Liz的生日", scheduleVoicePhase: "idle", scheduleDrafts: [], scheduleSelectedDate: "2026-11-02" };
   const intervals = new Map(), timeouts = new Map(), events = [];
   let resolve, reject, signal;
-  const context = vm.createContext({ ui: require("../public/i18n"), state, Intl, Date, AbortController, scheduleQuickRequest: null,
+  const context = wire(vm.createContext({ ui: require("../public/i18n"), state, Intl, Date, AbortController, scheduleQuickRequest: null,
     window: { setInterval: (fn, delay) => { intervals.set(delay, fn); return delay; }, clearInterval: (id) => intervals.delete(id), setTimeout: (fn, delay) => { timeouts.set(delay, fn); return delay; }, clearTimeout: (id) => timeouts.delete(id) },
     $: () => null, updateScheduleQuickUi: () => events.push("status"), render: () => events.push("render"), revealScheduleReview: () => events.push("reveal"),
     api: (_, options) => { signal = options.signal; return new Promise((yes, no) => { resolve = yes; reject = no; signal.addEventListener("abort", () => no(new Error("aborted"))); }); }
-  });
+  }), "coreRender", "scheduleReview", "scheduleCalendar");
   vm.runInContext(parse, context);
   return { state, events, intervals, timeouts, run: () => context.parseScheduleQuick(), resolve: (value) => resolve(value), reject: (error) => reject(error), abort: () => context.scheduleQuickRequest.abort(), signal: () => signal };
 }

@@ -1,3 +1,4 @@
+const { wire, actions } = require("./helpers/browser-feature");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
@@ -142,13 +143,13 @@ test("cheatsheet cannot submit without an available course", async () => {
 });
 
 test("remembered tools course takes priority over study course and falls back after course deletion", () => {
-  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
+  const source = fs.readFileSync(require.resolve("../public/tools/workspace"), "utf8");
   const start = source.indexOf("  function creativeContext() {");
-  const end = source.indexOf("  function adminPage()", start);
+  const end = source.lastIndexOf("\n  return {\n");
   const saved = new Map([["studybridge.cheatsheetCourse.alice", "econ"]]);
   const state = { user: { id: "alice" }, tool: "cheatsheet", activeCourseId: "math", courses: [{ id: "math" }, { id: "econ" }] };
-  const context = vm.createContext({ ui: require("../public/i18n"), state, localStorage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
-    cheatsheetCourses: new Map(), api() {}, readFiles() {}, esc() {}, render() {} });
+  const context = wire(vm.createContext({ ui: require("../public/i18n"), state, localStorage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
+    cheatsheetCourses: new Map(), api() {}, readFiles() {}, esc() {}, render() {} }), "coreRender", "studyDirectory", "studyHistory", "accountProfile", "studyUploads", "toolsWorkspace");
   vm.runInContext(source.slice(start, end), context);
   assert.equal(context.creativeContext().courseId, "econ");
   context.creativeContext().selectCourse("math");
@@ -184,18 +185,15 @@ test("video output is rejected and the fixed rule reaches AI creation instructio
 });
 
 test("tool tabs return to Course notes from Docs and Sheets without loading a creative job", async () => {
-  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
-  const start = source.indexOf('      if (action === "tool-mode") {');
-  const end = source.indexOf('      if (["office-view-library"', start);
-  assert.ok(start >= 0 && end > start);
   const state = { tool: "notes", toolView: "edit" }, saved = new Map(), rendered = [];
-  const context = vm.createContext({ state, action: "tool-mode", button: { dataset: {} },
+  const context = wire(vm.createContext({ state, action: "tool-mode", button: { dataset: {} },
     localStorage: { setItem: (key, value) => saved.set(key, value) },
     officeTools: { capture() {}, supports: tool => ["docs", "sheets", "slides"].includes(tool) },
     creativeTools: { capture() {}, load() { assert.fail("notes and office tabs must not load creative jobs"); } },
     render: () => assert.fail("tool tabs must not rebuild the outer page"),
-    renderToolsWorkspace: () => rendered.push(state.tool) });
-  const choose = vm.runInContext(`(async () => { ${source.slice(start, end)} })`, context);
+    renderToolsWorkspace: () => rendered.push(state.tool) }), "coreRender", "studyDirectory", "studyHistory", "accountProfile", "studyUploads", "toolsWorkspace");
+  const selectTool = actions(context, "tools/actions");
+  const choose = () => selectTool(context.button, "tool-mode");
   for (const tool of ["docs", "sheets", "notes", "docs", "notes"]) {
     context.button.dataset.tool = tool;
     await choose();
@@ -208,7 +206,7 @@ test("tool tabs return to Course notes from Docs and Sheets without loading a cr
 });
 
 test("switching the tools workspace preserves the shell and tab controls", () => {
-  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
+  const source = fs.readFileSync(require.resolve("../public/tools/workspace"), "utf8");
   const start = source.indexOf("  function renderToolsWorkspace() {");
   const end = source.indexOf("  function creativeContext()", start);
   assert.ok(start >= 0 && end > start);
@@ -224,14 +222,14 @@ test("switching the tools workspace preserves the shell and tab controls", () =>
     querySelectorAll() { return buttons; }
   };
   const state = { page: "tools", tool: "sheets" };
-  const context = vm.createContext({ state,
+  const context = wire(vm.createContext({ state,
     root: { querySelector(selector) { assert.equal(selector, ".tools-tabs"); return tabs; },
       set innerHTML(value) { assert.fail("the shell must remain mounted"); } },
     render() { assert.fail("switching tools must not render the full page"); },
     toolsWorkspaceHtml: () => "new editor", creativeContext: () => state,
     officeTools: { mount(ctx) { mounted.push(ctx.tool); } },
     window: { StudyBridgeCourseNotes: { mount(ctx) { mounted.push(ctx.tool); } }, StudyBridgeOfficeLibrary: { mount(ctx) { mounted.push(ctx.tool); } } }
-  });
+  }), "coreRender", "studyDirectory", "studyHistory", "accountProfile", "studyUploads", "toolsWorkspace");
   vm.runInContext(`${source.slice(start, end)}; renderToolsWorkspace();`, context);
   assert.deepEqual(children, ["new editor"]);
   assert.deepEqual(buttons.map(button => button.active), [false, false, true]);

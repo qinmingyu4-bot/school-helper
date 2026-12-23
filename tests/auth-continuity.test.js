@@ -1,17 +1,18 @@
+const { wire, actions } = require("./helpers/browser-feature");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const { startGoogleOAuth, verifyGoogleOAuth } = require('../lib/google-oauth');
-const source = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
-const handler = source.slice(source.indexOf('  async function handleAction('), source.indexOf('  function keepLatestAfterFontLoad('));
+const source = fs.readFileSync(require.resolve("../public/app"), "utf8") + "\n" + fs.readFileSync(require.resolve("../public/account/session"), "utf8");
+const handler = source.slice(source.indexOf('  const handlers ='), source.indexOf('  async function selectSidebarPage('));
 const requestWithTimeout = source.slice(source.indexOf('  async function apiWithTimeout('), source.indexOf('  function loadLoginConfig('));
 function harness(action, fail = false) {
   const calls = [], state = { user: { id: 'alice' }, page: 'study', toast: '' };
   const cleanup = new Proxy({}, { get: (_, key) => () => calls.push(key) });
   const location = { href: 'https://example.test/login?page=classmates&classmateChat=chat_123', replace: p => calls.push(p) };
   let expire;
-  const context = vm.createContext({ action, state, URL, URLSearchParams, AbortController, location, ui: { text: x => x }, esc: String,
+  const context = wire(vm.createContext({ action, state, URL, URLSearchParams, AbortController, location, ui: { text: x => x }, esc: String,
     window: { setTimeout: (callback) => { expire = callback; }, clearTimeout() {} },
     api: async (path, options) => {
       calls.push('request');
@@ -33,12 +34,13 @@ function harness(action, fail = false) {
     learningStyleEditor: null, studyReplies: new Map(), deferredStudyReply: {}, deferredStudyTasks: true, studyTasks: null, localStorage: cleanup,
     setToast: message => { state.toast = message; }, render: () => calls.push('render'),
     root: { querySelector: () => null, insertAdjacentHTML: () => calls.push('notice') }
-  });
+  }), "accountSession", "accountAuth", "scheduleQuick", "studyHistory", "coreRender");
   const entry = source.slice(source.indexOf('  function entryMode('), source.indexOf('  async function boot('));
   context.canManageInvites = () => context.isAdmin() || state.user?.role === 'co-admin';
   context.feedbackView = { hasLink: () => false };
   context.STUDENT_PAGES = ['study', 'schedule', 'classmates'];
   vm.runInContext(handler + requestWithTimeout + entry, context);
+  actions(context, "account/auth-actions");
   const button = { dataset: { action }, isConnected: true };
   return { calls, state, context, button, run: () => context.handleAction(button), expire: () => expire() };
 }

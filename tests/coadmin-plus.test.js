@@ -63,8 +63,8 @@ for (const mode of ["local", "dynamodb"]) test(mode + ": shared monthly Plus gra
 });
 
 test("delegated UI shows the shared quota, locks both exhausted actions, and routes hosted beta to the main site", () => {
-  const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
-  const markup = source.slice(source.indexOf("  function adminInvitesHtml("), source.indexOf("  function releaseQueueHtml("));
+  const source = require("node:fs").readFileSync(require.resolve("../public/admin/dashboard"), "utf8");
+  const markup = source.slice(source.indexOf("  function adminInvitesHtml("), source.indexOf("  function adminPage("));
   const ui = require("../public/i18n");
   const render = require("node:vm").runInNewContext(markup + "\nadminInvitesHtml", { ui, esc: String });
   const overview = { invites: [], quota: { remaining: 0, limit: 3, month: "2026-12" } };

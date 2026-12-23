@@ -5,9 +5,9 @@ const vm = require('node:vm');
 function buildDesktopPreview(root, comparison) {
   const dir = path.join(root, 'public');
   const read = file => fs.readFileSync(path.join(dir, file), 'utf8');
-  const app = read('app.js');
+  const app = ['app.js', 'core/shell.js', 'classmates/live.js', 'account/profile.js', 'tools/workspace.js'].map(read).join('\n');
   // Evaluate the same template functions that render the logged-in tools route.
-  const functions = ['sidebarHtml', 'navButton', 'classmateUnreadDot', 'shellHtml', 'pageHeader',
+  const functions = ['sidebarHtml', 'navButton', 'classmateUnreadDot', 'shellHtml', 'headerDailyEntry', 'pageHeader',
     'profileAvatarHtml', 'toolsPage', 'toolsWorkspaceHtml'].map(name => {
     const begin = app.indexOf('  function ' + name + '(');
     const end = app.indexOf('\n  }', begin);
@@ -23,9 +23,11 @@ function buildDesktopPreview(root, comparison) {
   usageView.stop();
   const shell = vm.runInNewContext([
     constant('const pageLabels = {', '\n  };'), constant('const navIconPaths =', '\n  });'),
-    constant('const brandMarkHtml =', '</span>`;'), ...functions, 'shellHtml(toolsPage())'
+    constant('const brandMarkHtml =', '</span>`;'), ...functions,
+    'const features = { coreShell: globalThis, accountProfile: globalThis, classmatesLive: globalThis, scheduleUpcoming: globalThis };',
+    'shellHtml(toolsPage())'
   ].join('\n'), {
-    ui, state, esc:value=>String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s])),
+    ui, state, dailyChecklist:require(path.join(dir,'daily-checklist')), esc:value=>String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s])),
     initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true,
     nextDue:()=>null, canManageInvites:()=>true, classmateNotifications:{hasUnread:()=>false},
     officeTools:{supports:()=>false}, creativeTools:{videoEnabled:()=>false},

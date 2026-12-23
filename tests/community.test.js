@@ -1,11 +1,12 @@
+const { wire } = require("./helpers/browser-feature");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { test } = require("node:test");
 
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+const source = fs.readFileSync(require.resolve("../public/community/view"), "utf8") + "\n" + fs.readFileSync(require.resolve("../public/app"), "utf8");
 const helpers = source.slice(source.indexOf("  function communityValue()"), source.indexOf("  function communityPage()"));
-const loader = source.slice(source.indexOf("  async function loadPage("), source.indexOf("  function stopClassmatesLive()"));
+const loader = source.slice(source.indexOf("  async function loadPage("), source.indexOf("  const handlers ="));
 
 function harness() {
   const state = {
@@ -14,16 +15,16 @@ function harness() {
   };
   const requests = [];
   const notices = [];
-  const context = vm.createContext({ ui: require("../public/i18n"),
+  const context = wire(vm.createContext({ ui: require("../public/i18n"),
     state, URLSearchParams, notices,
     profile: () => ({ school: "University of Toronto", major: "Computer Science" }),
     setPage: (page) => { state.page = page; },
     setToast: (message) => notices.push(message),
     api: (path) => path === "/api/community/notifications" ? Promise.resolve({ notifications: [] }) : new Promise((resolve, reject) => requests.push({ path, resolve, reject }))
-  });
+  }), "coreRender", "communityView", "classmatesLive", "scheduleDaily");
   // Rendering stops classmates polling on non-classmate pages, changing its generation.
   // Community loading must complete independently of that lifecycle.
-  vm.runInContext(`let classmatesGeneration = 0; let pageLoadGeneration = 0;
+  vm.runInContext(`var classmatesGeneration = 0; var pageLoadGeneration = 0;
     function render() { classmatesGeneration += 1; }
     ${helpers}\n${loader}`, context);
   return { state, requests, notices, context };

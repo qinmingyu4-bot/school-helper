@@ -1,14 +1,34 @@
+const { wire } = require("./helpers/browser-feature");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { test } = require("node:test");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
-const loaders = source.slice(source.indexOf("  const studyHistoryCache ="), source.indexOf("  function stopClassmatesLive()"));
+const source = [
+  "app", "study/directory", "study/workspace", "study/replies", "account/profile", "core/shell",
+  "core/render", "core/events", "study/summary", "schedule/daily", "schedule/upcoming", "core/text"
+].map(file => fs.readFileSync(require.resolve("../public/" + file), "utf8")).join("\n");
+function moduleBody(file, start) {
+  const code = fs.readFileSync(require.resolve("../public/" + file), "utf8");
+  const from = code.indexOf(start), to = code.lastIndexOf("\n  return {\n");
+  assert.ok(from >= 0 && to > from, file);
+  return code.slice(from, to);
+}
+const peers = [
+  "studyDirectory", "studyMaterials", "studyHistory", "studyComposer", "studyReplies", "studyWorkspace", "studySummary",
+  "scheduleUpcoming", "scheduleDaily", "scheduleQuick", "coreRender", "coreText",
+  "accountProfile", "classmatesLive", "adminReleases", "adminDashboard", "accountAuth"
+];
+const loaders = [
+  moduleBody("study/history", "  const studyHistoryCache ="),
+  moduleBody("study/materials", "  async function deleteStudyMaterial("),
+  moduleBody("schedule/upcoming", "  async function loadScheduleItems("),
+  source.slice(source.indexOf("  async function loadPage("), source.indexOf("  const handlers ="))
+].join("\n");
 
 test("Study puts the expandable allowance card between Main chat and My courses", () => {
   const directory = source.slice(source.indexOf("  function studySidebarHtml()"), source.indexOf("  function studyCourseDialog("));
-  const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function upcomingBanner("));
-  const markup = vm.runInNewContext(`${directory}\nstudySidebarHtml()`, {
+  const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function messageHtml("));
+  const markup = vm.runInNewContext(`const features = {accountProfile: globalThis};\n${directory}\nstudySidebarHtml()`, {
     ui: require("../public/i18n"), state: { mode: "student", courses: [], activeCourseId: "course" },
     courseChats: { visibleCourses: (courses) => courses }, chatSpaces: require("../public/chat-spaces"),
     isGeneralChat: () => false, esc: (value) => String(value ?? ""),
@@ -28,7 +48,7 @@ test("hidden mobile Study coalesces incoming reply paints and restores the final
   const message = { setAttribute() {}, querySelector: () => body };
   const chat = { scrollHeight: 200, scrollTop: 0, clientHeight: 100 };
   const send = { dataset: { action: "send-chat" }, setAttribute() {} };
-  const context = vm.createContext({
+  const context = wire(vm.createContext({
     deferredStudyReply: null, deferredStudyTasks: false, studyTasks: null, dictation: { active: true },
     state: { page: "study", mode: "student", busy: false },
     mobileNavigation: { snapshot: () => ({ active: true, view, panel: false }) },
@@ -37,7 +57,7 @@ test("hidden mobile Study coalesces incoming reply paints and restores the final
     ui: require("../public/i18n"), window: { StudyBridgeMarkdown: { renderInto: (_node, text) => paints.push(text) } },
     root: { querySelector(selector) { queries++; return selector === ".study-workspace .chat-area" ? chat
       : selector === ".compose-row .send" ? send : selector.endsWith(" > div") ? null : message; } }
-  });
+  }), ...peers);
   vm.runInContext(source.slice(source.indexOf("  function studyWorkspaceVisible()"), source.indexOf("  function mergeStudyReply(")), context);
   const reply = { key: "alice/chat", user: { clientReplyId: "q" }, assistant: { content: "First", pending: true, clientReplyId: "a" } };
   context.scheduleStudyReply(reply);
@@ -63,7 +83,7 @@ function harness(defer = []) {
     conversationCourseId: "general", courseConversations: {}, expandedCourses: {}, courseConversationErrors: {}, scheduleItems: [],
     communityChannel: "all", communityChoices: {}, activeClassmateId: "", classmateChatOpen: false };
   let formDraft = "";
-  const context = vm.createContext({ ui: require("../public/i18n"), scheduleImport: require("../public/schedule-import"),
+  const context = wire(vm.createContext({ ui: require("../public/i18n"), scheduleImport: require("../public/schedule-import"),
     state, URLSearchParams, root: { querySelector: () => null }, studyTasks: null, esc: (value) => String(value ?? ""),
     studyDrafts: drafts, studyReplyKey: (user = state.user.id, course = state.activeCourseId, conversation = state.activeConversationId) => JSON.stringify([user, course, conversation]),
     $: () => ({ value: formDraft }), mobileNavigation: { closeStudyPanel() {} },
@@ -87,9 +107,10 @@ function harness(defer = []) {
       if (defer.includes(path)) return new Promise((resolve, reject) => Object.assign(request, { resolve, reject }));
       return Promise.resolve({ courses: [], documents: [], messages: [], items: [], conversations: [{ id: "default" }], classmates: [] });
     }
-  });
+  }), ...peers);
   const roles = source.slice(source.indexOf("  const isAdmin ="), source.indexOf("  const profile ="));
-  vm.runInContext(`let pageLoadGeneration = 0, classmatesGeneration = 0;\n${roles}${loaders}`, context);
+  vm.runInContext(`var pageLoadGeneration = 0, classmatesGeneration = 0;\n${roles}${loaders}
+Object.assign(features.studyHistory, { courseFolderLoads, studyHistoryCache });`, context);
   vm.runInContext(source.slice(source.indexOf("  function courseFolderHtml("), source.indexOf("  // Patch only the folder:")), context);
   return { state, context, requests, notices, renders, storage, drafts, type: (text) => { formDraft = text; }, draft: () => formDraft };
 }
@@ -101,7 +122,7 @@ test("feature switches keep desktop sidebar scroll, scoped to the account and mo
   const restore = source.slice(source.indexOf('    const sidebar = root.querySelector(".sidebar");', source.indexOf("  function render()")), source.indexOf('    const chat = root.querySelector(".study-workspace .chat-area");', source.indexOf("  function render()")));
   const state = { user: { id: "alice", name: "Alice" }, mode: "student", page: "grades" };
   let sidebar, workspace = { scrollTop: 0 }, mobile = false;
-  const context = vm.createContext({
+  const context = wire(vm.createContext({
     state, ui: require("../public/i18n"), esc: (value) => String(value ?? ""),
     dictation: { sync() {} }, dailyChecklist: require("../public/daily-checklist"),
     profile: () => ({}), profileSbId: () => "alice", brandMarkHtml: () => "", initials: () => "A",
@@ -118,7 +139,7 @@ test("feature switches keep desktop sidebar scroll, scoped to the account and mo
       } };
       workspace = { scrollTop: 0 };
     }
-  });
+  }), ...peers);
   context.window.StudyBridgeI18n = context.ui;
   vm.runInContext(fs.readFileSync(require.resolve("../public/storage-quota.js"), "utf8"), context);
   context.storageView = context.window.StudyBridgeStorage.create({ getUser: () => state.user });
@@ -165,7 +186,7 @@ test("feature switches keep desktop sidebar scroll, scoped to the account and mo
 
 test("a chat summary opens its saved Docs file once and leaves later navigation alone", async () => {
   const summaryRoute = "/api/courses/general/chat-summary";
-  const logic = source.slice(source.indexOf("  function canSummarizeStudyChat()"), source.indexOf("  function studyPage()"));
+  const logic = moduleBody("study/summary", "  function canSummarizeStudyChat()");
   for (const navigateAway of [false, true]) {
     const h = harness([summaryRoute]);
     const button = { setAttribute() {} }, invalidated = [];
@@ -727,9 +748,10 @@ test("Study upcoming preview filters before taking three and keeps empty filters
   }));
   const state = { user: { id: "one" }, scheduleItems: items.slice().reverse() };
   const render = vm.runInNewContext([
+    "const features = {coreText: globalThis};",
     section("  function dueText(", "  function formatInlineText("),
     section("  function upcomingScheduleItems(", "  function parseScheduleDoc("),
-    section("  const upcomingTypes =", "  const studyModeStorageKey"),
+    section("  const upcomingTypes =", "  function nextDue()"),
     "upcomingBanner"
   ].join("\n"), {
     state, ui: require("../public/i18n"), scheduleImport: require("../public/schedule-import"),

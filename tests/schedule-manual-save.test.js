@@ -1,9 +1,7 @@
+const { wire, actions } = require("./helpers/browser-feature");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
-const action = source.slice(source.indexOf('      if (action === "add-schedule")'), source.indexOf('      if (action === "schedule-voice")'));
 
 function harness({ saveFails = false, refreshFails = false, invalid = false } = {}) {
   const fields = { scheduleTitle: "Test plan", scheduleDate: "2026-11-03", scheduleClock: invalid ? "" : "09:00",
@@ -12,7 +10,7 @@ function harness({ saveFails = false, refreshFails = false, invalid = false } = 
     scheduleQuickText: "Unrelated quick draft", scheduleDrafts: [{ title: "Pending import" }] };
   const notices = [], renders = [], requests = [];
   const button = { disabled: false };
-  const context = vm.createContext({ ui: require("../public/i18n"), state, Intl, SCHEDULE_PREFIX: "[SCHEDULE_ITEM]",
+  const context = wire(vm.createContext({ ui: require("../public/i18n"), state, Intl, SCHEDULE_PREFIX: "[SCHEDULE_ITEM]",
     $: (id) => ({ value: fields[id] }), cancelScheduleVoice() {},
     scheduleImport: require("../public/schedule-import"),
     ensureScheduleCourse: async () => ({ id: "planner" }),
@@ -25,9 +23,9 @@ function harness({ saveFails = false, refreshFails = false, invalid = false } = 
       assert.ok(renders.length, "clear/collapse must render before waiting for refresh");
       if (refreshFails) throw new Error("refresh failed");
     }
-  });
-  vm.runInContext(`async function run(button) { const action = "add-schedule"; ${action} }`, context);
-  return { state, fields, button, notices, renders, requests, run: () => context.run(button) };
+  }), "coreRender", "scheduleUpcoming", "scheduleQuick");
+  context.run = actions(context, "schedule/actions");
+  return { state, fields, button, notices, renders, requests, run: () => context.run(button, "add-schedule") };
 }
 
 test("manual save clears and collapses before calendar refresh, preserving other pending input", async () => {

@@ -1,13 +1,14 @@
+const { wire } = require("./helpers/browser-feature");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { test } = require("node:test");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
-const boot = source.slice(source.indexOf("  async function apiWithTimeout("), source.indexOf('  document.addEventListener("click", async (event) => {'));
+const source = fs.readFileSync(require.resolve("../public/app"), "utf8") + "\n" + fs.readFileSync(require.resolve("../public/account/session"), "utf8");
+const boot = source.slice(source.indexOf("  async function apiWithTimeout("), source.lastIndexOf("\n  return {\n"));
 
 function harness(result, error, savedMode) {
   const paths = [], pages = [], requests = [], marks = [], state = {}, root = { innerHTML: "" };
-  const context = vm.createContext({
+  const context = wire(vm.createContext({
     state, root, URL, AbortController, window: { setTimeout, clearTimeout, performance: { mark: name => marks.push(name) } },
     location: { href: "https://example.test/app?page=tools", search: "?page=tools" },
     history: { replaceState: (_state, _title, path) => paths.push(path) }, document: {},
@@ -22,7 +23,7 @@ function harness(result, error, savedMode) {
     render: () => { root.innerHTML = state.user ? "workspace" : "login-form"; },
     reportUserActivity: async () => {}, localStorage: { getItem: (key) => key === "studybridge.mode" ? savedMode : null },
     loadPage: async (page, { officeShare } = {}) => pages.push(officeShare ? { page, officeShare } : page)
-  });
+  }), "coreRender", "adminActivity");
   const roles = source.slice(source.indexOf("  const isAdmin ="), source.indexOf("  const profile ="));
   const studentPages = source.match(/^  const STUDENT_PAGES = .*;$/m)[0];
   vm.runInContext(studentPages + "\n" + roles + boot, context);

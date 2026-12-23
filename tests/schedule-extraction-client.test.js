@@ -1,17 +1,18 @@
+const { wire } = require("./helpers/browser-feature");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+const source = fs.readFileSync(require.resolve("../public/app"), "utf8") + "\n" + fs.readFileSync(require.resolve("../public/schedule/calendar"), "utf8");
 const apiSource = source.slice(source.indexOf("  async function api("), source.indexOf("  function setToast("));
 
 function client(fetch) {
   let refreshes = 0;
   const reports = [];
-  const context = vm.createContext({ fetch, FormData, window: { StudyBridgeChatStream: require("../public/chat-stream") },
+  const context = wire(vm.createContext({ fetch, FormData, window: { StudyBridgeChatStream: require("../public/chat-stream") },
     ui: { text: (value) => value, message: (strings, ...values) => String.raw({ raw: strings }, ...values) },
     usageView: { refresh: () => { refreshes++; } }, state: { user: { id: "student" }, page: "schedule" },
-    feedbackView: { remember: (report) => reports.push(report) } });
+    feedbackView: { remember: (report) => reports.push(report) } }), "scheduleQuick", "scheduleReview", "coreRender");
   const api = vm.runInContext(`${apiSource}; api`, context);
   return { api, reports, refreshes: () => refreshes };
 }
@@ -58,13 +59,13 @@ test("calendar recovery preserves edited drafts and selections and releases busy
     { title: "Tutorial", course: "MAT137H1", kind: "TUT", selected: false, selectionTouched: true, weekly: { weekdays: [2], startTime: "14:00", endTime: "15:00" } }
   ], scheduleItems: [], scheduleCalendarMatch: { year: "2027", season: "winter", scopeId: "stgeorge:artsscience" }, scheduleFromDate: "2026-11-06" };
   let renders = 0;
-  const context = vm.createContext({ state, scheduleImport, scheduleDraftDisclosure: new WeakMap(), root: { querySelectorAll: () => [] },
+  const context = wire(vm.createContext({ state, scheduleImport, scheduleDraftDisclosure: new WeakMap(), root: { querySelectorAll: () => [] },
     ui: { text: (text) => text }, render: () => { renders++; }, api: async (path, { body }) => {
       assert.equal(path, "/api/schedule/calendar");
       assert.equal(body.year, 2027);
       assert.equal(body.courseCodes.join(), "MAT137H1");
       return { calendar, notice: "Archived calendar" };
-    } });
+    } }), "scheduleQuick", "scheduleReview", "coreRender");
   const match = source.slice(source.indexOf("  async function matchScheduleCalendar("), source.indexOf("  function applyScheduleCalendarDraft("));
   const review = source.slice(source.indexOf("  function refreshScheduleDuplicateReview("), source.indexOf("  function updateSchedulePreviewCount("));
   await vm.runInContext(`${review}\n${match}\nmatchScheduleCalendar()`, context);

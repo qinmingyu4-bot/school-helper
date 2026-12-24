@@ -1,5 +1,10 @@
 # Changelog
 
+## Private beta B release process · 2026-12-24
+
+- Route private beta releases and repairs through the current B installation. Require a verified application revision, matching GitHub request, independent encrypted copies and offline restore checks.
+- Retire generic checkout activation and credential replacement. Validate the live B package and both staff roles before accepting a release. Repeated requests for the active version verify it without a restart.
+
 ## Private beta — 2026-12-24 — Admin and Co-admin accounts
 
 - Admin and Co-admin each appear as a single account type across the workspace, settings and developer reports. New administrative invitations and promotions no longer grant Plus. Legacy membership and payment records cannot override either role.

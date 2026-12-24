@@ -87,39 +87,19 @@ for(const mode of ["live change","config change","missing import","not beta","sp
   });
 }
 
-test("beta activation requires a sealed checkpoint before restart and repair deployments preserve configuration", async () => {
-  const text = await fs.readFile(path.join(__dirname,"../scripts/deploy-private-beta.sh"), "utf8");
-  const script = await fs.readFile(path.join(__dirname,"../scripts/checkpoint-private-beta.sh"), "utf8");
+test("beta workflow only authorizes the current B release request", async () => {
   const workflow = await fs.readFile(path.join(__dirname,"../.github/workflows/deploy-private-beta.yml"), "utf8");
-  const gate = text.indexOf("bash scripts/checkpoint-private-beta.sh");
-  const smoke = text.indexOf("node scripts/beta-startup-check.js");
-  assert.ok(smoke > 0 && smoke < gate);
-  assert.ok(gate>0 && gate<text.indexOf("activation=1") && gate<text.indexOf("next_config="));
-  assert.match(text.slice(0,gate),/cmp -s .*wechat\.env/);
-  assert.match(workflow,/Deploy private beta: \[repair\]/);
-  assert.match(workflow,/env BETA_DEPLOY_MODE="\$DEPLOY_MODE" bash -s/);
-  assert.match(workflow,/StrictHostKeyChecking=yes/);
-  assert.match(script,/trap seal EXIT/);
-  assert.doesNotMatch(script,/systemctl (stop|restart)|rm -rf|deploy-release/);
+  assert.match(workflow, /branches: \[codex\/private-beta\]/);
+  assert.match(workflow, /releases\/beta-b\.json/);
+  assert.match(workflow, /test "\$latest" = "\$GITHUB_SHA"/);
+  assert.match(workflow, /StrictHostKeyChecking=yes/);
+  assert.match(workflow, /scripts\/beta_b\/authorize\.py/);
+  assert.doesNotMatch(workflow, /git archive|\bscp\b|BETA_WECHAT|BETA_DEPLOY_MODE|deploy-release/);
+  assert.match(workflow, /cancel-in-progress: false/);
 });
 
-test("generic beta deploy stops before staging if systemd pins the active release", async () => {
-  const { spawnSync } = require("node:child_process");
-  const script = path.join(__dirname, "../scripts/deploy-private-beta.sh");
-  for (const property of ["ExecStart", "ReadWritePaths"]) {
-    const run = spawnSync("bash", ["-c", `
-      systemctl() {
-        if [[ "$1" == "is-active" ]]; then return 0; fi
-        if [[ "$4" == "WorkingDirectory" ]]; then echo /opt/studybridge-beta/current; return; fi
-        if [[ "$4" != "$PIN" ]]; then return 0; fi
-        case "$4" in
-          ExecStart) echo "node --require=/opt/studybridge-beta/runtime/example.cjs scripts/start-private-beta.js" ;;
-          ReadWritePaths) echo "/opt/studybridge-beta/current/.private-beta-control" ;;
-        esac
-      }
-      source "$0"
-    `, script, "a".repeat(40), script], {encoding: "utf8", env: {PATH: "/usr/bin:/bin", PIN: property}});
-    assert.equal(run.status, 1);
-    assert.match(run.stderr, /release-specific startup policy/);
-  }
+test("B release gates, snapshot checks and recovery use a disposable release root", async () => {
+  const { execFile } = require("node:child_process");
+  const run = require("node:util").promisify(execFile);
+  await run("python3", ["-I", "-B", path.join(__dirname, "../scripts/beta_b/test_release.py")]);
 });

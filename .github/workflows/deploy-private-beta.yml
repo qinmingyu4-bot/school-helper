@@ -3,67 +3,48 @@ name: Deploy StudyBridge private beta
 on:
   push:
     branches: [codex/private-beta]
-    paths: [releases/beta-updates.json, scripts/deploy-private-beta.sh, .github/workflows/deploy-private-beta.yml]
+    paths:
+      - releases/beta-b.json
+      - releases/beta-updates.json
+      - scripts/deploy-private-beta.sh
+      - scripts/beta_b/**
+      - .github/workflows/deploy-private-beta.yml
 
 permissions:
   contents: read
 
+concurrency:
+  group: studybridge-private-beta-activation
+  cancel-in-progress: false
+
 jobs:
   verify:
     if: startsWith(github.event.head_commit.message, 'Deploy private beta:')
-    concurrency:
-      group: studybridge-private-beta-deploy
-      cancel-in-progress: true
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run check
       - run: bash -n scripts/deploy-private-beta.sh
-      - run: npm test
-        timeout-minutes: 10
+      - run: python3 -I -B scripts/beta_b/test_release.py
+      - run: node --check scripts/beta_b/audit.cjs && node --check scripts/beta_b/backlog.cjs
 
-  browser:
-    if: startsWith(github.event.head_commit.message, 'Deploy private beta:')
-    concurrency:
-      group: studybridge-private-beta-browser
-      cancel-in-progress: true
+  activate-b:
+    needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm install --prefix "$RUNNER_TEMP/office-test" --no-save --ignore-scripts playwright@1.62.1
-      - run: node "$RUNNER_TEMP/office-test/node_modules/playwright/cli.js" install --with-deps chromium
-      - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/office-collaboration.cjs
-      - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/study-reply-illustrations.cjs
-      - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node --test tests/browser/today-checklist.cjs
-
-  deploy:
-    needs: [verify, browser]
-    concurrency:
-      group: studybridge-private-beta-activation
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Activate the verified beta bundle
+          persist-credentials: false
+      - name: Authorize and verify the B release
         env:
           LIGHTSAIL_HOST: ${{ secrets.LIGHTSAIL_HOST }}
           LIGHTSAIL_USER: ${{ secrets.LIGHTSAIL_USER }}
           LIGHTSAIL_SSH_KEY_B64: ${{ secrets.LIGHTSAIL_SSH_KEY_B64 }}
-          WECHAT_OA_APP_ID: ${{ secrets.BETA_WECHAT_OA_APP_ID }}
-          WECHAT_OA_APP_SECRET: ${{ secrets.BETA_WECHAT_OA_APP_SECRET }}
-          DEPLOY_MODE: >-
-            ${{ startsWith(github.event.head_commit.message, 'Deploy private beta: [repair]') && 'repair' || 'standard' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -72,21 +53,10 @@ jobs:
           latest="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/codex/private-beta" --jq .object.sha)"
           test "$latest" = "$GITHUB_SHA"
           work="$(mktemp -d)"
-          archive=""
-          wechat_file=""
+          trap 'rm -rf -- "$work"' EXIT
           host="$LIGHTSAIL_USER@$LIGHTSAIL_HOST"
           key="$work/key"
           ssh_args=(-o BatchMode=yes -o ConnectTimeout=20 -o IdentitiesOnly=yes -o "UserKnownHostsFile=$work/hosts" -i "$key")
-          cleanup() {
-            if [[ -n "$archive" ]]; then
-              ssh "${ssh_args[@]}" "$host" rm -f -- "$archive" || true
-            fi
-            if [[ -n "$wechat_file" ]]; then
-              ssh "${ssh_args[@]}" "$host" rm -f -- "$wechat_file" || true
-            fi
-            rm -rf -- "$work"
-          }
-          trap cleanup EXIT
           test -n "$LIGHTSAIL_SSH_KEY_B64"
           printf '%s' "$LIGHTSAIL_SSH_KEY_B64" | tr -d '[:space:]' | base64 -d | tr -d '\r' > "$key"
           printf '\n' >> "$key"
@@ -95,20 +65,8 @@ jobs:
           actual="$(awk '$2=="ssh-ed25519"{print $2,$3}' "$work/hosts" | sort -u | sha256sum | cut -d' ' -f1)"
           test "$actual" = ec2f5bfed35ea4f0753e9e99299cc2832c386c62316d02856816cc0b03e01af5 || exit 1
           ssh_args+=(-o StrictHostKeyChecking=yes -o ForwardAgent=no)
-          git archive --format=tar.gz -o "$work/release.tar.gz" "$GITHUB_SHA"
-          remote_archive="$(ssh "${ssh_args[@]}" "$host" 'mktemp /tmp/studybridge-beta.XXXXXXXX.tar.gz')"
-          [[ "$remote_archive" =~ ^/tmp/studybridge-beta\.[[:alnum:]]{8}\.tar\.gz$ ]]
-          archive="$remote_archive"
-          scp "${ssh_args[@]}" "$work/release.tar.gz" "$host:$archive"
-          if [[ -n "$WECHAT_OA_APP_ID" || -n "$WECHAT_OA_APP_SECRET" ]]; then
-            if ! [[ "$WECHAT_OA_APP_ID" =~ ^wx[[:alnum:]]{16}$ && "$WECHAT_OA_APP_SECRET" =~ ^[[:alnum:]]{32}$ ]]; then
-              echo "Check the beta WeChat AppID and AppSecret repository secrets." >&2
-              exit 1
-            fi
-            candidate="$(ssh "${ssh_args[@]}" "$host" 'mktemp /tmp/studybridge-beta-wx.XXXXXXXX')"
-            [[ "$candidate" =~ ^/tmp/studybridge-beta-wx\.[[:alnum:]]{8}$ ]]
-            wechat_file="$candidate"
-            printf 'WECHAT_OA_APP_ID=%s\nWECHAT_OA_APP_SECRET=%s\n' "$WECHAT_OA_APP_ID" "$WECHAT_OA_APP_SECRET" |
-              ssh "${ssh_args[@]}" "$host" "cat > '$wechat_file'"
-          fi
-          ssh "${ssh_args[@]}" "$host" env BETA_DEPLOY_MODE="$DEPLOY_MODE" bash -s -- "$GITHUB_SHA" "$archive" "$wechat_file" < scripts/deploy-private-beta.sh
+          # Pass the checked request only. No checkout archive or user data on Actions.
+          python3 -I -B scripts/beta_b/authorize.py "$GITHUB_SHA" > "$work/gate.py"
+          ssh "${ssh_args[@]}" "$host" 'cd / && sudo -n /usr/bin/python3 -I -B -' < "$work/gate.py"
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://beta.studybridge.ink/beta)" = 303
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://beta.studybridge.ink/app)" = 403

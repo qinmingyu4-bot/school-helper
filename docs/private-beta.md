@@ -16,34 +16,27 @@
 
 只启动本机测试站时，回环预览使用测试库里的角色和配置的本机管理员邮箱。要联调两套服务，在测试站配置中指定本机主站的 `BETA_ROLE_ORIGIN`（例如 `http://127.0.0.1:4370`），并给两套服务配置相同的专用 `BETA_ROLE_KEY`。
 
-## 部署独立的 HTTPS 测试站
+## 部署新版 B 测试服
 
-1. 使用单独的检出目录、服务进程以及持久数据目录，检出经测试的 `codex/private-beta` 提交，安装锁文件指定的依赖。
-2. 在测试版目录创建权限为 600 的 `.env.beta`。也可让服务通过 `BETA_CONFIG_FILE` 指定配置文件的绝对路径。以下示例中的地址和邮箱须替换为实际值。
+今后所有测试服发布、修复和正式服变更回同步都使用 B。用户只说“部署测试服”时也执行这一流程。线上应用的基准是 AWS 当前运行的 B 提交和完整文件指纹。GitHub 的 `codex/private-beta` 保存发布工具和请求，不能把该分支的旧应用直接打包部署。B 的实际应用仓库独立保存，保留其历史和测试专属功能。
 
-   ```dotenv
-   APP_BASE_URL=https://beta.studybridge.ink
-   BETA_ROLE_ORIGIN=https://studybridge.ink
-   BETA_ROLE_KEY=...
-   BETA_OWNER_EMAIL=owner@example.org
-   BETA_DATA_DIR=/var/lib/studybridge-beta
-   PORT=4361
-   SMTP_HOST=smtp.example.org
-   SMTP_PORT=587
-   SMTP_USER=beta@example.org
-   SMTP_PASS=...
-   MAIL_FROM=beta@example.org
-   ```
+### 操作顺序
 
-3. 在主站和测试站设置同一个至少 32 字符的随机 `BETA_ROLE_KEY`（可用 `openssl rand -hex 32` 生成），并发布主站的只读身份查询接口。测试站获取当前准入凭据、角色和会员等级。以独立服务账号运行 `node scripts/start-private-beta.js`。为测试域名配置 DNS 和 HTTPS，将该虚拟主机的全部路径代理到 `127.0.0.1:4361`，转发原始 Host 和 HTTPS 协议信息，关闭代理缓存，保持流式响应可用。测试版只监听回环地址，HTTPS 配置要求提供 SMTP 和所有者邮箱。
-4. 先直接验证测试域名，再按正式版发布流程上线主站固定入口。用新浏览器打开 `https://studybridge.ink/testing_server`，验证管理员直接进入、普通用户升级为 Co-admin 后进入、降级后已有会话被拦截。需要测试 AI、Google 登录、邮箱同步或推送时，在测试版配置中提供专用凭据及测试域名回调。支付服务的服务器回调也受入口保护，此版本未开放外部 webhook。
-5. 保持单个测试版进程写入数据目录。持久保存整个 `BETA_DATA_DIR`（包括会话密钥），守护进程重启、更新代码后可继续使用原有名单和数据。
+1. 在配置好的 Mac 上更新发布工具仓库 `StudyBridge-Beta-Deploy`，只允许快进至最新 `origin/codex/private-beta`。运行 `bash scripts/deploy-private-beta.sh status` 查 AWS 实际提交。在同级 `StudyBridge-Beta-B` 的干净副本从该提交开始改动，检查版本和功能清单，更新应用的变更日志、测试和需要登记的 `releases/beta-updates.json`，提交到本机 B 仓库。保留未完成的工作区。指定其他 B 副本时给下列命令传相同的 `--source ABSOLUTE_PATH`。
+2. 在发布工具仓库运行 `bash scripts/deploy-private-beta.sh prepare`。它校验基线、祖先关系、源文件和依赖指纹，运行候选完整测试、双角色隔离测试和 Linux 补测，再生成 `releases/beta-b.json`。有活动连接时等待用户自然离开，不关闭他人页面。仅检查现场可用 `bash scripts/deploy-private-beta.sh preflight`。
+3. 在原有发布授权范围内，用以 `Deploy private beta:` 开头的提交将准备好的请求推送到 `codex/private-beta`。逐项检查和暂存文件。GitHub Actions 保持启用，按最新提交串行核验。推送后立即在发布工具仓库快进到 GitHub 实际提交，运行 `bash scripts/deploy-private-beta.sh deploy`。如果使用 GitHub 连接器推送，核对提交树与本机暂存树相同。两边的请求、版本和进程必须匹配，授权窗口为 20 分钟。两步均由执行部署的代理完成。若同版已在运行，两个入口只核验，不停服。
+4. 仅当 GitHub 和本机终检都通过才报告成功。核对 B 版本、身份校验、数据和配置、匿名访问限制与公网入口。GitHub 的发布记录提交和 B 应用提交分别报告。失败或重试不得改走旧脚本、旧工作流重跑、手工覆盖 current 或推送 main。
 
-AWS 使用 `aws/studybridge-beta.service` 运行测试版。配置文件放在 `/etc/studybridge-beta/config`，仅服务账号可读；应用目录为 `/opt/studybridge-beta/current`，测试数据放在 `/var/lib/studybridge-beta`。更新时将通过检查的提交解包到独立版本目录，安装锁定依赖，切换 current 并重启服务。域名使用 `aws/studybridge-beta.nginx` 和单独的域名证书。
+### 安全与恢复
+
+- Actions 只在固定主机核验并授权指定 B 候选，结束前复核实际运行包。独立 Mac 控制端是必需的，保留设备钥匙串、FileVault、独立密封目录、主机公钥校验和隔离测试环境。私有控制端资料随原设备保管，不提交密钥、站点设置、私有数据库、备份或临时文件。没有本机控制端，Actions 会超时并拒绝发布。
+- 只在 B 的独立新目录应用已审查的差异，保持依赖和运行策略。锁文件、专属启动策略或关键外联边界有变更时先重新验证相应组件。控制端同时检查容量、人员范围、未完成任务和备份覆盖，超限时在停服前终止。仅允许已有的、内容未变的延后通知。滚动备份仅在需要时为切换和回退各预留一份容量。
+- 排空后获得 idle-v1，分别在正常停止前和收到 drained-v1 后向 Mac 密封业务文件与设置，回读后用新旧应用断网恢复。仅切换 B 的链接和匹配的 systemd 启动规则。核对 6 项启动、两人角色、封闭期响应、原数据、设置及滚动备份后开放，再检查公网和实际源文件摘要。
+- 停止前检测到错误会在能确认原进程安全时恢复入口。停服后仅对已证明无写入且数据没有变化的正常冷停状态恢复旧程序。如果启动异常、数据变化或开放后检查失败，保持隔离并保留新旧目录和现场记录。先保护最新数据、确认写入者和恢复兼容性，再以对应的版本、启动策略和放行文件恢复。禁止用旧数据库覆盖新记录。
 
 ## 测试通过后发布
 
-新功能先在测试分支开发和验收。更新已部署的测试站时，检出通过检查的测试提交、安装依赖并重启测试版服务。记录验收的提交和范围。获得所有者发布授权后，从最新 `main` 整理已验收的变更，依照项目版本规则同步版本和 release-plan，检查最终候选提交，再推送到 `main` 触发现有 AWS 流程。发布内容为代码和所需配置，测试库独立保留。
+新功能先在测试分支开发和验收。更新测试站时执行上面的 B 发布流程。记录验收的提交和范围。获得所有者发布授权后，从最新 `main` 整理已验收的变更，依照项目版本规则同步版本和 release-plan，检查最终候选提交，再推送到 `main` 触发现有 AWS 流程。发布内容为代码和所需配置，测试库独立保留。
 
 ## 开发者端待发布清单
 

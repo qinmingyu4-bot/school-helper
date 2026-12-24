@@ -1,0 +1,218 @@
+"""Offline contract and cutover tests using disposable directories only."""
+
+import gzip
+import json
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import authorize
+import controller
+import gate
+import recovery
+import request
+from transport import source
+
+A, B = "a" * 40, "b" * 40
+REQ = dict(format="studybridge-b-v1", base=A, target=B, source="1" * 64, dependencies="2" * 64)
+
+
+class ContractTests(unittest.TestCase):
+    def test_invalid_requests(self):
+        gate.contract(json.loads(request.REQUEST.read_text()))
+        for bad in [
+            dict(format="legacy"),
+            dict(target=A + ";"),
+            dict(source=A),
+            dict(base="main"),
+            dict(host="other"),
+        ]:
+            with self.assertRaises(RuntimeError):
+                gate.contract(dict(REQ, **bad))
+
+    def test_release_programs_compile(self):
+        compile(authorize.program(A, REQ), "gate", "exec")
+        compile(controller.supervisor(), "worker", "exec")
+        compile(source("inventory.py", "snapshot.py"), "snapshot", "exec")
+
+    def test_wrong_base_cannot_claim_approval(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(gate, "RUN", Path(tmp)),
+            patch.object(gate, "trusted"),
+            patch.object(gate, "live", return_value=dict(revision="c" * 40)),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Stale"):
+                gate.action(REQ, A)
+            self.assertFalse((Path(tmp) / "approval").exists())
+
+    def test_already_live_is_read_only(self):
+        with (
+            patch.object(gate, "live", return_value=dict(revision=B)),
+            patch.object(gate, "fingerprints", return_value=[REQ["source"], REQ["dependencies"]]),
+        ):
+            gate.verify_target(REQ)
+            with self.assertRaisesRegex(RuntimeError, "mismatch"):
+                gate.verify_target(dict(REQ, source="f" * 64))
+
+    def test_policy_round_trip(self):
+        tag = gate.layout(A, 101)
+        code = " ".join([str(tag[0]), "phase101", str(tag[3]), A])
+        pair = code, str(tag[1])
+        nxt = gate.rebind(*pair, (A, 101), (B, 102))
+        self.assertIn(B[:12] + ".b102", nxt[0])
+        self.assertEqual(gate.rebind(*nxt, (B, 102), (A, 101)), pair)
+        with self.assertRaises(RuntimeError):
+            gate.validate_policy(*nxt, B, 102)
+
+    def test_stale_source_and_unrelated_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+
+            def git(*args):
+                return request.git(tmp, *args).decode().strip()
+
+            git("init", "-q")
+            for f in ["package.json", "package-lock.json", "server.js"]:
+                (Path(tmp) / f).write_text("one")
+            git("add", ".")
+            git("-c", "user.name=Test", "-c", "user.email=a@example.test", "commit", "-qm", "base")
+            rev = git("rev-parse", "HEAD")
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                request.plan(tmp, dict(revision=rev), REQ["dependencies"], "0" * 64)
+            (Path(tmp) / "server.js").write_text("uncommitted")
+            with self.assertRaisesRegex(RuntimeError, "Commit B changes"):
+                request.plan(tmp, dict(revision=rev), REQ["dependencies"], "0" * 64)
+
+    def test_rolling_copies_survive_repeated_releases(self):
+        setting = "LOCAL_DB_BACKUP_RETENTION:'80'"
+        self.assertEqual(gate.reserve_headroom(setting, 77), setting)
+        self.assertEqual(gate.reserve_headroom(setting, 80), "LOCAL_DB_BACKUP_RETENTION:'82'")
+        with self.assertRaises(RuntimeError):
+            gate.reserve_headroom(setting, 118)
+
+    def test_backup_path_escape(self):
+        with self.assertRaisesRegex(RuntimeError, "Unsafe"):
+            recovery.decoded({"creative-files/../../outside": {}})
+
+    def test_destructive_legacy_interface_removed(self):
+        cmd = request.REPO / "scripts/deploy-private-beta.sh"
+        proc = subprocess.run(
+            ["bash", "-s", "--", B, "/tmp/untrusted"], input=cmd.read_bytes(), capture_output=True
+        )
+        self.assertEqual(proc.returncode, 78)
+
+
+class TransitionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        ns = {}
+        exec(source("gate.py", "activate.py"), ns)
+        self.ns = ns
+        ns.update(
+            ROOT=root,
+            CURRENT=root / "current",
+            RUNTIME=root / "runtime",
+            DROP=root / "drop",
+            RUN=root / "run",
+        )
+        for directory in ["releases", "runtime", "drop", "run"]:
+            (root / directory).mkdir()
+        self.old = ns["layout"](A, 101)
+        self.new = ns["layout"](B, 102)
+        base, guard, unit, permit, marker = self.old
+        marker.parent.mkdir(parents=True)
+        marker.write_text("old")
+        permit.write_text(A + "\n")
+        unit.write_text("old-unit")
+        ns["CURRENT"].symlink_to(base)
+        self.state = dict(revision=A, pid="7", serial=101)
+        self.events = []
+        self.commands = []
+        self.record = gzip.compress(b'{"dataset":{},"settings":{},"dirs":[]}')
+
+        def stage(*args):
+            self.new[4].parent.mkdir(parents=True)
+            return b"new-unit"
+
+        def ack(stage, raw=b""):
+            self.events.append(stage)
+            if stage == self.fail:
+                raise RuntimeError("verification failed")
+
+        self.fail = None
+        ns.update(
+            live=lambda *a: self.state,
+            quiet=lambda: None,
+            stage=stage,
+            check_approval=lambda *a: "token",
+            pwd=SimpleNamespace(getpwnam=lambda _: SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid())),
+            run=lambda *args: self.commands.append(args),
+            local_probe=lambda *a: None,
+            history=dict,
+            stopped=lambda: True,
+            receipt=lambda *a: lambda: True,
+            require_ack=ack,
+            wait_ready=Mock(),
+            verify_target=Mock(),
+            event=lambda k: self.events.append(k),
+        )
+
+    def attempt(self):
+        self.ns["activate"](REQ, A, self.state, {"before": "0" * 64}, "token", lambda: self.record)
+
+    def test_success_requires_both_seals_and_closed_and_public_probes(self):
+        self.attempt()
+        self.assertEqual(self.events, ["pre", "final", "closed", "public", "ready"])
+        self.assertEqual(self.ns["CURRENT"].resolve(), self.new[0])
+        self.assertFalse(self.old[3].exists())
+        self.assertEqual(self.new[3].read_text(), B + "\n")
+        self.ns["verify_target"].assert_called_once_with(REQ)
+
+    def test_busy_never_closes_or_stops(self):
+        self.ns["quiet"] = Mock(side_effect=RuntimeError("connected"))
+        with self.assertRaisesRegex(RuntimeError, "connected"):
+            self.attempt()
+        self.assertTrue(self.old[3].exists())
+        self.assertEqual(self.commands, [])
+
+    def test_pre_copy_failure_reopens_previous_without_restart(self):
+        self.fail = "pre"
+        with self.assertRaisesRegex(RuntimeError, "verification"):
+            self.attempt()
+        self.assertTrue(self.old[3].exists())
+        self.assertEqual(self.commands, [])
+
+    def test_cold_drill_failure_recovers_previous_program_only(self):
+        self.fail = "final"
+        with self.assertRaisesRegex(RuntimeError, "verification"):
+            self.attempt()
+        self.assertEqual(self.ns["CURRENT"].resolve(), self.old[0])
+        self.assertEqual(self.old[3].read_text(), A + "\n")
+        self.assertFalse(self.new[3].exists())
+
+    def test_changed_database_never_automatically_restarts(self):
+        self.ns["verify_after"] = Mock(side_effect=RuntimeError("changed"))
+        self.ns["stopped"] = Mock(side_effect=[True, True, True, False])
+        with self.assertRaisesRegex(RuntimeError, "changed"):
+            self.attempt()
+        self.assertFalse(self.old[3].exists())
+        self.assertFalse(self.new[3].exists())
+
+    def test_failed_public_probe_closes_new_release(self):
+        self.fail = "public"
+        with self.assertRaisesRegex(RuntimeError, "verification"):
+            self.attempt()
+        self.assertFalse(self.new[3].exists())
+        self.assertFalse(self.old[3].exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN" data-sb-theme="monochrome">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>课堂录音 · StudyBridge</title>
+  <link rel="icon" href="/brand/book-bridge-monochrome.svg">
+  <link rel="stylesheet" href="/typography.css">
+  <link rel="stylesheet" href="/appearance.css">
+  <link rel="stylesheet" href="/display-modes.css">
+  <link rel="stylesheet" href="/classroom.css">
+  <script defer src="/classroom.js"></script>
+</head>
+<body class="course-notes" data-view="split">
+  <header id="top"></header>
+  <main>
+    <section id="notes">
+      <div class="bar" id="notebar"></div>
+      <div id="desk"><article id="paper"></article></div>
+      <div id="tools"></div>
+    </section>
+    <section id="record">
+      <div id="tabs" class="bar"></div>
+      <div id="stream"></div>
+      <button id="follow" hidden></button>
+    </section>
+  </main>
+  <footer>
+    <div id="transport"></div>
+    <div id="timeline">
+      <div id="pins"></div>
+      <div id="wave"></div>
+      <input type="range" min="0" max="60" step="0.1" id="seek">
+    </div>
+    <div id="actions"></div>
+  </footer>
+  <audio src="/lecture.m4a" preload="auto"></audio>
+  <div id="menu" hidden></div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

@@ -2,8 +2,8 @@
 
 ## Design preview — 2026-12-24 — Lecture notes and bilingual captions
 
-- Open the local classroom preview with `node previews/classroom/preview.cjs` at http://127.0.0.1:4390/. View notes and audio separately or together, replay ink and typed notes, mark questions, and compare live captions with refined translations using course terms.
-- The minute-long sample uses generated speech, scripted captions and example explanations. Notes and marks stay in the browser. The preview does not access a microphone or change the deployed application.
+- Open Tools → Class notes in the local app with `node previews/classroom/preview.cjs` at http://127.0.0.1:4390/. Keep the app sidebar, tools tabs, course and notebook menus, and native writing tools. View notes and audio separately or together, replay ink and typed notes, mark questions, and compare live captions with refined translations using course terms.
+- The minute-long sample uses generated speech, scripted captions and example explanations. The preview uses a temporary local account and database for notes and browser storage for playback links and marks. The preview does not access a microphone or change the deployed application.
 
 ## 1.42.0 — 2026-12-24 — Public service status
 

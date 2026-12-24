@@ -1,7 +1,19 @@
+// The real tools workspace owns the note controls, document model, and page navigation.
+// Only the audio panel lives in the shadow tree. Native note elements are slotted in.
+(() => {
 'use strict';
-const $ = selector => document.querySelector(selector);
-const audio = $('audio');
-const root = document.documentElement;
+const template=document.getElementById('lecture-template');
+const {noteId:notebook}=template.dataset;
+const dock=document.createElement('div');
+dock.className='lecture-dock';
+dock.dataset.view='split';
+const panel=dock.attachShadow({mode:'open'});
+panel.append(template.content.cloneNode(true));
+const $=selector=>panel.querySelector(selector);
+const audio=$('audio');
+let enUI=window.StudyBridgeI18n.getLanguage()==='en';
+let requested=2, opened=false;
+const sample=()=>document.querySelector('.course-notes [data-document]')?.value===notebook;
 const lesson = [
   {
     "start": 0.3,
@@ -81,12 +93,6 @@ const icons = {
   play:'M7 4.8v14.4L19 12Z',pause:'M7 5h3v14H7zM14 5h3v14h-3z',
   star:'M12 2.8l2.95 6 6.6.96-4.78 4.65 1.14 6.57L12 17.9 6.09 21l1.13-6.59-4.78-4.65 6.6-.96Z',
   ask:'M21.4 12a9.4 9.4 0 1 1-18.8 0 9.4 9.4 0 1 1 18.8 0 M9.35 9a2.7 2.7 0 1 1 4.2 2.3Q12 12.2 12 14M12 17h.01',
-  mouse:'M5 3l15 10-7 1-3 7Z',
-  pen:'M4 20l1.5-5L17 3.5q1.5-1.5 3.5.5 1 1-.5 2.5L9 18zM14.5 6l3.5 3.5M6 14l3.5 3.5',
-  highlight:'M10 17l-5-5L15 2l6 6-10 10zM6 13l-3 5 5-2M3 21h17',
-  erase:'M3 15l11-12q1-1 2 0l5 5q1 1 0 2L11 21H8zM8 10l8 6M11 21h10',
-  type:'M4 8V5h16v3M12 5v15M9 20h6',
-  undo:'M9 6L3 12l6 6M3 12h11q6 0 6 6',redo:'M15 6l6 6-6 6M21 12H10q-6 0-6 6',
   arrow:'M12 4v16M5 13l7 7 7-7',x:'M6 6l12 12M18 6L6 18',
   book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
   refine:'M10 3Q9 11 2 12q7 1 8 9 1-8 8-9-7-1-8-9ZM19 2v6m-3-3h6',
@@ -101,20 +107,19 @@ function icon(name,size=18,fill=false) {
 function button(action,label,svg='',cls='',title=label,disabled=false) {
   return `<button class="${cls}" data-act="${action}" title="${title}" aria-label="${title}" ${disabled?'disabled':''}>${svg?icon(svg):''}${label?`<span>${label}</span>`:''}</button>`;
 }
-const escapeText = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const time = t => t>=60?'01:00':'00:'+String(Math.floor(t)).padStart(2,'0');
 const t = (zh,en) => enUI ? en : zh;
-const key = 'sb.classroom.preview.1';
+const key = 'sb.classroom.preview.2';
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(key) || '{}'); }
 catch { /* The preview can also run without browser storage. */ }
-let {enUI=false,dark=false,context=true,language='both',marks=[{kind:'star',at:6},{kind:'ask',at:19}],
-  pages=[[],[],[]]} = saved;
+let {context=true,language='both',marks=[{kind:'star',at:6},{kind:'ask',at:19}],
+  links={}} = saved;
 // Keep previously revealed captions visible when replaying an earlier phrase.
-let page=2, tool='mouse', tab='captions', refined=false, pos=28, frontier=pos, cue=indexAt(pos);
-let history=[], future=[], draft=null, selectedTerm=-1, autoFollow=true;
+let tab='captions', refined=false, pos=28, frontier=pos, cue=indexAt(pos);
+let selectedTerm=-1, autoFollow=true;
 function save(){
-  try { localStorage.setItem(key,JSON.stringify({enUI,dark,language,context,marks,pages})); }
+  try { localStorage.setItem(key,JSON.stringify({language,context,marks,links})); }
   catch { notify(t('本机存储空间不足','Local storage is full')); }
 }
 let notice;
@@ -124,161 +129,33 @@ function notify(message){
   clearTimeout(notice);
   notice=setTimeout(()=>$('#toast').hidden=true,2200);
 }
-function renderTop(){
-  root.lang=enUI?'en':'zh-CN';
-  root.dataset.sbMode=dark?'dark':'light';
-  document.title=t('课堂录音','Lecture recording')+' · StudyBridge';
-  const view=document.body.dataset.view;
-  $('#top').innerHTML=`<div class="brand"><img src="/brand/book-bridge-monochrome.svg" alt=""><b>StudyBridge</b><i></i>${button('library',t('微观经济学','Microeconomics'),'down','course')}</div>
-    <nav>${[['notes',t('笔记','Notes'),'note'],['split',t('并排','Split'),'split'],['record',t('录音','Audio'),'sound']].map(([id,name,svg])=>button('view:'+id,name,svg,id===view?'on':'')).join('')}</nav>
-    <div class="options">${button('phase',refined?t('返回课堂','Back to class'):t('课后精翻','Refined translation'),refined?'left':'refine','phase')}
-    ${button('settings','','more','',t('显示设置与演示说明','Display and demo details'))}</div>`;
-}
-function renderTools(){
-  $('#tools').innerHTML=[
-    ['mouse','选择与回听','Select and replay'],['pen','书写','Pen'],['highlight','荧光笔','Highlighter'],
-    ['erase','橡皮擦','Eraser'],['type','添加文字','Add text'],['undo','撤销','Undo'],['redo','重做','Redo']
-  ].map(([id,zh,en])=>(id==='undo'?'<i></i>':'')+button('tool:'+id,'',id,id===tool?'on':'',t(zh,en),
-    id==='undo'?!history.length:id==='redo'?!future.length:false)).join('');
-  $('#paper').dataset.tool=tool;
-}
-function renderNoteBar(){
-  $('#notebar').innerHTML=`${icon('note',17)}<b>${t('第三讲 · 供给与需求','Lecture 03 · Supply and Demand')}</b>
-    ${button('pageList','','down','',t('课件目录','Slide index'))}
-    ${button('jump:'+pageTimes[page-1],time(pageTimes[page-1]),'sound','slide-replay',t('从本页开始回听','Play from this slide'))}
-    <div class="pages">
-    ${button('prev','','left','',t('上一页','Previous page'),page===1)}
-    <button data-act="pageList">${page} <em>/</em> 3</button>
-    ${button('next','','right','',t('下一页','Next page'),page===3)}</div>`;
-}
-const titles=['Supply and Demand','Market Equilibrium','Market Surplus'];
 const pageTimes=[5.8,18.5,45.9];
 const noteTimes=[12.1,24.5,52.6];
-const equations=['P ↑   Qs ↑', 'Qd = Qs', 'Qs > Qd'];
-function renderPaper(){
-  renderNoteBar();
-  const p=page-1;
-  const annotation=[t('价格上升，供给量增加','Higher price, more sold'),t('需求量 = 供给量','100 cups per day'),t('供给过剩 → 降价','Surplus → lower prices')][p];
-  const chinese=['供给与需求','市场均衡','供给过剩'][p];
-  $('#paper').innerHTML=`
-    <svg id="chart" viewBox="0 0 720 590" xmlns="http://www.w3.org/2000/svg">
-      <g class="smallcaps"><text x="53" y="48">ECON 101　 /　 LECTURE 03</text><text x="667" y="48" text-anchor="end">0${page}</text></g>
-      <text x="51" y="116" class="headline">${titles[p]}</text>
-      <text x="54" y="152" class="subhead">${chinese}</text>
-      <path d="M54 178H666" class="hairline"/>
-      <g class="graph" fill="none" stroke="currentColor" stroke-linejoin="round">
-        <path d="M123 218v259h468m-474-251 6-9 6 9m454 245 9 6-9 6" stroke-width="1.5"/>
-        <path d="M123 350H338V477" stroke-dasharray="5 5" opacity=".55"/>
-        <path d="M163 252L513 448" stroke-width="3.4"/>
-        <path d="M163 448L513 252" stroke-width="3.4" opacity=".51"/>
-        <circle cx="338" cy="350" r="5.5" fill="currentColor"/>
-        ${page===3?'<path d="M123 294H438" stroke-dasharray="5 4"/><path d="M238 294H438" stroke-width="4"/>':''}
-      </g>
-      <g class="ticks">
-        <text x="107" y="356" text-anchor="end">$4</text><text x="338" y="502" text-anchor="middle">100</text>
-        <text x="109" y="499">0</text>
-        <text x="109" y="211" text-anchor="end">Price</text><text x="597" y="501" text-anchor="end">Quantity</text>
-        ${page===3?'<text x="107" y="300" text-anchor="end">$5</text>':''}
-      </g>
-      <g class="axis"><text x="331" y="320">E</text><text x="528" y="454">D</text><text x="528" y="257">S</text></g>
-      <g class="hand jump" role="button" tabindex="0" data-act="jump:${pageTimes[p]}" aria-label="${t('回听课件','Replay slide')} ${time(pageTimes[p])}">
-        <title>${t('回听','Replay')} · ${time(pageTimes[p])}</title>
-        <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-          ${page===2?'<path d="M363 331c-15-11-58 0-56 20s47 25 60 3c11-20-16-27-32-25"/><path d="M466 358q-52 29-92 5l14-1m-14 1 9 11"/>':
-            page===1?'<path d="M520 275Q480 303 427 316m9-10-9 10 15 1"/>':'<path d="M232 291q89-26 212-2M469 346q21-33-27-48l7 11m-7-11 13-1"/>'}
-        </g>
-        <circle cx="338" cy="350" r="33" fill="transparent"/>
-        <rect x="463" y="305" width="205" height="76" fill="transparent"/>
-        <text x="475" y="354" transform="rotate(-6 475 354)">${['Supply','Equilibrium','Surplus'][p]}</text>
-      </g>
-      <g class="jump" role="button" tabindex="0" data-act="jump:${noteTimes[p]}" aria-label="${t('回听笔记','Replay note')} ${time(noteTimes[p])}">
-        <rect x="85" y="523" width="530" height="62" fill="transparent"/>
-        <path d="M108 566q65-7 134-5" fill="none" stroke="currentColor" stroke-width="9" opacity=".11"/>
-        <text x="112" y="563" class="hand" transform="rotate(-3 112 563)">${equations[p]}</text>
-        <text x="263" y="559" class="annotation">${annotation}</text>
-        <g transform="translate(551 536)" class="badge"><rect width="79" height="30" rx="15"/><path d="M13 10l8 5-8 5z"/><text x="28" y="20">${time(noteTimes[p])}</text></g>
-      </g>
-      <g id="ink"></g>
-    </svg>
-    <div class="writing"><div>${icon('pen',15)}${t('随堂笔记','Class notes')}</div><div id="entries"></div>
-      <form id="entry"><input maxlength="300" aria-label="${t('随堂笔记','Class notes')}" placeholder="${t('写下想法，回车关联当前录音…','Write a note and press Enter to link the audio…')}"><button aria-label="${t('保存笔记','Save note')}">${icon('check',16)}</button></form>
-    </div>`;
-  renderTools();
-  renderEdits();
-  $('.writing').hidden=!unsent[p]&&!pages[p].some(item=>item.text);
+function renderTop(){
+  const view=dock.dataset.view;
+  const page=Number(document.querySelector('.course-notes [data-page]')?.value);
+  const at=pageTimes[page-1];
+  $('#top').innerHTML=`<div class="summary">
+    ${sample()&&at!=null?button('jump:'+at,time(at),'sound','replay',t('从本页开始回听','Replay this page')):''}
+    <small>${t('本机演示','Local demo')}</small></div>
+    <nav>${[['notes',t('笔记','Notes'),'note'],['split',t('并排','Split'),'split'],['record',t('录音','Audio'),'sound']].map(([id,name,svg])=>button('view:'+id,name,svg,id===view?'on':'')).join('')}</nav>
+    <div class="options">${button('phase',refined?t('返回课堂','Back to class'):t('课后精翻','Refined'),refined?'left':'refine','phase')}</div>`;
 }
-function renderEdits(){
-  const list=pages[page-1];
-  $('#ink').innerHTML=list.map((item,i)=>item.path?`<g data-stroke="${i}" data-act="jump:${item.at}">
-    <title>${t('回听','Replay')} ${time(item.at)}</title><path stroke="transparent" stroke-width="16" d="${item.path}"/>
-    <path stroke="currentColor" opacity="${item.marker ? .18 : 1}" stroke-width="${item.marker?18:2.5}" d="${item.path}"/></g>`:'').join('');
-  $('#entries').innerHTML=list.map((item,i)=>item.text?`<div><button data-act="jump:${item.at}">${icon('play',13)}${time(item.at)}　${escapeText(item.text)}</button>
-  ${button('remove:'+i,'','x','',t('删除','Delete'))}</div>`:'').join('');
-}
-function applyEdit(next){
-  history.push({page,items:pages[page-1]});
-  future=[];
-  pages[page-1]=next;
-  renderEdits();
-  renderTools();
-  save();
-}
-function undo(from,to){
-  const state=from.pop();
-  if(!state)return;
-  to.push({page:state.page,items:pages[state.page-1]});
-  pages[state.page-1]=state.items;
-  showPage(state.page);
-  save();
-}
-const desk=$('#desk');
-const unsent=['','',''];
 function showPage(n){
-  page=n;
-  renderPaper();
-  $('#entry input').value=unsent[n-1];
-  desk.scrollTop=0;
-}
-desk.addEventListener('input',e=>unsent[page-1]=e.target.value);
-desk.addEventListener('submit',e=>{
-  e.preventDefault();
-  const field=$('#entry input');
-  if(!field.value.trim())return;
-  applyEdit([...pages[page-1],{at:pos,text:field.value.trim()}]);
-  unsent[page-1]=field.value='';
-  desk.scrollTop=desk.scrollHeight;
-});
-function point(e){
-  const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform($('#chart').getScreenCTM().inverse());
-  return Math.round(pt.x)+' '+Math.round(pt.y);
-}
-desk.addEventListener('pointerdown',e=>{
-  if(draft || !e.target.closest('#chart') || e.button!==0)return;
-  if(tool==='erase'){
-    const stroke=e.target.closest('[data-stroke]');
-    if(stroke)applyEdit(pages[page-1].filter((_,i)=>i!==Number(stroke.dataset.stroke)));
+  const editor=dock.closest('.course-notes');
+  if(!sample()){
+    const select=editor.querySelector('[data-document]');
+    if(![...select.options].some(o=>o.value===notebook)){
+      notify(t('请先返回微观经济学','Return to Microeconomics first'));
+      return;
+    }
+    requested=n;
+    select.value=notebook;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
     return;
   }
-  if(!['pen','highlight'].includes(tool))return;
-  desk.setPointerCapture(e.pointerId);
-  const line=document.createElementNS('http://www.w3.org/2000/svg','path');
-  draft={line,id:e.pointerId,at:pos,path:'M'+point(e)+'l.1 .1',marker:tool==='highlight'};
-  line.setAttribute('stroke','currentColor');
-  line.setAttribute('stroke-width',draft.marker?18:2.5);
-  line.setAttribute('opacity',draft.marker ? .18 : 1);
-  $('#ink').append(line);
-});
-desk.addEventListener('pointermove',e=>{
-  if(e.pointerId!==draft?.id)return;
-  draft.path+='L'+point(e);
-  draft.line.setAttribute('d',draft.path);
-});
-desk.addEventListener('lostpointercapture',e=>{
-  if(e.pointerId!==draft?.id)return;
-  const {at,path,marker}=draft;
-  draft=null;
-  applyEdit([...pages[page-1],{at,path,marker}]);
-});
+  editor.querySelector('[data-page-number="'+n+'"]')?.click();
+}
 function indexAt(at){
   return Math.max(0,lesson.findLastIndex(line=>line.start<=at+.025));
 }
@@ -304,7 +181,8 @@ function transcript(i){
     }
     const link=word=>`<button class="term" data-act="term:${id}">${word}</button>`;
     original=original.replace(new RegExp(term,'i'),link);
-    translated=translated.replace(preferred,link);
+    // Keep punctuation next to a clickable term even on a narrow tablet panel.
+    translated=translated.replace(new RegExp(preferred+'[。，]?'),link);
   });
   return `${language==='translation'?'':`<div class="original">${original}</div>`}
     ${language==='original'?'':`<div class="translation">${translated}</div>`}`;
@@ -337,27 +215,32 @@ function renderStream(){
         ${preferred!==plain?`<small>${t('通用译法','General')}　${plain}　→　${preferred}</small>`:''}
         <div>${button('source:'+n,t('课件第 '+n+' 页','Slide '+n),'link')}${stamp(lesson[i].start,icon('play',13))}</div></section>`).join('')}</div>`;
   }
+  stream.style.paddingBottom='';
   stream.scrollTop=0;
   syncCue();
   if(tab==='terms'&&selectedTerm>=0)$('#def'+selectedTerm).scrollIntoView({block:'nearest'});
 }
 function syncCue(){
   if(tab!=='captions'){ $('#follow').hidden=true; return; }
-  document.querySelectorAll('.cue').forEach((el,i)=>{
+  panel.querySelectorAll('.cue').forEach((el,i)=>{
     el.hidden=!refined&&i>indexAt(frontier);
     el.classList.toggle('current',cue===i);
   });
-  if(autoFollow){
+  if(autoFollow && $('.current') && stream.clientHeight){
     const row=$('.current');
     const available=stream.clientHeight-row.offsetHeight;
     if(refined||cue<indexAt(frontier)){
+      stream.style.paddingBottom='';
       stream.scrollTop=row.offsetTop-available*.45;
     }else{
       let first=row;
       while(first.previousElementSibling&&row.offsetTop-first.previousElementSibling.offsetTop<available-10){
         first=first.previousElementSibling;
       }
-      stream.scrollTop=Math.max(0,first.offsetTop-12);
+      const top=Math.max(0,first.offsetTop-8);
+      const gap=stream.clientHeight-row.offsetHeight-row.offsetTop+top;
+      stream.style.paddingBottom=Math.max(8,gap)+'px';
+      stream.scrollTop=top;
     }
   }
   showFollow();
@@ -426,7 +309,7 @@ function drawWave(){
   tint();
 }
 function tint(){
-  document.querySelectorAll('#tone stop').forEach(stop=>stop.setAttribute('offset',pos/60));
+  panel.querySelectorAll('#tone stop').forEach(stop=>stop.setAttribute('offset',pos/60));
 }
 new ResizeObserver(()=>{drawWave();syncCue();}).observe(stream);
 new ResizeObserver(drawWave).observe($('#wave'));
@@ -435,14 +318,14 @@ function phase(after){
   refined=after;
   tab='captions';
   autoFollow=true;
-  if(document.body.dataset.view==='notes')view('split');
+  if(dock.dataset.view==='notes')view('split');
   renderTop();
   renderPlayer();
   renderStream();
   notify(after?t('课后精翻 · 完整示例','Refined translation · Full sample'):t('已返回实时字幕','Live captions'));
 }
 function view(name){
-  document.body.dataset.view=name;
+  dock.dataset.view=name;
   renderTop();
   syncCue();
 }
@@ -460,52 +343,31 @@ function popup(el,html){
   menu.innerHTML=html;
   menu.hidden=false;
   const box=el.getBoundingClientRect();
-  menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,box.left))+'px';
-  menu.style.top=(box.bottom+menu.offsetHeight+8>innerHeight?Math.max(8,box.top-menu.offsetHeight-6):box.bottom+6)+'px';
+  const rect=dock.getBoundingClientRect();
+  menu.style.left=Math.max(0,Math.min(rect.width-menu.offsetWidth,box.left-rect.left))+'px';
+  menu.style.top=(box.bottom+menu.offsetHeight+8>rect.bottom?Math.max(0,box.top-rect.top-menu.offsetHeight-6):box.bottom-rect.top+6)+'px';
 }
 window.addEventListener('resize',()=>menu.hidden=true);
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape')menu.hidden=true;
-  if(e.key==='Enter'&&e.target.matches('g[role=button]'))e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+
 });
 document.addEventListener('click',e=>{
-  const el=e.target.closest('[data-act]');
+  const el=e.composedPath()[0]?.closest?.('[data-act]');
   const toggle=!menu.hidden&&el?.dataset.act===menu.dataset.owner;
   menu.hidden=true;
-  if(!el||toggle)return;
+  if(!el||el.getRootNode()!==panel||toggle)return;
   const [act,arg]=el.dataset.act.split(':');
   menu.dataset.owner=el.dataset.act;
   const n=Number(arg);
   switch(act){
-    case 'settings':
-      popup(el,button('theme',dark?t('浅色模式','Light mode'):t('深色模式','Dark mode'),'moon')+
-        button('locale',t('English','简体中文'),'lang')+
-        `<p>${t('本机演示使用预录样音和示例译文，不启用麦克风。笔记与标记保存在本机浏览器。','This local preview uses sample speech and translations. No microphone access. Edits stay in this browser.')}</p>`);
-      break;
-    case 'theme': dark=!dark;save();renderTop();break;
-    case 'locale': $('#toast').hidden=true;enUI=!enUI;save();renderAll();break;
-    case 'library':
-      popup(el,`<p>${t('第三讲 · 供给与需求','Lecture 03 · Supply and Demand')}</p>`+
-        button('view:notes',t('课堂笔记','Class notes'),'note')+
-        button('view:record',t('课堂录音','Lecture audio'),'sound')+
-        button('view:split',t('并排查看','Open together'),'split'));break;
     case 'view':if(arg==='notes')audio.pause();view(arg);break;
-    case 'pageList':popup(el,titles.map((name,i)=>button('page:'+(i+1),'0'+(i+1)+'　'+name,page===i+1?'check':'')).join(''));break;
-    case 'prev':case 'next':case 'page':case 'source':
-      if(act==='source'&&document.body.dataset.view==='record')view('split');
-      showPage(n||page+(act==='prev'?-1:1));break;
-    case 'tool':
-      if(arg==='undo')undo(history,future);
-      else if(arg==='redo')undo(future,history);
-      else if(arg==='type'){ $('.writing').hidden=false;$('#entry input').focus();desk.scrollTop=desk.scrollHeight; }
-      else {tool=arg;renderTools();}
-      break;
-    case 'remove':applyEdit(pages[page-1].filter((_,i)=>i!==n));break;
+    case 'source':
+      if(dock.dataset.view==='record')view('split');
+      showPage(n);break;
     case 'jump':
-      if(el.closest('#chart') && tool!=='mouse')break;
       if(tab==='terms'){tab='captions';renderStream();}
-      if(document.body.dataset.view==='notes')view('split');
-      if(el.closest('#desk')&&tab!=='captions'){tab='captions';renderStream();}
+      if(dock.dataset.view==='notes')view('split');
       seek(n);play();break;
     case 'tab':
       tab=arg;selectedTerm=-1;autoFollow=true;renderStream();break;
@@ -527,13 +389,134 @@ document.addEventListener('click',e=>{
   }
 });
 $('#follow').onclick=()=>{autoFollow=true;syncCue();};
-function renderAll(){
+
+// Associate ink with a playback position without changing the editor's save format.
+function linkKey(item){
+  const page=dock.querySelector('[data-page]').value;
+  const id=document.querySelector('.course-notes [data-document]').value;
+  const geometry=item.getAttribute('points') || [item.getAttribute('x'),item.getAttribute('y'),item.textContent].join('/');
+  return [id,page,geometry].join('|');
+}
+let inkStart;
+function linkInk(){
+  const ink=dock.querySelector('.note-ink');
+  if(!ink)return;
+  ink.toggleAttribute('data-replay',!!dock.querySelector('[data-mode=hand][aria-pressed=true]'));
+  dock.toggleAttribute('data-sample',sample()&&Number(dock.querySelector('[data-page]').value)<=3);
+  if(inkStart==null)return;
+  let added=false;
+  for(const node of ink.querySelectorAll(':scope > polyline[data-index], :scope > text[data-index]')){
+    const id=linkKey(node);
+    if(links[id]==null){links[id]=inkStart;added=true;}
+  }
+  if(added)save();
+  inkStart=null;
+}
+function replay(at){
+  if(dock.dataset.view==='notes')view('split');
+  tab='captions';
+  renderStream();
+  seek(at);
+  play();
+}
+let tap;
+dock.addEventListener('pointerdown',event=>{
+  const svg=event.target.closest('svg.note-ink');
+  if(!svg)return;
+  const item=event.target.closest('[data-index]');
+  const bounds=svg.getBoundingClientRect();
+  const x=(event.clientX-bounds.left)/bounds.width,y=(event.clientY-bounds.top)/bounds.height;
+  const page=Number(dock.querySelector('[data-page]').value)-1;
+  if(!svg.hasAttribute('data-replay')){
+    inkStart=audio.currentTime;
+    return;
+  }
+  let at=item?links[linkKey(item)]:undefined;
+  if(sample()&&!item&&page<3){
+    if(y>.87)at=noteTimes[page];
+    else if(x>.36&&x<.93&&y>.43&&y<.7)at=pageTimes[page];
+  }
+  if(at!=null)tap={x:event.clientX,y:event.clientY,at};
+},true);
+dock.addEventListener('pointercancel',()=>{tap=null;inkStart=null;},true);
+dock.addEventListener('pointerup',event=>{
+  if(tap && Math.hypot(tap.x-event.clientX,tap.y-event.clientY)<7)replay(tap.at);
+  tap=null;
+  if(!dock.querySelector('[data-mode=text][aria-pressed=true]'))queueMicrotask(linkInk);
+},true);
+dock.addEventListener('click',event=>{
+  if(event.target.closest('[data-mode]'))queueMicrotask(linkInk);
+});
+document.addEventListener('close',event=>{
+  if(event.target.matches('[data-text-dialog]'))queueMicrotask(linkInk);
+},true);
+
+function mount(editor){
+  const work=editor.querySelector('.note-work');
+  for(const [name,selector] of [['toolbar','.note-toolbar'],['navigation','.note-navigation'],['pages','.note-pages-work']]){
+    const part=work.querySelector(selector);
+    part.slot=name;
+    dock.append(part);
+  }
+  work.prepend(dock);
+  enUI=window.StudyBridgeI18n.getLanguage()==='en';
   renderTop();
-  showPage(page);
   renderStream();
   renderPlayer();
   drawWave();
 }
-renderAll();
-if(audio.readyState>=1)audio.currentTime=pos;
+let lastPage='',currentEditor;
+function refresh(){
+  const editor=document.querySelector('#courseNotesSlot .course-notes');
+  if(!editor){
+    if(currentEditor){audio.pause();menu.hidden=true;currentEditor=null;}
+    return;
+  }
+  currentEditor=editor;
+  const status=editor.querySelector('[role=status]');
+  if(status?.textContent.match(/^(已保存到云端|Saved to cloud)$/)){
+    status.textContent=t('已保存在本机示例中','Saved in the local demo');
+    status.setAttribute('data-local','');
+  }else if(!status?.textContent.match(/^(已保存在本机示例中|Saved in the local demo)$/)){
+    status?.removeAttribute('data-local');
+  }
+  if(editor.ariaBusy==='true')return;
+  if(!opened){
+    const select=editor.querySelector('[data-document]');
+    if(![...select.options].some(o=>o.value===notebook))return;
+    opened=true;
+    select.value=notebook;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+    return;
+  }
+  if(editor.querySelector('.note-work').hidden){audio.pause();return;}
+  if(!editor.contains(dock)){mount(editor);lastPage='';}
+  if(requested&&sample()&&dock.querySelector('[data-page-number="2"]')){
+    const n=requested;
+    requested=0;
+    const pages=dock.querySelector('[data-note=pages]');
+    if(pages.getAttribute('aria-expanded')==='true'&&dock.clientWidth<1100)pages.click();
+    dock.querySelector('[data-mode=hand]').click();
+    dock.querySelector('.note-ink').blur();
+    showPage(n);
+    return;
+  }
+  const page=editor.querySelector('[data-document]').value+'/'+editor.querySelector('[data-page]').value;
+  if(page!==lastPage){
+    lastPage=page;
+    renderTop();
+    inkStart=null;
+    linkInk();
+  }
+}
+let scheduled=false;
+const observer=new MutationObserver(()=>{
+  if(scheduled)return;
+  scheduled=true;
+  requestAnimationFrame(()=>{scheduled=false;refresh();});
+});
+observer.observe(document.getElementById('root'),{subtree:true,childList:true,attributes:true,attributeFilter:['aria-busy','hidden']});
+audio.currentTime=pos;
+refresh();
 document.fonts.ready.then(syncCue);
+})();

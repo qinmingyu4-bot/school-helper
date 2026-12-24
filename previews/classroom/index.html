@@ -1,24 +1,54 @@
-<!doctype html>
-<html lang="zh-CN" data-sb-theme="monochrome">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>课堂录音 · StudyBridge</title>
-  <link rel="icon" href="/brand/book-bridge-monochrome.svg">
-  <link rel="stylesheet" href="/typography.css">
-  <link rel="stylesheet" href="/appearance.css">
-  <link rel="stylesheet" href="/display-modes.css">
+<!-- Inserted only into the local preview's copy of the application shell. -->
+<style>
+  .app-shell > .workspace:has(#courseNotesSlot .lecture-dock) {
+    display:flex; flex-direction:column; height:100dvh; min-height:0; overflow-y:auto;
+  }
+  .workspace:has(.lecture-dock) > :is(.tools-tabs,.mobile-page-bar,.page-header) { flex-shrink:0 }
+  #courseNotesSlot:has(.lecture-dock), #courseNotesSlot .course-notes:has(.lecture-dock),
+  #courseNotesSlot .note-work:has(.lecture-dock):not([hidden]) {
+    display:flex; flex-direction:column; flex:1 1 auto; min-height:0; min-width:0;
+  }
+  .course-notes:has(.lecture-dock) .note-picker { flex-shrink:0 }
+  .lecture-dock .note-scroll { max-height:none; min-height:0; container-type:size }
+  .lecture-dock .note-pages-work { flex:1 1 0; min-width:0; min-height:0 }
+  .lecture-dock[data-view=split] .note-scroll:has([data-landscape-blank]) {
+    display:flex; flex-direction:column; padding:15px;
+  }
+  .lecture-dock[data-view=split] .note-scroll .note-sheet[data-landscape-blank] { margin-block:auto; flex:none }
+  .lecture-dock .note-pages-work nav { max-height:100% }
+  .lecture-dock[data-view=record] :is(.note-toolbar,.note-navigation,.note-pages-work) {display:none!important}
+  .lecture-dock[data-view=split] .note-scroll .note-sheet[data-landscape-blank] {
+    min-width:0; max-width:var(--note-fit-width); margin-inline:auto; outline:1px solid var(--line)
+  }
+  .lecture-dock[data-sample] [data-media=image][data-index="0"] { pointer-events:none }
+  .lecture-dock .note-ink[data-replay] :is(polyline,text) { cursor:pointer }
+  .course-notes:has(.lecture-dock) > [role=status] { margin:0; min-height:0 }
+  .course-notes:has(.lecture-dock) > [role=status][data-local] { display:none }
+  @container class-notes (max-width: 810px) {
+    .lecture-dock[data-view=split] :is(.note-toolbar,.note-navigation) {
+      overflow-x:auto; flex-wrap:nowrap; scrollbar-width:thin; gap:5px; white-space:nowrap
+    }
+    .lecture-dock[data-view=split] :is(.note-toolbar,.note-navigation) > * { flex-shrink:0 }
+    .lecture-dock[data-view=split] .note-toolbar [data-tool-status] { flex-basis:auto }
+  }
+  @container class-notes (min-width:600px) and (max-width:980px) {
+    .course-notes:has(.lecture-dock) .note-location { flex-basis:240px }
+    .course-notes:has(.lecture-dock) .note-picker-actions { gap:12px }
+    .course-notes:has(.lecture-dock) .note-toolbar { column-gap:4px }
+  }
+  @container class-notes (max-width:600px) {
+    .lecture-dock[data-view=split] .note-scroll:has([data-landscape-blank]) { padding:6px }
+  }
+  @media (max-width:700px){
+    .course-notes:has(.lecture-dock) .note-picker-actions { gap:10px }
+  }
+</style>
+<template id="lecture-template" data-note-id="SAMPLE_NOTE">
   <link rel="stylesheet" href="/classroom.css">
-  <script defer src="/classroom.js"></script>
-</head>
-<body class="course-notes" data-view="split">
   <header id="top"></header>
+  <div id="editor"><slot name="toolbar"></slot><slot name="navigation"></slot></div>
   <main>
-    <section id="notes">
-      <div class="bar" id="notebar"></div>
-      <div id="desk"><article id="paper"></article></div>
-      <div id="tools"></div>
-    </section>
+    <section id="notes"><slot name="pages"></slot></section>
     <section id="record">
       <div id="tabs" class="bar"></div>
       <div id="stream"></div>
@@ -37,5 +67,5 @@
   <audio src="/lecture.m4a" preload="auto"></audio>
   <div id="menu" hidden></div>
   <div id="toast" role="status" hidden></div>
-</body>
-</html>
+</template>
+<script src="/classroom.js"></script>

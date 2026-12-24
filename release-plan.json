@@ -1,8 +1,10 @@
 {
-  "previousCommit": "cebaeaf886f5a4533c84e3decd66cf196d34e9bc",
-  "previousVersion": "1.41.0",
-  "version": "1.41.1",
-  "level": "patch",
-  "reason": "Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.",
-  "features": []
+  "previousCommit": "202584b30a379cd677bd7bd52db96dcd57f585f9",
+  "previousVersion": "1.41.1",
+  "version": "1.42.0",
+  "level": "minor",
+  "reason": "Introduce a standalone public status service and a bilingual link in the homepage footer.",
+  "features": [
+    "public-service-status"
+  ]
 }

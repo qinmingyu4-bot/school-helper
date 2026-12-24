@@ -1,0 +1,32 @@
+[Unit]
+Description=StudyBridge production status, history and feedback
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=studybridge-status
+Group=studybridge-status
+WorkingDirectory=/opt/studybridge-status/current
+ExecStart=/usr/bin/node status/server.js
+Environment=STATUS_ORIGIN=https://status.studybridge.ink
+Environment=STATUS_DATA_DIR=/var/lib/studybridge-status
+Environment=STATUS_PROXY=1
+StateDirectory=studybridge-status
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=4
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+CapabilityBoundingSet=
+MemoryMax=384M
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target

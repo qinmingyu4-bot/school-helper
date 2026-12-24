@@ -45,3 +45,12 @@ node status/manage.js cancel WINDOW_ID
 node status/manage.js reports
 node status/manage.js done REPORT_ID
 ```
+
+## 当前 AWS 安装
+
+域名为 https://status.studybridge.ink/ 。主站和 B 站只提供页脚入口。当前状态站与主站同机，主应用重启不影响状态进程，主机或 Nginx 整体故障会同时影响两站。同机响应时间不代表远程用户的网络延迟。后续可按上文迁移到独立主机。
+
+- 运行目录为 `/opt/studybridge-status/current`，独立系统账号为 `studybridge-status`。使用 `deploy/studybridge-status.service` 启动并设置开机自启。服务只监听本机，SQLite 和私有反馈位于 `/var/lib/studybridge-status`。主站发布不会覆盖该目录，也不会自动更新状态服务。
+- 在 Nginx 中先加载 `deploy/http.conf`。解析生效后用现有 StudyBridge Certbot 的 webroot `/var/www/studybridge-acme` 签发独立证书，再将 `deploy/https.conf` 接在 HTTP 配置后面，检查配置并平滑重载。续签由 `studybridge-certbot.timer` 处理。保留其他站点配置。
+- 更新时只复制本页列出的静态资源、状态站程序与部署文件至新的只读发布目录，切换 current 并重启 studybridge-status。检查两次采样、HTTPS、反馈来源校验与主站入口。回滚时还原旧链接和对应配置，保留数据库。
+- 在运行目录下使用 `sudo -u studybridge-status env STATUS_DATA_DIR=/var/lib/studybridge-status /usr/bin/node status/manage.js reports` 查看私有反馈。其他运营命令也应以同一用户和数据目录执行。

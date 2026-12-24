@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 1.42.0 — 2026-12-24 — Public service status
+
+- MINOR from AWS 1.41.1 (`202584b`). Link the bilingual homepage footer to https://status.studybridge.ink/ for production checks, incident history, maintenance notices and private reports.
+
 ## 1.41.1 — 2026-12-14 — Restore the approved location for reply sources
 
 - PATCH from AWS 1.41.0 (`cebaeaf`). Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.

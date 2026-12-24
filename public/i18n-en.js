@@ -2644,6 +2644,7 @@ DDL / 截止日期|DDL / Deadline
 下一次理解，|Your next moment of clarity
 就从这里开始。|starts here.
 连接学习的每一步。|Connect every step of learning.
+服务状态|Service status
 隐私政策|Privacy policy
 联系我们|Contact us
 请先确认或取消课程文件的待加入项目，再整理新的安排。|Confirm or cancel pending course imports before processing new plans.

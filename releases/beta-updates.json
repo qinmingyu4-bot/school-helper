@@ -1,5 +1,22 @@
 [
   {
+    "id": "public-service-status",
+    "commit": "8276968ed13c98681522d42f46eb051719266797",
+    "betaDate": "2026-12-24",
+    "area": [
+      "介绍页",
+      "Homepage"
+    ],
+    "title": [
+      "服务状态与问题反馈",
+      "Service status and feedback"
+    ],
+    "detail": [
+      "从介绍页底部查看正式服运行情况、响应时间和维护记录，无需登录即可反馈问题。",
+      "Check production availability, response times and maintenance from the homepage footer and report problems without signing in."
+    ]
+  },
+  {
     "id": "study-voice-thinking",
     "commit": "c0a5b9e931d16a21e85b75a4c8e7a61060b447b3",
     "betaDate": "2026-12-12",

@@ -95,3 +95,28 @@ test("active Plus and creator grants expand quota, and extra storage requests ca
   assert.equal(expired.requestId, null);
   assert.equal((await quota.current(bob)).quota.limitBytes, 512 * 1024 ** 2);
 });
+
+test("admin roles have uncapped storage, keep accounting and resume limits after demotion", async t => {
+  const { db, quota } = await fixture(t);
+  for (const [role, account] of [["admin", alice], ["co-admin", bob]]) {
+    const user = { ...account, role, membershipTier: "pro", paidMembershipExpiresAt: "2099-01-01" };
+    await db.updateUser(user.id, user);
+    await quota.withUpload(user, 250, () => db.createDocument({
+      id: role, userId: user.id, courseId: "course", type: "Text", text: "a".repeat(250)
+    }));
+    const current = await quota.requestExtra(user);
+    assert.equal(current.usedBytes, 250);
+    assert.equal(current.status, "available");
+    assert.equal(current.limitBytes, null);
+    assert.equal(current.requestId, null);
+    assert.equal(current.tier, role);
+  }
+  const report = await quota.overview();
+  assert.equal(report.totalBytes, 500);
+  assert.equal(report.full, 0);
+  assert.equal(report.requests, 0);
+  await db.updateUser(bob.id, { role: "student", membershipTier: "plus" });
+  const demoted = await db.getUser(bob.id);
+  assert.equal((await quota.current(demoted)).quota.status, "full");
+  await assert.rejects(quota.withUpload(demoted, 1, () => {}), { code: "UPLOAD_STORAGE_LIMIT" });
+});

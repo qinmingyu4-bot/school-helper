@@ -22,8 +22,8 @@ async function exercise() {
   const password = randomUUID(), passwordHash = await hashPassword(password);
   const table = [
     ["ordinary","student","standard"], ["plus","student","plus"],
-    ["pro","student","pro"], ["helper","co-admin","standard"],
-    ["creator","admin","standard"]
+    ["pro","student","pro"], ["helper","co-admin","pro"],
+    ["creator","admin","plus"]
   ];
   const users = {}, emailIndex = {};
   for (const [id, role, membershipTier] of table) {
@@ -62,7 +62,7 @@ async function exercise() {
       assert.equal(login.status,200,id);
       assert.equal(login.data.user.id,id);
       assert.equal(login.data.user.role,role);
-      assert.equal(login.data.user.membershipTier,tier);
+      assert.equal(login.data.user.membershipTier,role==="student" ? tier : role);
       assert.equal("passwordHash" in login.data.user,false);
       const value = login.headers["set-cookie"].find(x=>x.startsWith(SESSION_COOKIE+"="));
       assert.match(value,/HttpOnly/i);
@@ -78,7 +78,7 @@ async function exercise() {
     const cookie = cookies.get(id);
     const me = await call("/api/me",cookie);
     assert.equal(me.status,200);
-    assert.deepEqual([me.data.user.id,me.data.user.role,me.data.user.membershipTier],[id,role,tier]);
+    assert.deepEqual([me.data.user.id,me.data.user.role,me.data.user.membershipTier],[id,role,role==="student" ? tier : role]);
     assert.match(me.headers["cache-control"],/no-store/);
     assert.equal((await call("/api/admin/invites",cookie)).status,role==="student" ? 403 : 200,id);
     assert.equal((await call("/api/admin/storage",cookie)).status,role==="admin" ? 200 : 403,id);

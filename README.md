@@ -951,8 +951,9 @@ An explicitly stored ordinary/Plus tier takes precedence, so administrator
 downgrades are not undone by historical invitation evidence.
 This compatibility rule does not rewrite credentials or other historical data.
 New account tiers are persisted by the server; client-supplied tiers are ignored.
-Settings, the sidebar and the admin user list show the tier. Membership and
-permission roles are separate. Standard and Plus accounts have different weekly AI allowances.
+Settings, the sidebar and the admin user list show one account type. An
+effective admin or Co-admin role takes precedence over student membership,
+including historical invitations and active paid passes. Standard and Plus accounts have different weekly AI allowances.
 The obsolete `REQUIRE_INVITE_CODE` environment value is ignored, including existing
 production `true` values. Email verification remains required when configured;
 Google registration still verifies the Google identity. Existing-account Google sign-in reuses the same account. Both Google login and
@@ -987,18 +988,19 @@ their own single-use Plus codes. The invite list exposes code status and label
 without recipient identity. Creator-only controls include the account list,
 user activity, AI costs, feedback, system status, password resets, membership
 changes, and invite deactivation/deletion. The Plus codes a Co-admin issues grant
-Plus membership with standard user permissions. Co-admins themselves have no
-weekly AI allowance cap, and their provider usage still appears in creator cost
-reports. Permission roles remain independent of membership tier.
+Plus membership with standard user permissions. Admin and Co-admin accounts have
+unlimited weekly AI and upload storage. Creator reports still include their AI
+costs and storage use. The three monthly grants per Co-admin are unchanged.
 
-In **开发者端 → 用户**, show ordinary/Plus badges and counts, with a per-user
-**设为 Plus / 设为普通用户** button. `PATCH /api/admin/users/:id/membership`
+In **开发者端 → 用户**, each account counts once under Standard, Plus, Pro,
+Co-admin or Admin. Use **保存身份** to change a non-creator account. `PATCH /api/admin/users/:id/membership`
 requires an administrator session, the admin-overview CSRF token, current actor ID,
 a valid target tier and expected current tier. Atomic local/DynamoDB updates retain
-credentials, Google bindings, roles, SB IDs, invitation history and learning data;
-stale decisions return a conflict instead of overwriting a newer classification.
-Record the last membership change source/time/actor privately. Administrators can
-change their own membership without changing their administrator permission.
+credentials, Google bindings, SB IDs, invitation history and learning data.
+Stale decisions return a conflict. The last change source, time and actor are
+private. Creator accounts are protected. The legacy membership endpoint cannot
+modify either administrative role. New purchases and invitation redemption are
+unavailable to both roles. Existing order history remains available.
 A downgraded user may still redeem a new valid code; historical codes remain spent.
 
 User-side badges and open Settings update when membership is read or the existing

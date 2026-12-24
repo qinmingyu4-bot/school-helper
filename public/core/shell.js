@@ -37,7 +37,7 @@ window.StudyBridgeModules.coreShell = function ({
             </div>
             <span class="profile-card-arrow" aria-hidden="true">↗</span>
           </button>
-          <button type="button" class="plans-entry" data-action="plus-plans"><strong>${ui.text("StudyBridge 会员")}</strong><span>${ui.text("查看套餐")} ›</span></button>
+          ${ui.isAdminRole(state.user.role) ? "" : ui.html`<button type="button" class="plans-entry" data-action="plus-plans"><strong>${ui.text("StudyBridge 会员")}</strong><span>${ui.text("查看套餐")} ›</span></button>`}
           ${usageView.disclosureHtml()}
           ${storageView?.button() || ""}
           <nav class="side-nav">${userNav}</nav>

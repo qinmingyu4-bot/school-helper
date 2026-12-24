@@ -22,7 +22,15 @@ test("historical invitation evidence classifies Plus without changing records or
   assert.equal(membershipTier({}), "standard");
   assert.equal(membershipTier({ membershipTier: "standard", inviteCode: "OLD-INVITE", inviteId: "old" }), "standard", "Explicit admin downgrade overrides historical invitation evidence");
   assert.equal(membershipTier({ inviteCode: "  ", membershipTier: "untrusted" }), "standard");
-  assert.equal(membershipTier({ role: "admin" }), "standard", "Admin permission is independent of membership");
+  for (const role of ["admin", "co-admin"]) {
+    for (const tier of ["standard", "plus", "pro"]) {
+      const user = { role, membershipTier: tier, inviteCode: "OLD", paidMembershipExpiresAt: "2099-01-01" };
+      assert.equal(membershipTier(user), role);
+      assert.equal(publicUser(user).membershipTier, role);
+      assert.equal(user.membershipTier, tier);
+    }
+    assert.equal(membershipTier({ role: "student", membershipTier: role }), "standard");
+  }
   assert.equal(publicUser({ id: "admin", role: "admin", inviteCode: "OLD" }).role, "admin");
 });
 
@@ -110,7 +118,7 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     return request(`/api/auth/google/callback?code=${code}&state=${encodeURIComponent(state)}`,undefined,started.response.headers.get("set-cookie").split(";")[0]);
   }
   const config=await request("/api/auth/config");assert.equal(config.data.inviteRequired,false);assert.equal(config.data.inviteGrantsPlus,true);
-  const admin=await request("/api/auth/register",credentials("admin@example.test","bootstrap-plus-owner"));assert.equal(admin.status,201);assert.equal(admin.data.user.membershipTier,"plus");
+  const admin=await request("/api/auth/register",credentials("admin@example.test","bootstrap-plus-owner"));assert.equal(admin.status,201);assert.equal(admin.data.user.membershipTier,"admin");
   const makeInvite=async()=>{const created=await request("/api/admin/invites",{label:"Plus fixture"},admin.cookie);assert.equal(created.status,201);return created.data.invite;};
 
   await t.test("legacy invited users immediately resolve Plus and retain session, credentials and learning data",async()=>{
@@ -220,7 +228,7 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     const googleCoAdmin = await google("google-co-admin", { inviteCode: coInvite.data.invite.code });
     const googleUser = (await request("/api/me", undefined, googleCoAdmin.cookie)).data.user;
     assert.equal(googleUser.role, "co-admin");
-    assert.equal(googleUser.membershipTier, "plus");
+    assert.equal(googleUser.membershipTier, "co-admin");
     assert.deepEqual((await request(route, undefined, googleCoAdmin.cookie)).data.invites, []);
     const ownerList = (await request("/api/admin/overview", undefined, admin.cookie)).data;
     assert.equal(ownerList.creator.role, "admin");
@@ -317,8 +325,8 @@ test("email and Google registrations assign standard/Plus, preserve old users, a
     const membership=await request("/api/me/membership",undefined,`sb_session=${oldToken}`);assert.equal(membership.data.membership.userId,oldId);assert.equal(membership.data.membership.tier,"standard");
     assert.equal((await modify()).data.changed,false,"Repeat admin downgrade is idempotent");
     const restored=await modify({membershipTier:"plus",expectedTier:"standard"});assert.equal(restored.status,200);assert.equal(restored.data.user.membershipTier,"plus");
-    const self=await request(`/api/admin/users/${admin.data.user.id}/membership`,{...body,membershipTier:"standard",expectedTier:"plus"},admin.cookie,"PATCH",{"x-csrf-token":token});assert.equal(self.status,200);assert.equal(self.data.user.role,"admin");
-    assert.equal((await request("/api/admin/overview",undefined,admin.cookie)).status,200,"Changing own membership never removes administrator access");
+    const self=await request(`/api/admin/users/${admin.data.user.id}/membership`,{...body,membershipTier:"standard",expectedTier:"plus"},admin.cookie,"PATCH",{"x-csrf-token":token});assert.equal(self.status,403);
+    assert.equal((await request("/api/admin/overview",undefined,admin.cookie)).status,200,"The legacy membership endpoint cannot edit a creator");
   });
   await t.test("only the creator can assign or remove Pro and Plus invites cannot replace it", async () => {
     const id = plain.data.user.id;
@@ -430,7 +438,8 @@ for (const mode of ["local","dynamodb"]) test(`${mode}: admin membership adjustm
   await db.setUserMembership(original.id,"standard","creator","plus");
   const coAdmin = await db.setUserAccess(original.id, "co-admin", "creator", "standard", []);
   assert.equal(coAdmin.user.role, "co-admin");
-  assert.equal(coAdmin.user.membershipTier, "plus");
+  assert.equal(coAdmin.user.membershipTier, "co-admin");
+  await assert.rejects(db.setUserMembership(original.id, "plus", "creator", "standard"), {statusCode:403});
   const retried = await db.setUserAccess(original.id, "co-admin", "creator", "standard", []);
   assert.equal(retried.user.betaRoleVersion, coAdmin.user.betaRoleVersion);
   await assert.rejects(db.setUserAccess(original.id, "standard", "creator", "plus", []), {statusCode:409});

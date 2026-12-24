@@ -157,6 +157,7 @@
     })
   });
   function openPlusPlans() {
+    if (ui.isAdminRole(state.user?.role)) return;
     const owner = state.user?.id;
     window.StudyBridgePlusPlans.open({ getUser: () => state.user, request: api, billing() {
       appearanceController.open();

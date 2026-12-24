@@ -120,7 +120,6 @@ const googleClientSecret = String(process.env.GOOGLE_CLIENT_SECRET || "").trim()
 const classmateStreams = new Map();
 const billing = createBillingService({ db });
 const alipay = createAlipayService({ db });
-const storageQuota = createStorageQuota({ db, entitlement: id => alipay.entitlement(id) });
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -210,9 +209,9 @@ const {
 const feedback = createFeedback({ db, sendEmail, version: packageVersion, recipient: feedbackRecipient, origin: feedbackOrigin });
 const usage = createUsageAnalytics(db, { onFailure: feedback.observe });
 
-const aiUsage = createAiUsage({ db, getUser: hostedBeta ? betaAiUser : undefined,
+const storageQuota = createStorageQuota({ db, withEffectiveRole, entitlement: id => alipay.entitlement(id) });
+const aiUsage = createAiUsage({ db, getUser: hostedBeta ? betaAiUser : async id => withEffectiveRole(await db.getUser(id, { consistent: true })),
   entitlement: (userId) => hostedBeta ? null : alipay.entitlement(userId), onRequest: usage.recordAi,
-  isUnlimited: (user) => withEffectiveRole(user).role === "co-admin",
   request: (url, options, estimate) => aiCosts.fetch(url, options, { ...estimate, operationId: aiUsage.context.getStore()?.operationId || usage.currentOperation(), userId: aiUsage.context.getStore()?.userId, payer: "user", ...usage.currentAttribution() }) });
 
 const academicCalendars = createCalendarService({

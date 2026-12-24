@@ -10,14 +10,16 @@
       : (bytes / mib).toFixed(1).replace(/\.0$/, "") + " MiB";
   };
   const status = quota => quota.status === "full" ? "空间已满" : quota.status === "warning" ? "接近空间上限" : "空间可用";
-  const usageLine = quota => escapeHtml(byteFormat(quota.usedBytes) + " / " + byteFormat(quota.limitBytes));
+  const usageText = quota => byteFormat(quota.usedBytes) + " / " + (quota.unlimited ? ui.text("不限额") : byteFormat(quota.limitBytes));
+  const usageLine = quota => escapeHtml(usageText(quota));
 
   function create({ api, getUser, openBilling }) {
-    let owner = "", data = null, blocked = false, request = null, dialog = null;
+    let owner = "", role, data = null, blocked = false, request = null, dialog = null;
     let loadedAt = 0, revision = 0;
     function syncOwner() {
-      const id = getUser()?.id || "";
-      if (id === owner) return;
+      const user = getUser(), id = user?.id || "";
+      if (id === owner && user?.role === role) return;
+      role = user?.role;
       owner = id;
       revision++;
       data = null;
@@ -28,7 +30,7 @@
     }
     function paint() {
       document.querySelectorAll("[data-storage-summary]").forEach(node => {
-        node.textContent = data ? byteFormat(data.usedBytes) + " / " + byteFormat(data.limitBytes) : ui.text("查看");
+        node.textContent = data ? usageText(data) : ui.text("查看");
         const button = node.closest("button");
         const warning = data && data.status !== "available" ? ui.text(status(data)) : "";
         button.classList.toggle("storage-warning", Boolean(warning));
@@ -40,15 +42,16 @@
       const body = dialog.querySelector(".dialog-body");
       body.innerHTML = data ? [
         '<p class="storage-usage-line"><strong>' + usageLine(data) + '</strong><span>' + t(status(data)) + '</span></p>',
-        '<progress value="' + Math.min(data.usedBytes, data.limitBytes) + '" max="' + data.limitBytes + '" aria-label="' + t("已用上传空间") + '"></progress>',
-        '<p class="muted">' + t("课程资料与学习聊天附件按实际保留的数据计入空间。删除资料或对话可释放额度。") + '</p>',
-        blocked ? '<p class="storage-warning" role="status">' + t("本次上传超出剩余空间，已有资料已保留。") + '</p>' : "",
-        data.extraBytes ? '<p class="muted">' + t("额外空间") + ' · ' + escapeHtml(byteFormat(data.extraBytes)) + '</p>' : "",
+        data.unlimited ? "" : '<progress value="' + Math.min(data.usedBytes, data.limitBytes) + '" max="' + data.limitBytes + '" aria-label="' + t("已用上传空间") + '"></progress>',
+        '<p class="muted">' + t(data.unlimited ? "已用空间包括课程资料和学习聊天附件。单次上传限制仍然适用。" : "课程资料与学习聊天附件按实际保留的数据计入空间。删除资料或对话可释放额度。") + '</p>',
+        blocked && !data.unlimited ? '<p class="storage-warning" role="status">' + t("本次上传超出剩余空间，已有资料已保留。") + '</p>' : "",
+        data.extraBytes && !data.unlimited ? '<p class="muted">' + t("额外空间") + ' · ' + escapeHtml(byteFormat(data.extraBytes)) + '</p>' : "",
         data.requestedAt ? '<p role="status">' + t("开发者已收到加购申请。提交申请不会扣款。") + '</p>' : ""
       ].join("") : '<p class="muted" role="status">' + t("正在读取上传空间…") + '</p>';
-      dialog.querySelector("[data-storage-plus]").hidden = !data || data.tier === "plus";
+      dialog.querySelector("[data-storage-plus]").hidden = !data || data.unlimited || data.tier === "plus";
       const button = dialog.querySelector("[data-storage-request]");
-      button.disabled = !data || Boolean(data.requestedAt || dialog.dataset.pending);
+      button.hidden = !data || data.unlimited;
+      button.disabled = !data || data.unlimited || Boolean(data.requestedAt || dialog.dataset.pending);
     }
 
     function update(quota) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Private beta — Admin and Co-admin accounts
+
+- Admin and Co-admin each appear as a single account type across the workspace, settings and developer reports. New administrative invitations and promotions no longer grant Plus. Legacy membership and payment records cannot override either role.
+- Remove the weekly AI cap and total upload storage cap for both roles. Continue tracking costs and retained storage. Keep per-request limits and the three monthly Co-admin Plus grants.
+- Hide redundant upgrades and block new membership purchases while either role is active. Keep existing orders, usage history and files when access changes.
+
 ## Unreleased — Private beta modular refactoring
 
 - Separate browser feature factories and action handlers, HTTP routes and services, and database methods by domain. Keep the existing UI, API, beta admission checks, storage formats and shared write queue.

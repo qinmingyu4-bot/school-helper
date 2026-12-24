@@ -11,13 +11,11 @@ window.StudyBridgeModules.adminDashboard = function ({
     return ui.html`<section class="side-section"><p class="muted">在开发者端查看使用概况和管理用户。</p></section>`;
   }
 
-  const adminRoleLabel = (role) => ui.text(role === "admin" ? "管理员" : role === "co-admin" ? "Co-admin" : "用户");
-
-  const managedLevel = user => user.role === "co-admin" ? "co-admin" : user.membershipTier;
+  const managedLevel = user => ui.isAdminRole(user.role) ? user.role : user.membershipTier;
   function adminMembershipCount(users) {
-    const counts = { standard: 0, plus: 0, pro: 0 };
-    for (const user of users) counts[user.membershipTier]++;
-    return ui.message`共 ${users.length} 人 · 普通 ${counts.standard} · Plus ${counts.plus} · Pro ${counts.pro}`;
+    const counts = { standard: 0, plus: 0, pro: 0, admin: 0, "co-admin": 0 };
+    for (const user of users) counts[managedLevel(user)]++;
+    return ui.message`共 ${users.length} 人 · 普通 ${counts.standard} · Plus ${counts.plus} · Pro ${counts.pro} · 管理员 ${counts.admin} · Co-admin ${counts["co-admin"]}`;
   }
 
   function userLevelControl(user) {
@@ -40,7 +38,7 @@ window.StudyBridgeModules.adminDashboard = function ({
           ${overview?.mainGrantUrl ? ui.html`<a href="${esc(overview.mainGrantUrl)}">前往主站发放 Plus 名额</a>` : ui.html`
           <div class="admin-invite-form${creator ? "" : " is-plus-only"}">
             <label class="admin-invite-label" for="inviteLabel">备注<input id="inviteLabel" maxlength="80" placeholder="例如 Kevin / ECO101 小组"></label>
-            ${creator ? ui.html`<label for="inviteRole">权限角色<select id="inviteRole"><option value="student">Plus 用户</option><option value="co-admin">Co-admin（同时为 Plus）</option></select></label>` : ""}
+            ${creator ? ui.html`<label for="inviteRole">权限角色<select id="inviteRole"><option value="student">Plus 用户</option><option value="co-admin">Co-admin</option></select></label>` : ""}
             <button type="button" class="primary" data-action="${creator ? "generate-invite" : "coadmin-invite"}" ${disabled ? "disabled" : ""}>生成邀请码</button>
           </div>
           ${creator ? "" : ui.html`<div class="admin-invite-form is-plus-only">
@@ -48,7 +46,7 @@ window.StudyBridgeModules.adminDashboard = function ({
             <button type="button" data-action="coadmin-upgrade" ${disabled ? "disabled" : ""}>升级为 Plus</button>
           </div>`}`}
           <div class="admin-list">${invites.length ? invites.map((invite) => ui.html`<div class="invite-row">
-            <div class="admin-record-details"><b class="admin-invite-code">${esc(invite.code)}</b><div class="admin-record-meta">${creator ? `<span>${adminRoleLabel(invite.role)}</span>` : ""}<span>注册为 Plus</span><span>仅限一次</span><span class="admin-invite-status ${invite.uses > 0 || !invite.active ? "is-disabled" : "is-active"}">${invite.uses > 0 ? ui.text("已使用") : invite.active ? ui.text("未使用") : ui.text("已停用")}</span></div>${invite.label ? `<p class="admin-record-note">${esc(invite.label)}</p>` : ""}</div>
+            <div class="admin-record-details"><b class="admin-invite-code">${esc(invite.code)}</b><div class="admin-record-meta"><span>${ui.text(invite.role === "co-admin" ? "注册为 Co-admin" : "注册为 Plus")}</span><span>仅限一次</span><span class="admin-invite-status ${invite.uses > 0 || !invite.active ? "is-disabled" : "is-active"}">${invite.uses > 0 ? ui.text("已使用") : invite.active ? ui.text("未使用") : ui.text("已停用")}</span></div>${invite.label ? `<p class="admin-record-note">${esc(invite.label)}</p>` : ""}</div>
             <div class="admin-row-actions"><button data-copy="${esc(invite.code)}" aria-label="复制邀请码 ${esc(invite.code)}">复制</button>${creator ? ui.html`<button data-action="toggle-invite" data-id="${esc(invite.id)}" data-active="${invite.active ? "false" : "true"}" ${invite.uses > 0 ? "disabled" : ""}>${invite.uses > 0 ? ui.text("已使用") : invite.active ? ui.text("停用") : ui.text("启用")}</button><button class="admin-delete-invite" data-action="delete-invite" data-id="${esc(invite.id)}" data-code="${esc(invite.code)}" aria-label="删除邀请码 ${esc(invite.code)}">删除</button>` : ""}</div>
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无邀请码。</p>`}</div>
         </article>
@@ -77,7 +75,7 @@ window.StudyBridgeModules.adminDashboard = function ({
           <div class="section-title"><h2 id="adminUsersTitle">用户</h2><small data-membership-count>${adminMembershipCount(users)}</small></div>
           ${overview?.accountManagementUrl ? ui.html`<a href="${esc(overview.accountManagementUrl)}">${ui.text("前往主站管理用户身份")}</a>` : ""}
           <div class="admin-list">${users.length ? users.map((user) => ui.html`<div class="user-row" data-membership-user-row="${esc(user.id)}">
-            <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span data-account-role>${adminRoleLabel(user.role)}</span><span class="membership-badge" data-membership="${esc(user.membershipTier)}">${ui.membershipLabel(user.membershipTier)}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
+            <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span class="membership-badge" data-membership="${esc(managedLevel(user))}">${ui.membershipLabel(managedLevel(user))}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
             <div class="admin-user-controls"><dl class="admin-user-stats"><div><dt>课程</dt><dd>${user.stats?.courses || 0}</dd></div><div><dt>文档</dt><dd>${user.stats?.documents || 0}</dd></div><div><dt>聊天</dt><dd>${user.stats?.messages || 0}</dd></div></dl><div class="admin-user-actions">${userLevelControl(user)}${adminUsage.buttonHtml(user.id)}</div><span class="admin-membership-status" role="status" aria-live="polite"></span></div>
             ${adminUsage.summaryHtml(user.id)}
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无用户。</p>`}</div>
@@ -131,7 +129,7 @@ window.StudyBridgeModules.adminDashboard = function ({
   }
 
   return {
-    adminUsage, adminSideHint, adminRoleLabel, managedLevel, adminMembershipCount, adminPage,
+    adminUsage, adminSideHint, managedLevel, adminMembershipCount, adminPage,
     confirmInviteDeletion
   };
 };

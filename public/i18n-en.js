@@ -567,7 +567,11 @@ AI 额度|AI allowance
 本周 AI 额度|Weekly AI allowance
 不限额|Unlimited
 不限每周 AI 额度|No weekly AI cap
-Co-admin 账号不受每周 AI 额度限制。|Co-admin accounts have no weekly AI allowance limit.
+AI 额度和上传空间不限额|Unlimited AI allowance and upload storage
+已用空间包括课程资料和学习聊天附件。单次上传限制仍然适用。|Storage usage includes course materials and study chat attachments. Per-upload limits still apply.
+该账号的上传空间不限额。|This account has unlimited upload storage.
+请通过用户身份管理调整权限。|Use account access settings to change permissions.
+管理员和 Co-admin 无需购买会员。|Administrators and Co-admins do not need a membership.
 剩余|Remaining
 剩余 AI 额度|Remaining AI allowance
 正在生成的任务已暂留部分额度，完成后按实际用量结算。|Running tasks temporarily reserve allowance and settle against actual usage when complete.
@@ -1545,9 +1549,9 @@ Plus 邀请码已生成。|Plus invitation created.
 共 {0} 个|{0} total
 例如 Kevin / ECO101 小组|For example: Kevin / ECO101 group
 权限角色|Role
-Co-admin（同时为 Plus）|Co-admin (includes Plus)
+注册为 Co-admin|Register as Co-admin
 生成邀请码|Create invitation
-共 {0} 人 · 普通 {1} · Plus {2} · Pro {3}|{0} users · Standard {1} · Plus {2} · Pro {3}
+共 {0} 人 · 普通 {1} · Plus {2} · Pro {3} · 管理员 {4} · Co-admin {5}|{0} users · Standard {1} · Plus {2} · Pro {3} · Admin {4} · Co-admin {5}
 密码重置申请|Password reset requests
 管理邀请码、用户、系统状态和密码重置申请。|Manage invitations, users, system status and password resets.
 注册为 Plus|Register as Plus

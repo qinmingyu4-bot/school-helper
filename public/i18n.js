@@ -23,7 +23,9 @@
     const translated = english[key].replace(/\{(\d+)\}/g, (token, index) => placeholders[index] ?? token);
     return source.slice(0, source.length - source.trimStart().length) + translated + source.slice(source.trimEnd().length);
   }
-  const membershipLabel = (tier) => text(tier === "pro" ? "Pro 用户" : tier === "plus" ? "Plus 用户" : "普通用户");
+  const isAdminRole = role => role === "admin" || role === "co-admin";
+  const membershipLabel = (tier) => text(tier === "admin" ? "管理员" : tier === "co-admin" ? "Co-admin"
+    : tier === "pro" ? "Pro 用户" : tier === "plus" ? "Plus 用户" : "普通用户");
   function markup(source) {
     return source.replace(/(<[^>]*>)|([^<]+)/g, (token, tag, content) => tag
       ? tag.replace(/\b(title|placeholder|aria-label|alt)="([^"]*)"/g, (_match, name, value) => `${name}="${text(value)}"`)
@@ -90,5 +92,5 @@
       if (event.key === storageKey) setLanguage(resolveLanguage(event.newValue, browser.navigator.languages || [browser.navigator.language]), false);
     });
   }
-  return { storageKey, normalize, resolveLanguage, getLanguage, locale, setLanguage, subscribe, text, membershipLabel, markup, html, message, selector, bindStatic };
+  return { storageKey, normalize, resolveLanguage, getLanguage, locale, setLanguage, subscribe, text, isAdminRole, membershipLabel, markup, html, message, selector, bindStatic };
 });

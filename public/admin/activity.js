@@ -5,7 +5,7 @@ window.StudyBridgeModules.adminActivity = function ({
   root, runtime, scheduleCalendarView, state, studyThinking, ui, userActivity
 }) {
   function applyMembership(tier) {
-    if (!state.user || !["standard", "plus", "pro"].includes(tier)) return;
+    if (!state.user || !["standard", "plus", "pro", "admin", "co-admin"].includes(tier)) return;
     if (state.user.membershipTier !== tier) {
       state.user = { ...state.user, membershipTier: tier };
       runtime.membershipGeneration++;
@@ -26,11 +26,10 @@ window.StudyBridgeModules.adminActivity = function ({
     if (count) count.textContent = features.adminDashboard.adminMembershipCount(users);
     root.querySelectorAll("[data-membership-user-row]").forEach((row) => {
       const user = byId.get(row.dataset.membershipUserRow); if (!user) return;
-      const tier = user.membershipTier, badge = row.querySelector(".membership-badge"), button = row.querySelector('[data-action="set-user-membership"]');
+      const tier = features.adminDashboard.managedLevel(user), badge = row.querySelector(".membership-badge"), button = row.querySelector('[data-action="set-user-membership"]');
       badge.dataset.membership = tier; badge.textContent = ui.membershipLabel(tier);
-      row.querySelector("[data-account-role]").textContent = features.adminDashboard.adminRoleLabel(user.role);
       if (!button) return;
-      const select = row.querySelector("[data-user-level]"), current = features.adminDashboard.managedLevel(user);
+      const select = row.querySelector("[data-user-level]"), current = tier;
       if (select.dataset.current !== current) {
         select.dataset.current = current;
         select.value = current;
@@ -63,9 +62,10 @@ window.StudyBridgeModules.adminActivity = function ({
       const result = await api("/api/me/activity", { method: "POST",
         headers: { "x-studybridge-context": state.mode === "admin" ? "admin" : "student" } });
       if (state.user?.id === userId && result.userId === userId && generation === runtime.membershipGeneration) {
+        const roleChanged = result.role && result.role !== state.user.role;
+        if (roleChanged) state.user = { ...state.user, role: result.role };
         applyMembership(result.membershipTier);
-        if (result.role && result.role !== state.user.role) {
-          state.user = { ...state.user, role: result.role };
+        if (roleChanged) {
           if (state.mode === "admin" && !canManageInvites()) { state.mode = "student"; state.page = "study"; }
           features.coreRender.render();
         }

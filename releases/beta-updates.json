@@ -1,5 +1,22 @@
 [
   {
+    "id": "admin-unlimited-quotas",
+    "commit": "102fe6b596e16d5be76cfb03eb56b0b4f23a1b44",
+    "betaDate": "2026-12-24",
+    "area": [
+      "账号与额度",
+      "Accounts and allowances"
+    ],
+    "title": [
+      "管理员和 Co-admin 身份与不限额权益",
+      "Unlimited AI and storage for Admin and Co-admin"
+    ],
+    "detail": [
+      "管理员和 Co-admin 各自只显示一个身份，每周 AI 和上传总空间不限额。保留单次上传限制及协管每月 3 个 Plus 发放名额。",
+      "Admin and Co-admin each have one account type with unlimited weekly AI and upload storage. Per-upload limits and the three monthly Co-admin Plus grants still apply."
+    ]
+  },
+  {
     "id": "sb-fix-03-role",
     "commit": "09d2f66851655089d26ad10e73e60a4f174cf6ab",
     "betaDate": "2026-12-14",

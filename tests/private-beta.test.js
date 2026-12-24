@@ -354,3 +354,38 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal((await get("/api/health", fresh)).status, 403);
   await assert.rejects(fs.access(path.join(dir, "production.json")), { code: "ENOENT" });
 });
+
+test("beta startup checks roles without rewriting unchanged administrators' legacy tiers", async t => {
+  const users = [
+    { id: "a", email: "a@example.test", role: "admin", membershipTier: "pro" },
+    { id: "b", email: "b@example.test", role: "co-admin", membershipTier: "plus" },
+    { id: "c", email: "c@example.test", role: "co-admin", membershipTier: "plus" }
+  ];
+  const original = process.env.BETA_ROLE_ORIGIN;
+  t.after(() => {
+    if (original === undefined) delete process.env.BETA_ROLE_ORIGIN;
+    else process.env.BETA_ROLE_ORIGIN = original;
+  });
+  process.env.BETA_ROLE_ORIGIN = "https://main.example.test";
+  const checked = [], writes = [];
+  t.mock.method(global, "fetch", async (url, options) => {
+    const { email } = JSON.parse(options.body);
+    const user = users.find(u => u.email === email);
+    checked.push(user.id);
+    return Response.json(user.id === "c" ? { role: "student", grant: null, membershipTier: "plus" }
+      : { role: user.role, grant: "a".repeat(64), membershipTier: user.membershipTier });
+  });
+  const db = {
+    listUsers: async () => users,
+    findUserByEmail: async email => users.find(u => u.email === email),
+    updateUser: async (id, patch) => writes.push({ id, ...patch })
+  };
+  const access = require("../lib/services/beta-access")({ db, privateBeta: true, hostedBeta: true });
+  await access.refreshBetaAccounts();
+  assert.deepEqual(checked, ["a", "b", "c"]);
+  assert.deepEqual(writes, [{ id: "c", role: "student", membershipTier: "plus" }]);
+  for (const { email, id, role } of users.slice(0, 2)) {
+    await access.syncBetaAccount(email, await access.lookupBetaAccess(email));
+    assert.deepEqual(writes.at(-1), { id, role, membershipTier: role });
+  }
+});

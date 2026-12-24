@@ -3,8 +3,9 @@
 ## Design preview — 2026-12-24 — Lecture notes and bilingual captions
 
 - Open Tools → Class notes in the local app with `node previews/classroom/preview.cjs` at http://127.0.0.1:4390/. Keep the app sidebar, tools tabs, course and notebook menus, and native writing tools. View notes and audio separately or together, replay ink and typed notes, mark questions, and compare live captions with refined translations using course terms.
-- Place the Notes, Split and Audio switch at the top right of the course picker. Keep replay and refined translation beside the course details to free a row above the writing tools.
-- The minute-long sample uses generated speech, scripted captions and example explanations. The preview uses a temporary local account and database for notes and browser storage for playback links and marks. The preview does not access a microphone or change the deployed application.
+- Place the Notes, Split and Audio switch at the top right of the course picker. Keep recording and refined translation beside the course details and page replay beside the page number to free a row above the writing tools.
+- The minute-long sample uses generated speech, scripted captions and example explanations. The preview uses a temporary local account and database for notes and browser storage for playback links and marks. New audio has no transcription or translation in this preview.
+- Start or resume a recording from any classroom view. Each take appends to the end of the current notebook’s recording, independent of playback position. Pause or finish to release the microphone and save the take in this browser for replay or download.
 
 ## 1.42.0 — 2026-12-24 — Public service status
 

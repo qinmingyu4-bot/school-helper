@@ -87,6 +87,8 @@ const terms = [
   ['surplus','供给过剩','盈余',3,7,'供给量大于需求量。这里说的是未售出的商品，不是利润。','More units are offered than buyers want. Here surplus means unsold units, not profit.']
 ];
 const icons = {
+  mic:'M8 6a4 4 0 0 1 8 0v5a4 4 0 0 1-8 0zM5 11a7 7 0 0 0 14 0M12 18v4M9 22h6',
+  stop:'M6 6h12v12H6z',
   note:'M5 3h11l3 3v15H5z M8 10h8M8 14h6M8 6h3',
   split:'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1M12 4v16',
   sound:'M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4',
@@ -109,7 +111,219 @@ function icon(name,size=18,fill=false) {
 function button(action,label,svg='',cls='',title=label,disabled=false) {
   return `<button class="${cls}" data-act="${action}" title="${title}" aria-label="${title}" ${disabled?'disabled':''}>${svg?icon(svg):''}${label?`<span>${label}</span>`:''}</button>`;
 }
-const time = t => t>=60?'01:00':'00:'+String(Math.floor(t)).padStart(2,'0');
+// The demo and the user's microphone takes stay separate. Positions in the UI
+// are offsets on one continuous timeline, even after closing the microphone.
+let session, recording, timer;
+const sessions=new Map();
+const selectedNote=()=>document.querySelector('.course-notes [data-document]')?.value;
+const duration=()=>session?.end||0;
+const clips=()=>session?.clips||[];
+const isDemo=()=>session?.demo;
+const busy=()=>!!recording;
+const capturing=()=>recording?.state==='live';
+const livePosition=()=>capturing()?recording.start+(performance.now()-recording.started)/1000:pos;
+const extent=()=>Math.max(duration(),pos,.001);
+const clipAt=at=>clips().findLast(part=>part.start<=at);
+const startingLabel=()=>duration()||session?.paused?t('继续录音','Resume recording'):t('开始录音','Record');
+
+function localStore(mode,run){
+  return new Promise((resolve,reject)=>{
+    const open=indexedDB.open('sb-lecture-audio',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('takes',{keyPath:'id'}).createIndex('note','note');
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const db=open.result;
+      const tx=db.transaction('takes',mode);
+      tx.onabort=()=>reject(tx.error);
+      tx.oncomplete=()=>resolve(request.result);
+      const request=run(tx.objectStore('takes'));
+      db.close();
+    };
+  });
+}
+function attachTake(target,take){
+  const part={...take,start:target.end,url:URL.createObjectURL(take.blob)};
+  target.clips.push(part);
+  target.end+=take.seconds;
+  return part;
+}
+function selectNote(id){
+  if(!id||session?.id===id)return;
+  leaveLecture();
+  $('#toast').hidden=true;
+  const demo=id===notebook;
+  // The preview server seeds a new sample ID on each restart.
+  const key=demo?'sample':id;
+  if(!sessions.has(key)){
+    const target={id,key,demo,clips:[],end:demo?60:0,loading:true,paused:false};
+    sessions.set(key,target);
+    localStore('readonly',store=>store.index('note').getAll(key)).then(takes=>{
+      for(const take of takes.sort((a,b)=>a.created-b.created))attachTake(target,take);
+    }).catch(()=>{
+      if(session===target)notify(t('无法读取本机录音，请检查浏览器存储权限。','Check browser storage access to load your recordings.'),6500);
+    }).finally(()=>{
+      target.loading=false;
+      if(target===session&&dock.isConnected){
+        if(target.clips.length)seek(target.clips.at(-1).start);
+        updateLecture();
+      }
+    });
+  }
+  session=sessions.get(key);
+  marks=demo?saved.marks||[{kind:'star',at:6},{kind:'ask',at:19}]:saved.notes?.[id]||[];
+  tab='captions';
+  refined=false;
+  autoFollow=true;
+  frontier=demo?28:0;
+  pos=clips().at(-1)?.start??frontier;
+  cue=indexAt(pos);
+  seek(pos);
+  if(dock.isConnected)updateLecture();
+}
+function updateLecture(){
+  renderTop();
+  renderPlayer();
+  renderStream();
+  drawWave();
+}
+function microphoneControls(){
+  if(!recording){
+    return button('capture',startingLabel(),'mic','capture',startingLabel(),session?.loading);
+  }
+  if(recording.state==='waiting')return button('cancel',t('取消授权请求','Cancel request'),'x','');
+  if(!capturing())return button('saving',t('正在保存','Saving'),'','',undefined,true);
+  return button('pauseMic',t('暂停','Pause'),'pause','capture',t('暂停录音','Pause recording'))+
+    button('stopMic',t('结束','End'),'stop','end-mic',t('结束录音','Finish recording'));
+}
+function microphoneError(err){
+  if(err.name==='NotAllowedError'||err.name==='SecurityError'){
+    return t('未获麦克风权限。请允许访问，或在 Chrome 中打开本机预览。','Allow microphone access or open the preview in Chrome.');
+  }
+  if(err.name==='NotFoundError')return t('未找到麦克风，请连接后重试。','Connect a microphone and try again.');
+  return t('麦克风不可用，请检查输入设备或在 Chrome 中打开。','Check your microphone or open the preview in Chrome.');
+}
+async function startCapture(){
+  if(busy()||!session||session.loading)return;
+  if(!window.MediaRecorder||!navigator.mediaDevices?.getUserMedia){
+    notify(microphoneError({}),6500);
+    return;
+  }
+  audio.pause();
+  const task={target:session,start:duration(),state:'waiting',chunks:[],levels:[]};
+  recording=task;
+  renderTop();
+  renderPlayer();
+  try {
+    const input=await navigator.mediaDevices.getUserMedia({audio:true});
+    task.input=input;
+    if(recording!==task||!dock.isConnected||selectedNote()!==task.target.id){
+      input.getTracks().forEach(track=>track.stop());
+      if(recording===task)cancelRequest();
+      return;
+    }
+    const recorder=new MediaRecorder(input);
+    task.recorder=recorder;
+    recorder.ondataavailable=e=>{if(e.data.size)task.chunks.push(e.data);};
+    recorder.onstop=()=>finalizeTake(task);
+    recorder.onerror=()=>{task.interrupted=true;stopCapture(false);};
+    input.getAudioTracks()[0].onended=()=>{if(recording===task)stopCapture(false);};
+    recorder.start(1000);
+    task.state='live';
+    task.started=performance.now();
+    audio.pause();
+    autoFollow=true;
+    pos=task.start;
+    tab='captions';
+    refined=false;
+    // The meter observes the microphone without routing it to the speakers.
+    try {
+      task.context=new AudioContext();
+      task.analyser=task.context.createAnalyser();
+      task.context.createMediaStreamSource(input).connect(task.analyser);
+      task.samples=new Uint8Array(task.analyser.fftSize);
+    } catch { task.analyser=null; }
+    timer=setInterval(()=>{
+      if(task.analyser){
+        task.analyser.getByteTimeDomainData(task.samples);
+        let peak=0;
+        for(const value of task.samples)peak=Math.max(peak,Math.abs(value-128));
+        task.levels.push(Math.min(38,2+Math.round(peak*.65)));
+      }
+      pos=livePosition();
+      tick();
+      drawWave();
+    },150);
+    updateLecture();
+    notify(t('录音中 · 仅保存在本机浏览器','Recording · Saved in this browser only'));
+  } catch(err){
+    task.input?.getTracks().forEach(track=>track.stop());
+    if(task===recording){
+      recording=null;
+      updateLecture();
+      notify(microphoneError(err),6500);
+    }
+  }
+}
+function cancelRequest(){
+  if(recording?.state!=='waiting')return;
+  recording=null;
+  updateLecture();
+}
+function stopCapture(pause){
+  if(!capturing())return;
+  const task=recording;
+  task.seconds=livePosition()-task.start;
+  task.pause=pause;
+  task.state='saving';
+  clearInterval(timer);
+  if(task.recorder.state!=='inactive')task.recorder.stop();
+  task.input.getTracks().forEach(track=>track.stop());
+  task.context?.close().catch(()=>{});
+  renderTop();
+}
+async function finalizeTake(task){
+  if(task.state==='live')stopCapture(false);
+  const target=task.target;
+  const blob=new Blob(task.chunks,{type:task.chunks[0]?.type||task.recorder.mimeType});
+  let message=t('没有收到音频，请再试一次。','No audio captured. Try again.');
+  if(blob.size&&task.seconds>.05){
+    const take={id:crypto.randomUUID(),note:target.key,created:Date.now(),seconds:task.seconds,blob,levels:task.levels};
+    const part=attachTake(target,take);
+    target.paused=task.pause;
+    try{
+      await localStore('readwrite',store=>store.put(take));
+      message=task.pause?t('已暂停 · 点击「继续录音」接着录','Paused · Resume to append'):
+        t('已追加到课堂录音 · 仅保存在本机','Appended · Saved in this browser');
+    }catch{
+      part.volatile=true;
+      message=t('本机保存失败，请在关闭前下载录音。','Could not save. Download this take before closing.');
+    }
+    if(task.interrupted)message=t('录音中断，已保留收到的音频。','Recording interrupted. Available audio retained.');
+  }
+  if(recording===task)recording=null;
+  if(session===target){
+    seek(blob.size?task.start:duration());
+    updateLecture();
+    notify(message,4500);
+  }else if(dock.isConnected){
+    seek(pos);
+    updateLecture();
+  }
+}
+function leaveLecture(){
+  audio.pause();
+  cancelRequest();
+  stopCapture(false);
+}
+window.addEventListener('pagehide',leaveLecture);
+window.addEventListener('beforeunload',event=>{
+  if(capturing()||recording?.state==='saving'){
+    event.preventDefault();
+    event.returnValue=true;
+  }
+});
+
+const time=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(n=>String(n).padStart(2,'0')).join(':');
 const t = (zh,en) => enUI ? en : zh;
 const key = 'sb.classroom.preview.2';
 let saved = {};
@@ -121,31 +335,42 @@ let {context=true,language='both',marks=[{kind:'star',at:6},{kind:'ask',at:19}],
 let tab='captions', refined=false, pos=28, frontier=pos, cue=indexAt(pos);
 let selectedTerm=-1, autoFollow=true;
 function save(){
-  try { localStorage.setItem(key,JSON.stringify({language,context,marks,links})); }
+  if(isDemo())saved.marks=marks;
+  else if(session)(saved.notes??={})[session.id]=marks;
+  try { localStorage.setItem(key,JSON.stringify({language,context,marks:saved.marks,notes:saved.notes,links})); }
   catch { notify(t('本机存储空间不足','Local storage is full')); }
 }
 let notice;
-function notify(message){
+function notify(message,delay=2500){
   $('#toast').textContent=message;
   $('#toast').hidden=false;
   clearTimeout(notice);
-  notice=setTimeout(()=>$('#toast').hidden=true,2200);
+  notice=setTimeout(()=>$('#toast').hidden=true,delay);
 }
 const pageTimes=[5.8,18.5,45.9];
 const noteTimes=[12.1,24.5,52.6];
 function renderTop(){
   const view=dock.dataset.view;
-  const page=Number(document.querySelector('.course-notes [data-page]')?.value);
-  const at=pageTimes[page-1];
+  const at=pageTimes[Number(dock.querySelector('[data-page]')?.value)-1];
+  const pageAudio=dock.querySelector('.page-audio');
+  if(pageAudio){
+    pageAudio.hidden=!sample()||at==null;
+    pageAudio.disabled=busy();
+    pageAudio.dataset.act='jump:'+at;
+    pageAudio.innerHTML=icon('sound',14)+(at==null?'':time(at));
+  }
   const focus=controls.contains(document.activeElement);
+  controls.toggleAttribute('data-recording',busy());
   const modes=[['notes',t('笔记','Notes'),'note'],['split',t('并排','Split'),'split'],['record',t('录音','Audio'),'sound']];
   controls.innerHTML=`
     <nav aria-label="${t('课堂视图','Class view')}">
       ${modes.map(([id,name,svg])=>button('view:'+id,name,svg)).join('')}
     </nav>
     <div class="lecture-links">
-      ${sample()&&at!=null?button('jump:'+at,time(at),'sound','replay',t('从本页开始回听','Replay this page')):''}
-      ${button('phase',refined?t('返回课堂','Back to class'):t('课后精翻','Refined'),refined?'left':'refine','phase')}
+      ${capturing()?`<time>${time(pos)}</time>`:''}
+      ${microphoneControls()}
+      ${!busy()&&session?.paused?button('endPaused',t('结束','End'),'stop','end-mic',t('结束录音','Finish recording')):
+        !busy()&&isDemo()?button('phase',refined?t('返回课堂','Back to class'):t('课后精翻','Refined'),refined?'left':'refine','phase'):''}
     </div>`;
   for(const item of controls.querySelectorAll('nav button')){
     item.setAttribute('aria-pressed',String(item.dataset.act==='view:'+view));
@@ -168,6 +393,11 @@ function showPage(n){
   editor.querySelector('[data-page-number="'+n+'"]')?.click();
 }
 function indexAt(at){
+  const offset=isDemo()?lesson.length:0;
+  if(capturing()&&at>=recording.start)return offset+clips().length;
+  const part=clipAt(at);
+  if(part)return offset+clips().indexOf(part);
+  if(!isDemo())return -1;
   return Math.max(0,lesson.findLastIndex(line=>line.start<=at+.025));
 }
 function langLabel(){
@@ -175,10 +405,10 @@ function langLabel(){
 }
 function renderTabs(){
   $('#tabs').innerHTML=[
-    ['captions',refined?t('课后精翻','Refined'):t('实时字幕','Live captions')],
-    ['marks',t('标记','Marks')+' '+marks.length],['terms',t('课件术语','Glossary')]
+    ['captions',!isDemo()?t('录音片段','Recordings'):refined?t('课后精翻','Refined'):t('实时字幕','Live captions')],
+    ['marks',t('标记','Marks')+' '+marks.length],...(isDemo()?[['terms',t('课件术语','Glossary')]]:[])
   ].map(([id,name])=>button('tab:'+id,name,'',tab===id?'selected':'')).join('')+
-    (tab==='terms'?button('context',context?t('已参考','On'):t('未参考','Off'),context?'check':'','dropdown'):
+    (!isDemo()?'':tab==='terms'?button('context',context?t('已参考','On'):t('未参考','Off'),context?'check':'','dropdown'):
     button('language',langLabel(),'down','dropdown'));
 }
 const stream=$('#stream');
@@ -201,17 +431,32 @@ function transcript(i){
 function stamp(at,svg=''){
   return `<button class="stamp" data-act="jump:${at}" title="${t('回听','Replay')}">${time(at)}${svg}</button>`;
 }
+function recordedRows(){
+  const savedRows=clips().map((part,i)=>{
+    const format=part.blob.type.includes('mp4')?'m4a':part.blob.type.includes('ogg')?'ogg':'webm';
+    return `<div class="cue take" data-act="jump:${part.start}">
+        ${stamp(part.start,icon('play',13))}
+        <div><b>${t('本机录音','Local audio')} ${i+1}</b> · ${time(part.seconds)}
+        <a download="lecture-${i+1}.${format}" href="${part.url}">${t('下载','Download')}</a>
+        <small>${part.volatile?t('未能保存，请下载后再关闭','Download before closing'):
+          t('仅保存在此浏览器，暂无转写','Stored in this browser · No transcript')}</small></div>
+      </div>`;
+  }).join('');
+  if(capturing())return savedRows+`<div class="cue take">${stamp(recording.start)}<div><b>${t('正在录音','Recording')}</b><small>${t('仅录制声音，暂停或结束后可回听。','Audio only. Pause or finish to listen.')}</small></div></div>`;
+  return savedRows||(!isDemo()?`<p class="empty">${t('点击「开始录音」，声音仅保存在本机浏览器。','Start recording to save audio in this browser.')}</p>`:'');
+}
 function renderStream(){
   renderTabs();
   if(tab==='captions'){
-    stream.innerHTML=`<div class="transcript ${language}">${lesson.map(({start},i)=>{
+    stream.innerHTML=`<div class="transcript ${language}">${(isDemo()?lesson:[]).map(({start},i)=>{
       const signs=marks.filter(m=>indexAt(m.at)===i).map(m=>m.kind);
       return `<div class="cue" data-line="${i}" data-act="jump:${start}" ${!refined&&i>indexAt(frontier)?'hidden':''}>
         ${stamp(start,[...new Set(signs)].map(k=>icon(k,14,k==='star')).join(''))}<div>${transcript(i)}</div></div>`;
-    }).join('')}</div>`;
+    }).join('')}${recordedRows()}</div>`;
   }else if(tab==='marks'){
     stream.innerHTML=`<div class="marks ${language}">${marks.length?marks.map(({at,kind},idx)=>{
       const i=indexAt(at);
+      if(!isDemo()||at>=60)return `<section><div>${icon(kind,16)}<b>${kind==='star'?t('重点','Key point'):t('没听懂','Question')}</b>${stamp(at,icon('play',13))}${button('delete:'+idx,'','x','',t('删除标记','Remove mark'))}</div>${t('本机录音','Local recording')}</section>`;
       return `<section><div>${icon(kind,16,kind==='star')}<b>${kind==='star'?t('重点','Key point'):t('没听懂','Question')}</b>
         ${stamp(at,icon('play',13))}${button('delete:'+idx,'','x','',t('删除标记','Remove mark'))}</div>
         ${transcript(i)}
@@ -234,7 +479,7 @@ function renderStream(){
 function syncCue(){
   if(tab!=='captions'){ $('#follow').hidden=true; return; }
   panel.querySelectorAll('.cue').forEach((el,i)=>{
-    el.hidden=!refined&&i>indexAt(frontier);
+    el.hidden=!el.classList.contains('take')&&!refined&&i>indexAt(frontier);
     el.classList.toggle('current',cue===i);
   });
   if(autoFollow && $('.current') && stream.clientHeight){
@@ -265,53 +510,99 @@ function showFollow(){
 stream.addEventListener('scroll',showFollow);
 for(const event of ['wheel','touchstart','pointerdown'])stream.addEventListener(event,()=>autoFollow=false,{passive:true});
 function renderPlayer(){
-  $('#transport').innerHTML=`<button class="play" data-act="play"></button>
-    <div><b id="status"></b><div class="counter"><span id="now"></span> / 01:00</div></div>
-    ${button('speed',audio.playbackRate+'×','', 'speed', t('播放速度','Speed'))}`;
+  const live=capturing();
+  const waiting=recording?.state==='waiting';
+  $('#transport').innerHTML=`<button class="play" data-act="${live?'pauseMic':'play'}"></button>
+    <div><b id="status"></b><div class="counter"><span id="now"></span> <span id="total"></span></div></div>
+    ${live?'':button('speed',audio.playbackRate+'×','', 'speed', t('播放速度','Speed'))}`;
   $('#actions').innerHTML=button('mark:star',t('重点','Key point'),'star')+
-    button('mark:ask',t('没听懂','Question'),'ask')+
-    (refined?'':`<i></i>${button('finish',t('结束','Finish'),'','finish')}`);
+    button('mark:ask',t('没听懂','Question'),'ask')+'<i></i>'+
+    (live?button('stopMic',t('结束','Finish'),'stop','finish',t('结束录音','Finish recording')):
+      waiting?button('cancel',t('取消','Cancel'),'','finish'):
+      button('capture',startingLabel(),'mic','finish',startingLabel(),busy()||session?.loading));
   $('#seek').ariaLabel=t('播放位置','Playback position');
+  $('#seek').disabled=busy()||!duration();
   $('#follow').innerHTML=icon('arrow',14)+t('跟随字幕','Follow captions');
-  $('#pins').innerHTML=marks.map(({kind,at})=>`<button title="${time(at)}" data-act="jump:${at}" style="left:${at/60*100}%">${icon(kind,13,kind==='star')}</button>`).join('');
+  $('#pins').innerHTML=marks.map(({kind,at})=>`<button title="${time(at)}" data-act="jump:${at}" style="left:${at/extent()*100}%">${icon(kind,13,kind==='star')}</button>`).join('');
   playState();
   tick();
 }
 function playState(){
-  const label=audio.paused?t('播放示例','Play sample'):t('暂停','Pause');
-  $('.play').innerHTML=icon(audio.paused?'play':'pause',21,true);
+  if(!$('.play'))return;
+  const live=capturing();
+  const label=live?t('暂停录音','Pause recording'):audio.paused?t('回听','Play audio'):t('暂停回听','Pause playback');
+  $('.play').innerHTML=icon(!live&&audio.paused?'play':'pause',21,true);
   $('.play').ariaLabel=$('.play').title=label;
-  $('#status').textContent=refined?t('课后回听','Review'):t('录音演示','Demo audio');
+  $('.play').disabled=!live&&(busy()||!duration());
+  $('#status').textContent=live?t('录音中','Recording'):session?.paused&&audio.paused?t('录音已暂停','Paused'):
+    clips().length?t('课堂回听','Playback'):isDemo()?t('录音演示','Demo audio'):t('尚未录音','No recording');
 }
 function tick(){
+  if(!$('#now'))return;
+  $('#seek').max=extent();
   $('#seek').value=pos;
   $('#now').textContent=time(pos);
+  $('#total').textContent=capturing()?'':'/ '+time(duration());
+  if(capturing()){
+    const timer=controls.querySelector('time');
+    if(timer&&timer.textContent!==time(pos))timer.textContent=time(pos);
+    panel.querySelectorAll('#pins button').forEach((pin,i)=>pin.style.left=marks[i].at/extent()*100+'%');
+  }
   tint();
   const next=indexAt(pos);
   frontier=Math.max(frontier,pos);
   if(cue!==next){cue=next;syncCue();}
 }
+let activePart;
 function play(){
-  if(pos>=59.98)seek(0);
-  audio.play().catch(()=>notify(t('示例音频暂时无法播放','Sample unavailable')));
+  if(busy()||!duration())return;
+  if(pos>=duration()-.005)seek(0);
+  audio.play().catch(err=>{
+    if(err.name!=='AbortError')notify(t('音频无法播放，请尝试下载。','Audio unavailable. Try downloading it.'));
+  });
 }
 function seek(at){
-  pos=audio.currentTime=at;
+  if(busy())return;
+  pos=Math.max(0,Math.min(at,duration()));
+  const part=clipAt(pos);
+  if(activePart!==part){
+    activePart=part;
+    const rate=audio.playbackRate;
+    audio.src=part?.url||'/lecture.m4a';
+    audio.playbackRate=rate;
+  }
+  if(duration())audio.currentTime=pos-(part?.start||0);
   autoFollow=true;
   tick();
   syncCue();
 }
-audio.addEventListener('loadedmetadata',()=>audio.currentTime=pos);
-audio.addEventListener('timeupdate',()=>{pos=Math.min(audio.currentTime,60);tick();});
+audio.addEventListener('timeupdate',()=>{
+  if(busy()||!duration()||!audio.readyState)return;
+  const start=activePart?.start||0;
+  pos=Math.min(start+audio.currentTime,start+(activePart?.seconds||60));
+  tick();
+});
 audio.addEventListener('play',playState);
 audio.addEventListener('pause',playState);
-audio.addEventListener('ended',()=>{if(!refined)phase(true);});
-$('#seek').addEventListener('input',e=>seek(Number(e.target.value)));
+audio.addEventListener('ended',()=>{
+  if(busy())return;
+  const next=clips()[activePart?clips().indexOf(activePart)+1:0];
+  if(next){seek(next.start);play();return;}
+  pos=duration();tick();
+  if(!refined&&!clips().length&&isDemo())phase(true);
+});
+$('#seek').addEventListener('input',event=>{
+  const playing=!audio.paused;
+  seek(Number(event.target.value));
+  if(playing&&audio.paused)play();
+});
 function drawWave(){
   const count=Math.min(600,Math.ceil($('#wave').clientWidth/3.5));
   if(!count)return;
   const bars=Array.from({length:count},(_,i)=>{
-    const height=waveform[Math.floor(i*600/count)];
+    const at=i*extent()/count;
+    const part=capturing()&&at>=recording.start?recording:clipAt(at);
+    const height=part?part.levels[Math.floor((at-part.start)/.15)]||2:isDemo()?waveform[Math.floor(at*10)]||2:2;
     return `M${i*4+1} ${22-height/2}v${height}`;
   }).join('');
   $('#wave').innerHTML=`<svg width="100%" height="44" viewBox="0 0 ${count*4} 44" preserveAspectRatio="none">
@@ -320,7 +611,7 @@ function drawWave(){
   tint();
 }
 function tint(){
-  panel.querySelectorAll('#tone stop').forEach(stop=>stop.setAttribute('offset',pos/60));
+  panel.querySelectorAll('#tone stop').forEach(stop=>stop.setAttribute('offset',pos/extent()));
 }
 new ResizeObserver(()=>{drawWave();syncCue();}).observe(stream);
 new ResizeObserver(drawWave).observe($('#wave'));
@@ -341,6 +632,8 @@ function view(name){
   syncCue();
 }
 function mark(kind){
+  if(!duration()&&!capturing())return notify(t('请先开始录音','Start recording first'));
+  if(capturing())pos=livePosition();
   const match=marks.find(m=>m.kind===kind&&Math.abs(m.at-pos)<.75);
   if(!match)marks.push({at:pos,kind});
   marks.sort((a,b)=>a.at-b.at);
@@ -367,11 +660,23 @@ document.addEventListener('click',e=>{
   const el=e.composedPath()[0]?.closest?.('[data-act]');
   const toggle=!menu.hidden&&el?.dataset.act===menu.dataset.owner;
   menu.hidden=true;
-  if(!el||toggle||(!controls.contains(el)&&el.getRootNode()!==panel))return;
+  if(e.composedPath()[0]?.closest?.('a[download]'))return;
+  if(!el||toggle||(!controls.contains(el)&&!dock.contains(el)&&el.getRootNode()!==panel))return;
   const [act,arg]=el.dataset.act.split(':');
   menu.dataset.owner=el.dataset.act;
   const n=Number(arg);
+  if(busy()&&['jump','phase','play','rate'].includes(act))return notify(t('请先暂停录音再回听','Pause recording before playback'));
   switch(act){
+    case 'capture':void startCapture();break;
+    case 'pauseMic':stopCapture(true);break;
+    case 'stopMic':stopCapture(false);break;
+    case 'endPaused':
+      session.paused=false;
+      renderTop();
+      playState();
+      notify(t('录音已结束，随时可以续录','Recording ended. Resume anytime.'));
+      break;
+    case 'cancel':cancelRequest();break;
     case 'view':if(arg==='notes')audio.pause();view(arg);break;
     case 'source':
       if(dock.dataset.view==='record')view('split');
@@ -394,7 +699,6 @@ document.addEventListener('click',e=>{
     case 'speed':popup(el,[.75,1,1.25,1.5,2].map(rate=>button('rate:'+rate,rate+'×',audio.playbackRate===rate?'check':'')).join(''));break;
     case 'rate':audio.playbackRate=n;renderPlayer();break;
     case 'phase':phase(!refined);break;
-    case 'finish':phase(true);break;
     case 'mark':mark(arg);break;
     case 'delete':marks.splice(n,1);save();renderPlayer();renderStream();break;
   }
@@ -424,6 +728,8 @@ function linkInk(){
   inkStart=null;
 }
 function replay(at){
+  if(busy())return notify(t('请先暂停录音再回听','Pause recording before playback'));
+  if(!duration())return;
   if(dock.dataset.view==='notes')view('split');
   tab='captions';
   renderStream();
@@ -439,7 +745,7 @@ dock.addEventListener('pointerdown',event=>{
   const x=(event.clientX-bounds.left)/bounds.width,y=(event.clientY-bounds.top)/bounds.height;
   const page=Number(dock.querySelector('[data-page]').value)-1;
   if(!svg.hasAttribute('data-replay')){
-    inkStart=audio.currentTime;
+    inkStart=capturing()?livePosition():duration()?pos:null;
     return;
   }
   let at=item?links[linkKey(item)]:undefined;
@@ -470,6 +776,10 @@ function mount(editor){
     dock.append(part);
   }
   work.prepend(dock);
+  const pageAudio=document.createElement('button');
+  pageAudio.className='page-audio';
+  pageAudio.title=pageAudio.ariaLabel=t('从本页开始回听','Replay this page');
+  dock.querySelector('.note-navigation [data-note=next]').after(pageAudio);
   editor.querySelector('.note-picker').append(controls);
   enUI=window.StudyBridgeI18n.getLanguage()==='en';
   renderTop();
@@ -481,7 +791,7 @@ let lastPage='',currentEditor;
 function refresh(){
   const editor=document.querySelector('#courseNotesSlot .course-notes');
   if(!editor){
-    if(currentEditor){audio.pause();menu.hidden=true;currentEditor=null;}
+    if(currentEditor){leaveLecture();menu.hidden=true;currentEditor=null;}
     return;
   }
   currentEditor=editor;
@@ -501,7 +811,8 @@ function refresh(){
     select.dispatchEvent(new Event('change',{bubbles:true}));
     return;
   }
-  if(editor.querySelector('.note-work').hidden){audio.pause();return;}
+  if(editor.querySelector('.note-work').hidden){leaveLecture();return;}
+  selectNote(selectedNote());
   if(!editor.contains(dock)){mount(editor);lastPage='';}
   if(requested&&sample()&&dock.querySelector('[data-page-number="2"]')){
     const n=requested;
@@ -528,7 +839,6 @@ const observer=new MutationObserver(()=>{
   requestAnimationFrame(()=>{scheduled=false;refresh();});
 });
 observer.observe(document.getElementById('root'),{subtree:true,childList:true,attributes:true,attributeFilter:['aria-busy','hidden']});
-audio.currentTime=pos;
 refresh();
 document.fonts.ready.then(syncCue);
 })();

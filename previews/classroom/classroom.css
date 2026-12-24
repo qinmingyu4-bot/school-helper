@@ -71,7 +71,7 @@ footer { height:91px; flex:none; padding:0 var(--gutter); border-top:1px solid v
 #actions button { min-height:38px; font-size:14px }
 #actions i { margin:0 7px }
 .finish { padding:0 18px; border-radius:10px }
-.finish:before { content:""; background:currentColor; width:9px; height:9px; border-radius:2px }
+
 .play:hover,.finish:hover { background:var(--ink) !important; opacity:.85 }
 #menu { position:absolute; z-index:8; background:var(--panel); padding:6px; border:1px solid var(--edge); box-shadow:0 8px 30px #00000014;
   border-radius:13px; min-width:128px; max-width:min(265px,90vw); max-height:80dvh; overflow:auto }
@@ -149,4 +149,16 @@ footer { height:70px; padding:0 10px; background:transparent; border-top:1px sol
 @container lecture (max-width:333px) {
   #actions { gap:0 }
   #actions button { padding:0 2px; min-width:33px }
+}
+
+#actions .finish svg { width:15px }
+#actions [data-act=stopMic] svg { fill:currentColor }
+#toast { max-width:94%; white-space:normal; width:max-content; text-align:center }
+.take small,.empty { display:block; font-size:12px; color:var(--muted); margin:5px 0; line-height:1.6 }
+.take a { float:right; font-size:12px; color:var(--ink); text-underline-offset:3px }
+.empty { padding:12px }
+@container lecture (max-width:550px) {
+  #actions .finish svg { display:none }
+  #actions button.finish { padding-inline:7px; font-size:11px }
+  #actions { gap:1px }
 }

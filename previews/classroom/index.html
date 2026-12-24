@@ -31,6 +31,33 @@
   .lecture-links { justify-content:end; gap:8px; padding-inline:3px }
   .course-notes .lecture-links button { padding:0 4px; font-size:11px; font-variant-numeric:tabular-nums }
   .lecture-links button svg { width:14px }
+  .course-notes .lecture-links .capture {
+    color:var(--panel); background:var(--ink); border-radius:8px; padding:0 9px; font-weight:550
+  }
+  .course-notes .lecture-links button.capture:hover { color:var(--panel); background:var(--ink); opacity:.85 }
+  .lecture-links time { font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap }
+  .lecture-links time:before { content:""; display:inline-block; width:6px; height:6px; margin:0 5px 2px 0; border-radius:50%; background:currentColor }
+  .lecture-links .end-mic svg { fill:currentColor }
+  .course-notes .note-navigation .page-audio:not([hidden]) { display:inline-flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums }
+  @container class-notes (max-width:650px) {
+    .lecture-links .phase svg { display:none }
+    .course-notes .lecture-links .capture { padding-inline:6px }
+  }
+  @container class-notes (max-width:810px) {
+    .lecture-dock .note-navigation { column-gap:3px }
+    .course-notes .lecture-dock .note-navigation button { padding-inline:5px }
+  }
+  @container class-notes (max-width:650px) {
+    .course-notes .lecture-dock .page-audio:not([hidden]) { font-size:0; gap:0 }
+  }
+  @container class-notes (max-width:450px) {
+    .course-notes .lecture-links { gap:3px; padding:0 }
+    .lecture-links .end-mic svg,.lecture-links .capture svg { display:none }
+    .course-notes .lecture-links button { font-size:11px; gap:0 }
+    .lecture-links time { font-size:11px }
+    .lecture-links time:before { width:5px; height:5px; margin-right:3px }
+    .lecture-controls[data-recording] .lecture-links button { padding-inline:4px }
+  }
   @container class-notes (max-width:840px) {
     .course-notes:has(.note-work:not([hidden])) .note-picker:has(.lecture-controls) {
       grid-template-columns:minmax(0,1fr) auto; gap:4px 10px;
@@ -60,7 +87,7 @@
     .note-picker:has(.lecture-controls) :is(.note-field,.note-picker-trigger) { gap:6px }
     .note-picker:has(.lecture-controls) [data-note=rename] { margin-inline-start:-4px }
     .course-notes .lecture-links button { padding-inline:2px }
-    .note-picker:has([data-title-form]:not([hidden])) .lecture-controls { display:none }
+    .note-picker:has([data-title-form]:not([hidden])) .lecture-controls:not([data-recording]) { display:none }
     .note-picker:has(.lecture-controls) .note-location { grid-template-columns:minmax(0,1fr) }
   }
   @container class-notes (max-width:350px) {

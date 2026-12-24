@@ -24,6 +24,22 @@ REQ = dict(format="studybridge-b-v1", base=A, target=B, source="1" * 64, depende
 
 
 class ContractTests(unittest.TestCase):
+    @patch("controller.http.client.HTTPSConnection")
+    def test_proxy_error_only_during_confirmed_cold_stop(self, connection):
+        response = connection.return_value.getresponse.return_value
+        for stopped, expected in [(False, 503), (True, 502)]:
+            response.status = expected
+            controller.probe(True, stopped=stopped)
+            for invalid in [200, 303, 504, 503 if stopped else 502]:
+                response.status = invalid
+                with self.assertRaisesRegex(RuntimeError, "Public B check failed"):
+                    controller.probe(True, stopped=stopped)
+        response.status = 502
+        with self.assertRaisesRegex(RuntimeError, "Public B check failed"):
+            controller.probe(False)
+        with self.assertRaisesRegex(RuntimeError, "cannot be public"):
+            controller.probe(False, stopped=True)
+
     def test_invalid_requests(self):
         gate.contract(json.loads(request.REQUEST.read_text()))
         for bad in [

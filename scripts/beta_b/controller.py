@@ -23,9 +23,12 @@ from transport import CONFIG, private, source, connection, status, remote
 import recovery
 
 
-def probe(closed):
+def probe(closed, *, stopped=False):
+    # The running admission gate serves 503. Only after the clean stop receipt,
+    # with no upstream listener, does the public Nginx proxy serve 502.
+    check(closed or not stopped, "A stopped service cannot be public")
     paths = (
-        [("/beta", 503)]
+        [("/beta", 502 if stopped else 503)]
         if closed
         else [("/beta", 303), ("/app", 403), ("/api/me", 403), ("/api/admin/ai-costs", 403)]
     )
@@ -33,7 +36,8 @@ def probe(closed):
         c = http.client.HTTPSConnection("beta.studybridge.ink", timeout=10)
         try:
             c.request("GET", route)
-            check(c.getresponse().status == expected, "Public B check failed at " + route)
+            actual = c.getresponse().status
+            check(actual == expected, f"Public B check failed at {route}: expected {expected}, received {actual}")
         finally:
             c.close()
 
@@ -177,7 +181,7 @@ def exchange(job, app=None):
                 raw = base64.b64decode(msg["wire"], validate=True)
                 if stage in slots:
                     check(0 < len(raw) <= 7 * 1024**2, "Invalid backup size")
-                    probe(True)
+                    probe(True, stopped=stage == "final")
                     record = json.loads(gzip.decompress(raw))
                     if stage == "pre":
                         first = sha(raw)

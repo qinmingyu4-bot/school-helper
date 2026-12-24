@@ -11,7 +11,75 @@
     return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
   }
 
-  async function prepareImage(file, kind = "avatar", environment = globalThis) {
+  function avatarRect(width, height, zoom = 1, cx = width / 2, cy = height / 2) {
+    const side = Math.min(width, height) / Math.max(1, zoom);
+    const start = (center, length) => Math.max(0, Math.min(length - side, center - side / 2));
+    return { x: start(cx, width), y: start(cy, height), side };
+  }
+
+  function editAvatar(image, text) {
+    const dialog = document.createElement("dialog");
+    dialog.className = "avatar-editor";
+    dialog.setAttribute("aria-labelledby", "avatar-title");
+    dialog.innerHTML = `
+      <h2 id="avatar-title">${text("调整头像")}</h2>
+      <p id="avatar-help">${text("拖动图片或使用方向键调整位置")}</p>
+      <canvas width="512" height="512" tabindex="0" aria-labelledby="avatar-title" aria-describedby="avatar-help"></canvas>
+      <label>${text("缩放")}<input type="range" min="100" max="400" value="100"><output>100%</output></label>
+      <footer><button type="button">${text("重置")}</button>
+        <button type="button">${text("取消")}</button>
+        <button type="button" class="primary">${text("使用头像")}</button></footer>`;
+    const canvas = dialog.querySelector("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error(text("浏览器无法处理照片，请更新浏览器或更换照片。"));
+    const slider = dialog.querySelector("input");
+    const [reset, cancel, apply] = dialog.querySelectorAll("button");
+    const { naturalWidth: width, naturalHeight: height } = image;
+    let rect, drag;
+    function draw(cx, cy) {
+      rect = avatarRect(width, height, slider.valueAsNumber / 100, cx, cy);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, rect.x, rect.y, rect.side, rect.side, 0, 0, canvas.width, canvas.height);
+      dialog.querySelector("output").value = slider.value + "%";
+    }
+    function move(dx, dy) {
+      draw(rect.x + rect.side * (0.5 - dx), rect.y + rect.side * (0.5 - dy));
+    }
+    canvas.onpointerdown = (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      canvas.setPointerCapture(event.pointerId);
+      drag = event;
+    };
+    canvas.onpointermove = (event) => {
+      if (drag?.pointerId !== event.pointerId) return;
+      const size = canvas.getBoundingClientRect().width;
+      move((event.clientX - drag.clientX) / size, (event.clientY - drag.clientY) / size);
+      drag = event;
+    };
+    canvas.onlostpointercapture = () => { drag = null; };
+    canvas.onkeydown = (event) => {
+      const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+      if (!delta) return;
+      event.preventDefault();
+      move(delta[0] / 50, delta[1] / 50);
+    };
+    slider.oninput = () => move(0, 0);
+    reset.onclick = () => { slider.value = "100"; draw(); };
+    cancel.onclick = () => dialog.close();
+    apply.onclick = () => dialog.close("apply");
+    draw();
+    document.body.append(dialog);
+    dialog.showModal();
+    return new Promise((resolve) => {
+      dialog.onclose = () => {
+        dialog.remove();
+        resolve(dialog.returnValue === "apply" ? rect : null);
+      };
+    });
+  }
+
+  async function prepareImage(file, kind = "avatar", environment = globalThis, chooseCrop) {
     if (!file || !file.size) throw new Error("图片为空，请重新选择照片。");
     if (!String(file.type || "").startsWith("image/") && !/\.(jpe?g|png|webp|gif|heic|heif|avif)$/i.test(file.name || "")) throw new Error("请选择照片文件，例如 JPG、PNG 或 WebP。");
     if (file.size > maxSourceBytes) throw new Error("原图超过 25 MB，请先在相册缩小或导出为 JPG 后重试。");
@@ -25,7 +93,15 @@
         picture.onerror = () => reject(new Error("图片无法读取。若是 HEIC/HEIF 照片，请在相册导出为 JPG 或 PNG 后重试。"));
         picture.src = url;
       });
-      const size = dimensions(image.naturalWidth, image.naturalHeight, limit.side);
+      const { naturalWidth: width, naturalHeight: height } = image;
+      let size = dimensions(width, height, limit.side);
+      let source = [0, 0, width, height];
+      if (kind === "avatar") {
+        const crop = chooseCrop ? await chooseCrop(image) : avatarRect(width, height);
+        if (!crop) return null;
+        source = [crop.x, crop.y, crop.side, crop.side];
+        size = dimensions(crop.side, crop.side, limit.side);
+      }
       const canvas = environment.document.createElement("canvas");
       canvas.width = size.width;
       canvas.height = size.height;
@@ -35,7 +111,7 @@
         context.fillStyle = "#ffffff";
         context.fillRect(0, 0, canvas.width, canvas.height);
         context.imageSmoothingQuality = "high";
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        context.drawImage(image, ...source, 0, 0, canvas.width, canvas.height);
         for (const quality of [0.88, 0.74, 0.6]) {
           const blob = await new Promise((resolve, reject) => canvas.toBlob((result) => result ? resolve(result) : reject(new Error("照片压缩失败，请换一张照片重试。")), "image/jpeg", quality));
           if (blob.size <= limit.bytes) return await new Promise((resolve, reject) => {
@@ -60,5 +136,5 @@
     return file ? prepareImage(file, kind, environment) : existingValue || "";
   }
 
-  return { maxSourceBytes, limits, dimensions, prepareImage, readInput };
+  return { maxSourceBytes, limits, dimensions, avatarRect, editAvatar, prepareImage, readInput };
 });

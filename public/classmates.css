@@ -93,6 +93,7 @@
 }
 .classmate-avatar {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   width: 36px;
   height: 36px;

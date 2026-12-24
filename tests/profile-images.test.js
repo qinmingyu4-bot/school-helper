@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { dimensions, prepareImage, readInput, maxSourceBytes, limits } = require("../public/profile-images");
+const { avatarRect, dimensions, prepareImage, readInput, maxSourceBytes, limits } = require("../public/profile-images");
 
 function environment(sizes = [70000], decodeFailure = false) {
   const log = { draws: [], revoked: [], qualities: [] };
@@ -36,7 +36,8 @@ test("photos above the old 2 MiB cap are resized, compressed and bounded before 
   const result = await prepareImage({ name: "phone.jpg", type: "image/jpeg", size: 8 * 1024 * 1024 }, "avatar", api);
   assert.equal(Buffer.from(result.split(",")[1], "base64").length, 70000);
   assert.equal(canvas.width, 512);
-  assert.equal(canvas.height, 384);
+  assert.equal(canvas.height, 512);
+  assert.deepEqual(log.draws[0], [504, 0, 3024, 3024, 0, 0, 512, 512]);
   assert.deepEqual(log.qualities, [0.88, 0.74, 0.6]);
   assert.deepEqual(log.revoked, ["blob:test-photo"]);
   assert.ok(result.length + Math.ceil(limits.cover.bytes / 3) * 4 + 5000 < 400000);
@@ -46,7 +47,7 @@ test("difficult photos are reduced further and covers have an independent size b
   const avatar = environment([300000, 300000, 300000, 50000]);
   await prepareImage({ name: "noise.png", type: "image/png", size: 5000000 }, "avatar", avatar.api);
   assert.equal(avatar.canvas.width, 384);
-  assert.equal(avatar.canvas.height, 288);
+  assert.equal(avatar.canvas.height, 384);
   const cover = environment([120000]);
   await prepareImage({ name: "cover.webp", type: "image/webp", size: 5000000 }, "cover", cover.api);
   assert.equal(cover.canvas.width, 1600);
@@ -64,4 +65,23 @@ test("empty, unsupported and oversized files fail clearly while absent replaceme
   const failed = environment([null]);
   await assert.rejects(prepareImage({ name: "photo.png", type: "image/png", size: 100 }, "avatar", failed.api), /压缩失败/);
   assert.deepEqual(failed.log.revoked, ["blob:test-photo"]);
+});
+
+test("avatar zoom and pan stay inside portrait and landscape photos", () => {
+  assert.deepEqual(avatarRect(300, 600), { x: 0, y: 150, side: 300 });
+  assert.deepEqual(avatarRect(300, 600, 2, -50, 700), { x: 0, y: 450, side: 150 });
+  assert.deepEqual(avatarRect(600, 300, 2, 600, 0), { x: 450, y: 0, side: 150 });
+});
+
+test("avatar export preserves the selected region across retries and releases cancelled photos", async () => {
+  const file = { name: "photo.jpg", type: "image/jpeg", size: 1000 };
+  const { api, log } = environment([200000, 200000, 200000, 50000]);
+  assert.equal(await prepareImage(file, "avatar", api, () => null), null);
+  assert.deepEqual(log.draws, []);
+  await prepareImage(file, "avatar", api, () => ({ x: 123, y: 20, side: 900 }));
+  assert.deepEqual(log.draws, [
+    [123, 20, 900, 900, 0, 0, 512, 512],
+    [123, 20, 900, 900, 0, 0, 384, 384]
+  ]);
+  assert.equal(log.revoked.length, 2);
 });

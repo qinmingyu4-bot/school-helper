@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Center existing profile photos consistently across account cards, classmate profiles and chats. New uploads support drag, keyboard positioning and zoom before saving a square avatar.
+
 ## 1.42.0 — 2026-12-24 — Public service status
 
 - MINOR from AWS 1.41.1 (`202584b`). Link the bilingual homepage footer to https://status.studybridge.ink/ for production checks, incident history, maintenance notices and private reports.

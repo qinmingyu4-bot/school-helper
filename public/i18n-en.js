@@ -1186,6 +1186,12 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 专业|Major
 1–8 位数字或字母，区分大小写|1–8 letters or digits; case-sensitive
 头像与封面|Photo and cover
+调整头像|Adjust photo
+拖动图片或使用方向键调整位置|Drag the photo or use the arrow keys to reposition it
+缩放|Zoom
+重置|Reset
+使用头像|Use photo
+头像已调整，保存资料后生效。|Photo adjusted. Save your profile to apply it.
 头像|Profile photo
 封面|Cover image
 支持 25 MB 以内的照片，保存时自动缩放压缩。未选择的图片会保留；若 HEIC 无法读取，请导出为 JPG 或 PNG。|Photos up to 25 MB are resized and compressed on save. Existing images are kept unless replaced. Convert HEIC to JPG or PNG if needed.

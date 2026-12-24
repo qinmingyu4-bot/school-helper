@@ -1778,6 +1778,30 @@
     }
   }
 
+  const pendingAvatars = new WeakMap();
+  root.addEventListener("change", async (event) => {
+    const input = event.target;
+    if (input.id !== "profileAvatarFile" || !input.files[0]) return;
+    const save = root.querySelector('[data-action="save-profile"]');
+    const status = $("profileSaveStatus");
+    const file = input.files[0];
+    input.value = "";
+    input.disabled = save.disabled = true;
+    status.textContent = "";
+    try {
+      const result = await prepareProfileImage(file, "avatar", window,
+        (image) => window.StudyBridgeProfileImages.editAvatar(image, ui.text));
+      if (!result || !input.isConnected) return;
+      pendingAvatars.set(input, result);
+      root.querySelector(".profile-preview .cover").innerHTML = profileAvatarHtml({ avatarUrl: result });
+      status.textContent = ui.text("头像已调整，保存资料后生效。");
+    } catch (error) {
+      status.textContent = ui.text(error.message);
+    } finally {
+      input.disabled = save.disabled = false;
+    }
+  });
+
   function profileAvatarHtml(p) {
     return `<b aria-hidden="true">${esc(initials(state.user.name))}</b>${p.avatarUrl ? `<img data-profile-avatar src="${esc(p.avatarUrl)}" alt="" decoding="async" fetchpriority="low">` : ""}`;
   }
@@ -4328,10 +4352,10 @@
         if (message) message.textContent = ui.text("正在处理照片并保存…");
         const userId = state.user.id;
         const values = { name: $("profileName")?.value || "", school: $("profileSchool")?.value || "", campus: $("profileCampus")?.value || "", faculty: $("profileFaculty")?.value || "", major: $("profileMajor")?.value || "", sbId: $("profileSbId")?.value || "" };
-        const avatar = $("profileAvatarFile")?.files?.[0], cover = $("profileCoverFile")?.files?.[0];
+        const avatar = pendingAvatars.get($("profileAvatarFile")), cover = $("profileCoverFile")?.files?.[0];
         let data;
         try {
-          if (avatar) values.avatarUrl = await prepareProfileImage(avatar, "avatar");
+          if (avatar) values.avatarUrl = avatar;
           if (cover) values.backgroundUrl = await prepareProfileImage(cover, "cover");
           if (state.user?.id !== userId) return;
           data = await api("/api/me/profile?view=workspace", { method: "PUT", body: values });

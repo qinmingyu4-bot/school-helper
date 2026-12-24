@@ -89,3 +89,34 @@
   .profile-fields { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .profile-editor-footer button { width: 100%; }
 }
+
+.avatar-editor {
+  width: min(380px, 92vw);
+  max-height: 92dvh;
+  margin: auto;
+  padding: 22px;
+  background: var(--panel, white);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.avatar-editor::backdrop { background: rgb(0 0 0 / 45%); }
+.avatar-editor h2 { margin: 0; font-size: 18px; }
+.avatar-editor p { margin: 6px 0 16px; color: var(--muted); font-size: 13px; }
+.avatar-editor canvas {
+  display: block;
+  width: min(100%, 48dvh);
+  margin: auto;
+  border-radius: 8px;
+  touch-action: none;
+  cursor: grab;
+}
+.avatar-editor canvas:active { cursor: grabbing; }
+.avatar-editor label { display: flex; align-items: center; gap: 12px; margin: 18px 0; font-size: 13px; }
+.avatar-editor input { flex: 1; min-width: 0; padding: 0; accent-color: var(--ink); cursor: pointer; }
+.avatar-editor output { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+.avatar-editor footer { display: flex; align-items: center; gap: 8px; }
+.avatar-editor button { padding: 9px 12px; border-radius: 8px; font-size: 13px; }
+.avatar-editor button:not(.primary) { color: var(--ink); background: transparent; border: 0; }
+.avatar-editor button:first-child { margin-right: auto; padding-left: 0; }
+.avatar-editor button.primary { color: var(--panel, white); background: var(--ink); }

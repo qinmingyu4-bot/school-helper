@@ -261,6 +261,17 @@ class TransitionTests(unittest.TestCase):
         self.assertTrue(self.old[3].exists())
         self.assertEqual(self.commands, [])
 
+    def test_drift_while_staging_restores_access_and_keeps_the_old_writer(self):
+        changed = gzip.compress(b'{"dataset":{"note":"updated"},"settings":{},"dirs":[]}')
+        capture = Mock(side_effect=[self.record, changed])
+        with self.assertRaisesRegex(RuntimeError, "State changed during staging"):
+            self.ns["activate"](REQ, A, self.state, {"before": "0" * 64}, "token", capture)
+        self.assertEqual(self.ns["CURRENT"].resolve(), self.old[0])
+        self.assertEqual(self.old[3].read_text(), A + "\n")
+        self.assertFalse(self.new[3].exists())
+        self.assertEqual(self.commands, [])
+        self.assertEqual(self.events, [])
+
     def test_pre_copy_failure_reopens_previous_without_restart(self):
         self.fail = "pre"
         with self.assertRaisesRegex(RuntimeError, "verification"):

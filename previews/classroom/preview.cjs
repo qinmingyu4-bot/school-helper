@@ -5,6 +5,7 @@ const path = require('node:path');
 const http = require('node:http');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
+const { spawn } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
 const port = Number(process.env.PORT || 4390);
 const host = '127.0.0.1:' + port;
@@ -65,6 +66,25 @@ function asset(req,res,name){
   fs.createReadStream(file,{start,end}).pipe(res);
 }
 
+// Keep the optional MLX service on the adjacent loopback port. The preview
+// can still record without it and retry from the browser's saved audio later.
+function startCaptions(server){
+  const cache=path.join(os.homedir(),'Library/Caches/StudyBridge/classroom');
+  const python=path.join(cache,'venv/bin/python');
+  if(![python,path.join(cache,'whisper/weights.npz'),path.join(cache,'qwen/model.safetensors')].every(file=>fs.existsSync(file))){
+    console.warn('Run bash previews/classroom/setup-captions.sh for local captions on Apple silicon.');
+    return;
+  }
+  const child=spawn(python,['-B','-u',path.join(__dirname,'captions.py'),'--app-port',String(port)],{
+    stdio:['ignore','inherit','inherit'],env:{HOME:os.homedir(),PATH:process.env.PATH}
+  });
+  child.on('error',()=>console.warn('Local captions could not start.'));
+  const stop=()=>{if(child.exitCode===null)child.kill();};
+  server.once('close',stop);
+  process.once('exit',stop);
+  for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>process.exit(0));
+}
+
 // Mount the real application, including its tools tabs, note editor and local APIs.
 // Keep the demo cookie separate from sessions on other localhost ports.
 const create = http.createServer;
@@ -92,6 +112,7 @@ http.createServer = handler => {
     if(demoCookie) req.headers.cookie=demoCookie.replace('sb_lecture_'+port+'=','sb_session=');
     return handler(req,res);
   });
+  server.once('listening',()=>startCaptions(server));
   const listen=server.listen;
   server.listen=(port,ignored,cb)=>listen.call(server,port,'127.0.0.1',cb);
   return server;

@@ -147,6 +147,207 @@ function attachTake(target,take){
   target.end+=take.seconds;
   return part;
 }
+// Raw speech is only sent to the companion on this Mac. Each notebook owns a
+// queue so a slow final answer stays with its take, even across rapid resumes.
+const captionRoot='http://127.0.0.1:'+(Number(location.port)+1);
+function encodePCM(samples){
+  const bytes=new Uint8Array(samples.buffer,samples.byteOffset,samples.byteLength);
+  let raw='';
+  for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(raw);
+}
+async function infer(target,path,data){
+  const termsText=target.demo&&context?terms.map(([en,zh])=>en+'='+zh).join(', '):'';
+  const result=await fetch(captionRoot+path,{
+    method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',
+    body:JSON.stringify({...data,terms:termsText}),signal:AbortSignal.timeout(30000)
+  });
+  if(!result.ok)throw Error('Caption service unavailable');
+  const answer=await result.json();
+  if(typeof answer.text!=='string'||typeof answer.translation!=='string'||
+      (answer.text&&!answer.translation))throw Error('Incomplete caption');
+  return answer;
+}
+function previousLine(target,start){
+  const part=target.clips.findLast(item=>item.start<start&&item.transcript?.rows.length);
+  return part?.transcript.rows.at(-1)||(target.demo?{text:lesson.at(-1).text,translation:copy.at(-1)[0]}:null);
+}
+function withContext(row){
+  return row?{previous:row.text,translated:row.refined||row.translation}:{};
+}
+function updateCaptions(target){
+  if(target!==session||!dock.isConnected)return;
+  if(tab==='captions'||tab==='marks'){
+    const scroll=stream.scrollTop;
+    renderStream();
+    if(!autoFollow)stream.scrollTop=scroll;
+  }
+}
+function persistTranscript(part){
+  const {url,start,volatile,recovering,...take}=part;
+  return localStore('readwrite',store=>store.put(take)).catch(()=>{part.volatile=true;});
+}
+function enqueue(target,run){
+  target.queue=(target.queue||Promise.resolve()).then(run,run);
+  return target.queue;
+}
+
+// 40 ms frames, split at natural pauses or after 6.4 s. Interim hypotheses
+// replace each other in place. Only final text goes to persistent storage.
+function segmentSpeech(emit,live){
+  let frames=[],total=0,quiet=0,voiced=0;
+  function send(final){
+    if(voiced>=7&&frames.length>=12){
+      const pcm=new Int16Array(frames.length*640);
+      frames.forEach((frame,i)=>pcm.set(frame,i*640));
+      emit(pcm,(total-frames.length)*.04,final);
+    }
+    if(final){frames=[];quiet=voiced=0;}
+  }
+  return {
+    push(frame){
+      let energy=0;
+      for(const v of frame)energy+=v*v;
+      total++;
+      frames.push(frame);
+      if(energy/frame.length>115**2){voiced++;quiet=0;}else quiet++;
+      if(!voiced&&frames.length>5)frames.shift();
+      if(frames.length>=160||(quiet>=11&&frames.length>=42))send(true);
+      else if(live&&(frames.length===52||frames.length===104))send(false);
+    },
+    flush(){send(true);},
+    get length(){return total;}
+  };
+}
+function startSpeech(task,source){
+  const {target,transcript}=task;
+  let latest=0;
+  const segmenter=segmentSpeech((samples,at,final)=>{
+    const version=++latest;
+    enqueue(target,async()=>{
+      if(!final&&(version!==latest||task.state!=='live'))return;
+      try{
+        const previous=transcript.rows.at(-1)||previousLine(target,task.start);
+        const row=await infer(target,'/caption',{pcm:encodePCM(samples),...withContext(previous)});
+        if(!final&&version!==latest)return;
+        task.offline=false;
+        task.draft=null;
+        if(row.text){
+          if(final)transcript.rows.push({at,...row});
+          else task.draft={at,...row};
+        }
+      }catch{
+        if(final)transcript.state='failed';
+        task.offline=true;
+      }
+      updateCaptions(target);
+    });
+  },true);
+  task.segmenter=segmenter;
+  const ctx=task.context;
+  const module=new Blob([`class SpeechInput extends AudioWorkletProcessor {
+    constructor(){
+      super();
+      this.buffer=new Int16Array(640);
+      this.index=0;
+      this.phase=0;
+      this.sum=0;
+      this.count=0;
+    }
+    process(inputs){
+      const samples=inputs[0]?.[0];
+      if(!samples)return true;
+      for(const x of samples){
+        this.sum+=x;
+        this.count++;
+        this.phase+=16000;
+        if(this.phase<sampleRate)continue;
+        this.phase-=sampleRate;
+        this.buffer[this.index++]=Math.round(32767*Math.max(-1,Math.min(1,this.sum/this.count)));
+        this.count=this.sum=0;
+        if(this.index===640){
+          this.port.postMessage(this.buffer);
+          this.index=0;
+        }
+      }
+      return true;
+    }
+  }
+  registerProcessor('speech-input',SpeechInput);`],{type:'text/javascript'});
+  const url=URL.createObjectURL(module);
+  ctx.audioWorklet.addModule(url).then(()=>{
+    if(task.state!=='live')return;
+    const node=new AudioWorkletNode(ctx,'speech-input',{numberOfOutputs:0,channelCount:1,channelCountMode:'explicit'});
+    node.port.onmessage=e=>{if(task.state==='live')segmenter.push(e.data);};
+    source.connect(node);
+    task.node=node;
+  }).catch(()=>{task.offline=true;updateCaptions(target);}).finally(()=>URL.revokeObjectURL(url));
+}
+function finishSpeech(task,part){
+  const {target,transcript}=task;
+  if(!task.segmenter?.length)return recoverSpeech(target,part);
+  enqueue(target,async()=>{
+    if(transcript.state==='pending')transcript.state='done';
+    await persistTranscript(part);
+    updateCaptions(target);
+  });
+}
+// A reload may interrupt the final in-flight request. Rebuild from the saved
+// audio and swap in the new rows only when the entire take has succeeded.
+function recoverSpeech(target,part){
+  if(part.recovering)return;
+  part.recovering=true;
+  part.transcript??={rows:[]};
+  part.transcript.state='pending';
+  updateCaptions(target);
+  return enqueue(target,async()=>{
+    try{
+      const ctx=new OfflineAudioContext(1,1,16000);
+      const decoded=await ctx.decodeAudioData(await part.blob.arrayBuffer());
+      const samples=decoded.getChannelData(0);
+      const rows=[],chunks=[];
+      const segmenter=segmentSpeech((pcm,at)=>chunks.push({pcm,at}),false);
+      for(let i=0;i<samples.length;i+=640){
+        const frame=new Int16Array(640);
+        for(let j=0;j<640&&i+j<samples.length;j++)frame[j]=Math.round(Math.max(-1,Math.min(1,samples[i+j]))*32767);
+        segmenter.push(frame);
+      }
+      segmenter.flush();
+      for(const {pcm,at} of chunks){
+        const previous=rows.at(-1)||previousLine(target,part.start);
+        const row=await infer(target,'/caption',{pcm:encodePCM(pcm),...withContext(previous)});
+        if(row.text)rows.push({at,...row});
+      }
+      part.transcript={rows,state:'done'};
+    }catch{part.transcript.state='failed';}
+    delete part.recovering;
+    await persistTranscript(part);
+    updateCaptions(target);
+  });
+}
+async function refineSpeech(target){
+  if(target.refining)return;
+  target.refining=true;
+  const lines=target.clips.flatMap(part=>(part.transcript?.rows||[]).map(row=>({row,part})));
+  try{
+    for(let i=0;i<lines.length;i++){
+      const {row,part}=lines[i];
+      if(row.refined)continue;
+      if(target!==session||!refined||busy())break;
+      const previous=lines[i-1]?.row||previousLine(target,part.start);
+      const result=await infer(target,'/refine',{text:row.text,...withContext(previous)});
+      row.refined=result.translation;
+      await persistTranscript(part);
+      updateCaptions(target);
+    }
+  }catch{
+    if(session===target)notify(t('精翻暂不可用，已保留实时译文','Refinement unavailable. Live translation kept.'));
+  }finally{
+    target.refining=false;
+    updateCaptions(target);
+  }
+}
+
 function selectNote(id){
   if(!id||session?.id===id)return;
   leaveLecture();
@@ -158,7 +359,10 @@ function selectNote(id){
     const target={id,key,demo,clips:[],end:demo?60:0,loading:true,paused:false};
     sessions.set(key,target);
     localStore('readonly',store=>store.index('note').getAll(key)).then(takes=>{
-      for(const take of takes.sort((a,b)=>a.created-b.created))attachTake(target,take);
+      for(const take of takes.sort((a,b)=>a.created-b.created)){
+        const part=attachTake(target,take);
+        if(take.transcript?.state==='pending')recoverSpeech(target,part);
+      }
     }).catch(()=>{
       if(session===target)notify(t('无法读取本机录音，请检查浏览器存储权限。','Check browser storage access to load your recordings.'),6500);
     }).finally(()=>{
@@ -209,7 +413,7 @@ async function startCapture(){
     return;
   }
   audio.pause();
-  const task={target:session,start:duration(),state:'waiting',chunks:[],levels:[]};
+  const task={target:session,start:duration(),state:'waiting',chunks:[],levels:[],transcript:{rows:[],state:'pending'}};
   recording=task;
   renderTop();
   renderPlayer();
@@ -238,10 +442,13 @@ async function startCapture(){
     // The meter observes the microphone without routing it to the speakers.
     try {
       task.context=new AudioContext();
+      task.context.resume().catch(()=>{task.offline=true;});
       task.analyser=task.context.createAnalyser();
-      task.context.createMediaStreamSource(input).connect(task.analyser);
+      const source=task.context.createMediaStreamSource(input);
+      source.connect(task.analyser);
       task.samples=new Uint8Array(task.analyser.fftSize);
-    } catch { task.analyser=null; }
+      startSpeech(task,source);
+    } catch { task.offline=true; }
     timer=setInterval(()=>{
       if(task.analyser){
         task.analyser.getByteTimeDomainData(task.samples);
@@ -254,7 +461,7 @@ async function startCapture(){
       drawWave();
     },150);
     updateLecture();
-    notify(t('录音中 · 仅保存在本机浏览器','Recording · Saved in this browser only'));
+    notify(t('录音中 · 本机生成双语字幕','Recording · Local bilingual captions'));
   } catch(err){
     task.input?.getTracks().forEach(track=>track.stop());
     if(task===recording){
@@ -275,6 +482,8 @@ function stopCapture(pause){
   task.seconds=livePosition()-task.start;
   task.pause=pause;
   task.state='saving';
+  task.segmenter?.flush();
+  task.node?.port.close();
   clearInterval(timer);
   if(task.recorder.state!=='inactive')task.recorder.stop();
   task.input.getTracks().forEach(track=>track.stop());
@@ -287,7 +496,7 @@ async function finalizeTake(task){
   const blob=new Blob(task.chunks,{type:task.chunks[0]?.type||task.recorder.mimeType});
   let message=t('没有收到音频，请再试一次。','No audio captured. Try again.');
   if(blob.size&&task.seconds>.05){
-    const take={id:crypto.randomUUID(),note:target.key,created:Date.now(),seconds:task.seconds,blob,levels:task.levels};
+    const take={id:crypto.randomUUID(),note:target.key,created:Date.now(),seconds:task.seconds,blob,levels:task.levels,transcript:task.transcript};
     const part=attachTake(target,take);
     target.paused=task.pause;
     try{
@@ -298,6 +507,7 @@ async function finalizeTake(task){
       part.volatile=true;
       message=t('本机保存失败，请在关闭前下载录音。','Could not save. Download this take before closing.');
     }
+    finishSpeech(task,part);
     if(task.interrupted)message=t('录音中断，已保留收到的音频。','Recording interrupted. Available audio retained.');
   }
   if(recording===task)recording=null;
@@ -370,7 +580,7 @@ function renderTop(){
       ${capturing()?`<time>${time(pos)}</time>`:''}
       ${microphoneControls()}
       ${!busy()&&session?.paused?button('endPaused',t('结束','End'),'stop','end-mic',t('结束录音','Finish recording')):
-        !busy()&&isDemo()?button('phase',refined?t('返回课堂','Back to class'):t('课后精翻','Refined'),refined?'left':'refine','phase'):''}
+        !busy()&&(isDemo()||clips().length)?button('phase',refined?t('返回课堂','Back to class'):t('课后精翻','Refined'),refined?'left':'refine','phase'):''}
     </div>`;
   for(const item of controls.querySelectorAll('nav button')){
     item.setAttribute('aria-pressed',String(item.dataset.act==='view:'+view));
@@ -405,10 +615,10 @@ function langLabel(){
 }
 function renderTabs(){
   $('#tabs').innerHTML=[
-    ['captions',!isDemo()?t('录音片段','Recordings'):refined?t('课后精翻','Refined'):t('实时字幕','Live captions')],
+    ['captions',refined?t('课后精翻','Refined'):t('实时字幕','Live captions')],
     ['marks',t('标记','Marks')+' '+marks.length],...(isDemo()?[['terms',t('课件术语','Glossary')]]:[])
   ].map(([id,name])=>button('tab:'+id,name,'',tab===id?'selected':'')).join('')+
-    (!isDemo()?'':tab==='terms'?button('context',context?t('已参考','On'):t('未参考','Off'),context?'check':'','dropdown'):
+    (tab==='terms'?button('context',context?t('已参考','On'):t('未参考','Off'),context?'check':'','dropdown'):
     button('language',langLabel(),'down','dropdown'));
 }
 const stream=$('#stream');
@@ -431,19 +641,42 @@ function transcript(i){
 function stamp(at,svg=''){
   return `<button class="stamp" data-act="jump:${at}" title="${t('回听','Replay')}">${time(at)}${svg}</button>`;
 }
+function escaped(text){
+  return text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+}
+function bilingual(row){
+  const translation=refined&&row.refined||row.translation;
+  return (language==='translation'?'':`<div class="original">${escaped(row.text)}</div>`)+
+    (language==='original'?'':`<div class="translation">${escaped(translation)}</div>`);
+}
 function recordedRows(){
-  const savedRows=clips().map((part,i)=>{
-    const format=part.blob.type.includes('mp4')?'m4a':part.blob.type.includes('ogg')?'ogg':'webm';
-    return `<div class="cue take" data-act="jump:${part.start}">
-        ${stamp(part.start,icon('play',13))}
-        <div><b>${t('本机录音','Local audio')} ${i+1}</b> · ${time(part.seconds)}
-        <a download="lecture-${i+1}.${format}" href="${part.url}">${t('下载','Download')}</a>
-        <small>${part.volatile?t('未能保存，请下载后再关闭','Download before closing'):
-          t('仅保存在此浏览器，暂无转写','Stored in this browser · No transcript')}</small></div>
-      </div>`;
-  }).join('');
-  if(capturing())return savedRows+`<div class="cue take">${stamp(recording.start)}<div><b>${t('正在录音','Recording')}</b><small>${t('仅录制声音，暂停或结束后可回听。','Audio only. Pause or finish to listen.')}</small></div></div>`;
-  return savedRows||(!isDemo()?`<p class="empty">${t('点击「开始录音」，声音仅保存在本机浏览器。','Start recording to save audio in this browser.')}</p>`:'');
+  const parts=capturing()?[...clips(),recording]:clips();
+  return parts.map((part,i)=>{
+    const live=part===recording;
+    const {rows=[],state}=part.transcript||{};
+    const lines=part.draft?[...rows,part.draft]:rows;
+    let status='',action='';
+    if(!live){
+      const format=part.blob.type.includes('mp4')?'m4a':part.blob.type.includes('ogg')?'ogg':'webm';
+      action=`<a download="lecture-${i+1}.${format}" href="${part.url}">${t('下载','Download')}</a>`;
+      if(!state||state==='failed'){
+        status=t('字幕未完成','Captions incomplete');
+        action=button('recover:'+i,t('补转字幕','Transcribe'))+action;
+      }else if(state==='pending')status=t('正在整理字幕…','Finalizing…');
+      else if(!lines.length)status=t('未识别到清晰语音','No clear speech');
+      else if(refined&&rows.some(row=>!row.refined))status=session.refining?t('精翻中…','Refining…'):t('实时译文','Live translation');
+      if(part.volatile)status=t('未保存，请下载','Unsaved · Download now');
+    }else if(part.offline)status=t('字幕暂不可用，录音继续','Captions unavailable · Still recording');
+    else if(!lines.length)status=t('聆听中…','Listening…');
+    const head=`<div class="take">${stamp(part.start,live?'':icon('play',13))}
+      <span>${live?t('正在录音','Recording'):t('本机录音','Local audio')+' '+(i+1)}</span>
+      <small role="status">${status}</small>${action}</div>`;
+    return head+lines.map(row=>{
+      const at=part.start+row.at;
+      return `<div class="cue local-line${row===part.draft?' interim':''}" data-at="${at}" data-act="jump:${at}">
+        ${stamp(at)}<div>${bilingual(row)}</div></div>`;
+    }).join('');
+  }).join('')||(!isDemo()?`<p class="empty">${t('点击「开始录音」，在本机生成双语字幕。','Start recording for bilingual captions on this Mac.')}</p>`:'');
 }
 function renderStream(){
   renderTabs();
@@ -456,7 +689,11 @@ function renderStream(){
   }else if(tab==='marks'){
     stream.innerHTML=`<div class="marks ${language}">${marks.length?marks.map(({at,kind},idx)=>{
       const i=indexAt(at);
-      if(!isDemo()||at>=60)return `<section><div>${icon(kind,16)}<b>${kind==='star'?t('重点','Key point'):t('没听懂','Question')}</b>${stamp(at,icon('play',13))}${button('delete:'+idx,'','x','',t('删除标记','Remove mark'))}</div>${t('本机录音','Local recording')}</section>`;
+      if(!isDemo()||at>=60){
+        const part=clipAt(at);
+        const row=part?.transcript?.rows.findLast(line=>part.start+line.at<=at+.04);
+        return `<section><div>${icon(kind,16)}<b>${kind==='star'?t('重点','Key point'):t('没听懂','Question')}</b>${stamp(at,icon('play',13))}${button('delete:'+idx,'','x','',t('删除标记','Remove mark'))}</div>${row?bilingual(row):t('本机录音','Local recording')}</section>`;
+      }
       return `<section><div>${icon(kind,16,kind==='star')}<b>${kind==='star'?t('重点','Key point'):t('没听懂','Question')}</b>
         ${stamp(at,icon('play',13))}${button('delete:'+idx,'','x','',t('删除标记','Remove mark'))}</div>
         ${transcript(i)}
@@ -478,10 +715,19 @@ function renderStream(){
 }
 function syncCue(){
   if(tab!=='captions'){ $('#follow').hidden=true; return; }
-  panel.querySelectorAll('.cue').forEach((el,i)=>{
-    el.hidden=!el.classList.contains('take')&&!refined&&i>indexAt(frontier);
+  panel.querySelectorAll('.cue[data-line]').forEach((el,i)=>{
+    el.hidden=!refined&&i>indexAt(frontier);
     el.classList.toggle('current',cue===i);
   });
+  const lines=[...panel.querySelectorAll('.local-line')];
+  const at=capturing()?recording.start:clipAt(pos)?.start;
+  const current=lines.findLast(el=>Number(el.dataset.at)>=at&&Number(el.dataset.at)<=pos+.025);
+  for(const el of lines)el.classList.toggle('current',el===current);
+  if(autoFollow&&capturing()&&!current)stream.scrollTop=stream.scrollHeight;
+  if(autoFollow&&!capturing()&&at!=null&&!current){
+    const head=panel.querySelectorAll('.take')[clips().indexOf(clipAt(pos))];
+    if(head)stream.scrollTop=head.offsetTop-10;
+  }
   if(autoFollow && $('.current') && stream.clientHeight){
     const row=$('.current');
     const available=stream.clientHeight-row.offsetHeight;
@@ -537,6 +783,7 @@ function playState(){
   $('#status').textContent=live?t('录音中','Recording'):session?.paused&&audio.paused?t('录音已暂停','Paused'):
     clips().length?t('课堂回听','Playback'):isDemo()?t('录音演示','Demo audio'):t('尚未录音','No recording');
 }
+let currentLine;
 function tick(){
   if(!$('#now'))return;
   $('#seek').max=extent();
@@ -551,7 +798,9 @@ function tick(){
   tint();
   const next=indexAt(pos);
   frontier=Math.max(frontier,pos);
-  if(cue!==next){cue=next;syncCue();}
+  const part=clipAt(pos);
+  const line=part?.transcript?.rows.findLast(row=>part.start+row.at<=pos+.025);
+  if(cue!==next||line!==currentLine){cue=next;currentLine=line;syncCue();}
 }
 let activePart;
 function play(){
@@ -624,7 +873,8 @@ function phase(after){
   renderTop();
   renderPlayer();
   renderStream();
-  notify(after?t('课后精翻 · 完整示例','Refined translation · Full sample'):t('已返回实时字幕','Live captions'));
+  if(after&&clips().length)enqueue(session,refineSpeech.bind(null,session));
+  else notify(after?t('课后精翻 · 完整示例','Refined translation · Full sample'):t('已返回实时字幕','Live captions'));
 }
 function view(name){
   dock.dataset.view=name;
@@ -667,6 +917,7 @@ document.addEventListener('click',e=>{
   const n=Number(arg);
   if(busy()&&['jump','phase','play','rate'].includes(act))return notify(t('请先暂停录音再回听','Pause recording before playback'));
   switch(act){
+    case 'recover':if(clips()[n])recoverSpeech(session,clips()[n]);break;
     case 'capture':void startCapture();break;
     case 'pauseMic':stopCapture(true);break;
     case 'stopMic':stopCapture(false);break;

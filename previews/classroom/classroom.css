@@ -155,7 +155,13 @@ footer { height:70px; padding:0 10px; background:transparent; border-top:1px sol
 #actions [data-act=stopMic] svg { fill:currentColor }
 #toast { max-width:94%; white-space:normal; width:max-content; text-align:center }
 .take small,.empty { display:block; font-size:12px; color:var(--muted); margin:5px 0; line-height:1.6 }
-.take a { float:right; font-size:12px; color:var(--ink); text-underline-offset:3px }
+.take { display:flex; flex-wrap:wrap; align-items:center; gap:4px 9px; padding:8px 13px 3px; font-size:12px; color:var(--dim) }
+.take .stamp { flex-direction:row; min-width:58px; justify-content:start; gap:3px }
+.take small { flex:1; min-width:0; margin:0 }
+.take button:not(.stamp),.take a { font-size:12px; color:var(--ink); text-underline-offset:3px }
+.take button:not(.stamp) { text-decoration:underline; min-height:26px; padding:0 }
+.local-line { overflow-wrap:anywhere }
+.local-line.interim .translation { color:var(--muted) }
 .empty { padding:12px }
 @container lecture (max-width:550px) {
   #actions .finish svg { display:none }

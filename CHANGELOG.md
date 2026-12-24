@@ -1,5 +1,10 @@
 # Changelog
 
+## Public status site (unreleased)
+
+- Add an independent, bilingual status page for StudyBridge production with 30-second checks, uptime and latency history, incident timelines and scheduled maintenance notices.
+- Accept private, rate-limited visitor reports without requiring a StudyBridge account. See [status operations](status/README.md).
+
 ## 1.41.1 — 2026-12-14 — Restore the approved location for reply sources
 
 - PATCH from AWS 1.41.0 (`cebaeaf`). Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.

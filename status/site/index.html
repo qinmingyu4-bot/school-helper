@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="description" content="StudyBridge 正式服的当前可用性、响应时间与历史事件。" />
+    <title>服务状态 · StudyBridge</title>
+    <link rel="icon" href="/brand/icon-monochrome.svg" />
+    <link rel="stylesheet" href="/typography.css" />
+    <link rel="stylesheet" href="/status.css" />
+    <script defer src="/status.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <a class="brand" href="https://studybridge.ink/"
+          ><img src="/brand/book-bridge-monochrome.svg" width="39" height="24" alt="" />StudyBridge</a
+        >
+        <span class="word" data-en="Status">服务状态</span>
+        <nav>
+          <button id="language"><i data-icon="globe"></i><span data-en="中文">EN</span></button>
+          <button id="mode" aria-label="切换明暗模式"></button>
+          <button class="primary" id="feedback">
+            <i data-icon="message"></i><span data-en="Report an issue">反馈问题</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="hero" data-state="unknown">
+        <img class="landscape" src="/bridge.svg" alt="" />
+        <div class="summary">
+          <h1>
+            <i id="signal" data-icon="clock"></i
+            ><span aria-live="polite" id="headline">正在检查服务状态</span>
+          </h1>
+          <div class="updated">
+            <span id="updated"></span><button id="refresh"><i data-icon="refresh"></i></button>
+          </div>
+        </div>
+      </section>
+      <div id="notices"></div>
+      <section class="toolbar">
+        <div id="tabs">
+          <button data-tab="overview" aria-pressed="true">
+            <i data-icon="grid"></i><span data-en="Overview">运行概览</span>
+          </button>
+          <button data-tab="response" aria-pressed="false">
+            <i data-icon="activity"></i><span data-en="Response time">响应时间</span>
+          </button>
+          <button data-tab="history" aria-pressed="false">
+            <i data-icon="history"></i><span data-en="Incidents">事件记录</span>
+          </button>
+        </div>
+        <label id="period"
+          ><i data-icon="calendar"></i
+          ><select id="range">
+            <option value="live" data-en="Last 30 minutes">近 30 分钟</option>
+            <option value="day" data-en="Last 24 hours">近 24 小时</option>
+            <option value="week" data-en="Last 7 days">近 7 天</option>
+            <option value="month" data-en="Last 30 days">近 30 天</option>
+            <option value="quarter" data-en="Last 90 days">近 90 天</option>
+          </select></label
+        >
+      </section>
+      <div id="error" role="alert" hidden></div>
+      <section id="panel" aria-label="监测数据"></section>
+      <section id="events"></section>
+    </main>
+    <footer class="wrap">
+      <a href="https://studybridge.ink/">© StudyBridge</a
+      ><button id="about" data-en="How we monitor">监测说明</button
+      ><button id="contact" data-en="Report an issue">反馈问题</button>
+    </footer>
+    <dialog id="modal" aria-labelledby="dialogTitle">
+      <div class="title">
+        <h2 id="dialogTitle"></h2>
+        <button id="close"><i data-icon="x"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <div id="tip" role="tooltip" hidden></div>
+  </body>
+</html>

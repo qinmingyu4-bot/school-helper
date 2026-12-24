@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Classroom note titles
+
+- Name a new notebook directly in the course header or start writing immediately and keep its automatic name. Rename existing notebooks in place. The list and PDF export use the saved title. Imported material names stay unchanged.
+
 ## 1.41.1 — 2026-12-14 — Restore the approved location for reply sources
 
 - PATCH from AWS 1.41.0 (`cebaeaf`). Move the existing AI reply sources switch from About to Personalization alongside dark mode, as accepted in beta. Preserve saved preferences and the feature inventory.

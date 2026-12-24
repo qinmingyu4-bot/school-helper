@@ -376,6 +376,7 @@
       rememberNotebook(result.document,job.courseId);
       if(creatingBlank!==job) return;
       creatingBlank=null;
+      if(result.reused) showDocuments(courseDocuments.get(course));
       if(!dirty) status(t('已保存到云端','Saved to cloud'));
       syncControls();
     }).catch(()=>{
@@ -385,6 +386,104 @@
       throw Error(message);
     });
     return job.promise;
+  }
+  let titleEdit;
+  function syncTitle() {
+    if(titleEdit && (titleEdit.host!==host || titleEdit.doc!==doc || titleEdit.course!==course)) titleEdit=null;
+    $('[data-note=rename]').hidden=!pdf?.paperTemplate || Boolean(titleEdit);
+    $('[data-picker-toggle=document]').hidden=Boolean(titleEdit);
+    $('[data-title-form]').hidden=!titleEdit;
+    $('[data-title-message]').hidden=!titleEdit?.failed;
+  }
+  function editTitle(isNew=false) {
+    const option=$('[data-document]').selectedOptions[0];
+    if(!option?.hasAttribute('data-blank') || option.value!==doc) return;
+    closePickers();
+    titleEdit={host,course,doc,epoch,expected:option.textContent};
+    const input=$('[data-title-input]');
+    input.value=isNew?'':titleEdit.expected;
+    $('[data-title-cancel]').textContent=isNew?t('跳过','Skip'):t('取消','Cancel');
+    setTitleSaving(false);
+    syncTitle();
+    // Leave the whole sheet available for a stylus without opening a virtual keyboard.
+    if(!isNew || !matchMedia('(pointer: coarse)').matches) {
+      input.focus({preventScroll:true});
+      input.select();
+    }
+  }
+  function closeTitle() {
+    const restore=$('[data-title-form]').contains(document.activeElement);
+    titleEdit=null;
+    syncTitle();
+    if(restore) $('[data-note=rename]').focus({preventScroll:true});
+  }
+  function setTitleSaving(saving) {
+    $('[data-title-input]').readOnly=saving;
+    $('[data-title-cancel]').disabled=saving;
+    const button=$('[data-title-submit]');
+    button.disabled=saving;
+    button.textContent=saving?t('保存中…','Saving…'):t('完成','Done');
+  }
+  function commitTitle() {
+    const edit=titleEdit;
+    if(!edit || edit.saving) return;
+    const title=$('[data-title-input]').value.trim();
+    if(!title || title===edit.expected) return closeTitle();
+    edit.failed=false;
+    edit.saving=writeTitle(edit,title);
+    syncTitle();
+    setTitleSaving(true);
+  }
+  async function writeTitle(edit,title) {
+    try {
+      // A new sheet is writable before its idempotent creation has been acknowledged.
+      if(creatingBlank) await confirmBlank(creatingBlank);
+      if(edit.epoch!==epoch) return;
+      const result=await ctx.api(`/api/courses/${encodeURIComponent(edit.course)}/note-title/${encodeURIComponent(edit.doc)}`,
+        {method:'PUT',body:{title,expected:edit.expected},signal:AbortSignal.timeout(15000)});
+      if(edit.epoch!==epoch) return;
+      const record=courseDocuments.get(edit.course)?.find(d=>d.id===edit.doc);
+      if(record) rememberNotebook({...record,title:result.title},edit.course);
+      if(edit.course===course) {
+        const option=Array.from($('[data-document]').options).find(o=>o.value===edit.doc);
+        if(option) option.textContent=result.title;
+        syncPickers($('#note-document-menu').hidden ? undefined : 'document');
+      }
+      if(titleEdit===edit) closeTitle();
+    } catch(error) {
+      if(titleEdit!==edit || edit.course!==course || edit.doc!==doc) return;
+      if(error.status===409) {
+        await listDocuments({quiet:true}).catch(()=>{});
+        if(titleEdit!==edit) return;
+        closeTitle();
+        status(t('笔记名称已在其他设备上更改，请核对后再改名。','The notebook changed on another device. Check its name before renaming.'));
+        return;
+      }
+      edit.saving=null;
+      edit.failed=true;
+      setTitleSaving(false);
+      syncTitle();
+    }
+  }
+  function bindTitle() {
+    const form=$('[data-title-form]');
+    form.addEventListener('submit',event=>{event.preventDefault();commitTitle();});
+    // Some browsers blur the field before a click without focusing the button.
+    form.addEventListener('pointerdown',event=>{if(event.target.closest('button')) event.preventDefault();});
+    $('[data-title-cancel]').addEventListener('click',closeTitle);
+    form.addEventListener('focusout',event=>{
+      if(!form.contains(event.relatedTarget) && !titleEdit?.failed) commitTitle();
+    });
+    form.addEventListener('keydown',event=>{
+      event.stopPropagation();
+      if(event.key==='Escape' && !event.isComposing && !titleEdit?.saving) {
+        event.preventDefault();
+        closeTitle();
+      }
+    });
+    host.addEventListener('pointerdown',event=>{
+      if(titleEdit && !titleEdit.failed && !form.contains(event.target) && !form.contains(document.activeElement)) commitTitle();
+    });
   }
   const paperNames={
     plain:['白纸','Plain'],ruled:['横线','Ruled'],grid:['方格','Grid'],
@@ -469,6 +568,7 @@
       void save().catch(()=>{});
     }
     await showPendingBlank(record,false);
+    if(token===epoch && doc===record.id) editTitle(true);
   }
   async function showPendingBlank(record,restore) {
     localBlankRecords().set(record.id,record);
@@ -553,6 +653,7 @@
     $('[data-note=new-blank]').disabled=busy || Boolean(creatingBlank?.promise && !dirty) || !$('[data-course]').value;
     $('[data-note=paper-new]').disabled=$('[data-note=new-blank]').disabled;
     $('[data-note=paper-change]').hidden=!pdf?.paperTemplate;
+    syncTitle();
     $('[data-note=study]').disabled=busy || !$('[data-course]').value;
     $('[data-picker-toggle="document"]').disabled=busy || $('[data-document]').options.length<2;
     $('[data-ink-palette]').disabled=busy || !['pen','highlight','text'].includes(mode);
@@ -565,7 +666,7 @@
     try {
       status(t('正在准备完整 PDF…','Preparing the complete PDF…'));
       // A save conflict must not prevent taking a copy of the student's own draft.
-      await save().catch(()=>{});check();
+      await Promise.all([save().catch(()=>{}),titleEdit?.saving]);check();
       const saved=await ctx.api(`/api/courses/${job.course}/notes/${job.doc}?all=true`);check();
       const pages=new Map(saved.pages.map(p=>[p.page,p]));
       let includesDraft=dirty;
@@ -833,6 +934,7 @@
           $(`[data-picker-toggle="${key}"]`).focus();
           select.dispatchEvent(new Event('change',{bubbles:true})); return;
         }
+        if(action==='rename'){editTitle();return;}
         if(action==='paper-new' || action==='paper-change'){showPaperDialog(action==='paper-change');return;}
         // Disabling a focused toolbar button can move keyboard focus to the document body.
         if ((button.dataset.mode || ['undo','redo','save','ink-delete','sticky-delete','sticky-text'].includes(action)) && pdf) {
@@ -921,7 +1023,7 @@
       } catch(e) { if(epoch===operationEpoch)status(e.message); } finally {if(locked && epoch===operationEpoch){busy=false;paint();}}
     });
     host.addEventListener('change', async event => {
-      const el=event.target; if (busy) return;
+      const el=event.target; if (busy || el.matches('[data-title-input]')) return;
       if(el.matches('[data-upload]')) {
         const file=el.files[0];el.value='';
         if(file)void uploadMaterial(file);return;
@@ -938,6 +1040,7 @@
         if (el.matches('[data-insert-image]') && el.files[0]) await insertPhoto(el.files[0],operationEpoch);
       } catch(e) { if(epoch===operationEpoch)status(e.message); } finally { if(epoch===operationEpoch) { busy=false; if (el.matches('[data-upload],[data-insert-image]')) { el.value=''; el.disabled=false; } syncControls(); paint(); } }
     });
+    bindTitle();
     bindPaperWheel($('.note-scroll'));
     const svg=$('svg.note-ink'); let pointer,gesture,last,initial,pan,stickyStart,stickyOrigin,stickyStroke,resizeDirection;
     function insertStickyCopy(source) {
@@ -1187,8 +1290,16 @@
       options[next]?.focus();
     });
   }
+  function titleControls() {
+    return `<button type="button" data-note="rename" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l3 3M2 14l3.5-.8L14 4.7a1.5 1.5 0 0 0 0-2.1l-.6-.6a1.5 1.5 0 0 0-2.1 0l-8.5 8.5Z"/></svg>${t('重命名','Rename')}</button>
+      <form data-title-form hidden>
+        <input data-title-input type="text" maxlength="160" autocomplete="off" enterkeyhint="done" aria-label="${t('笔记名称','Notebook name')}" placeholder="${t('输入笔记名称（可选）','Notebook name (optional)')}">
+        <button data-title-cancel type="button"></button>
+        <button data-title-submit type="submit">${t('完成','Done')}</button>
+      </form>`;
+  }
   function picker(key, label, placeholder) {
-    return `<div class="note-field" data-picker="${key}"><span class="note-field-label">${label}</span><button type="button" class="note-picker-trigger" data-picker-toggle="${key}" aria-haspopup="${key==='course'?'dialog':'listbox'}" aria-expanded="false" aria-controls="note-${key}-menu" aria-label="${label}"><span>${placeholder}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6 3 3 3-3"/></svg></button><select data-${key} hidden tabindex="-1" aria-hidden="true"><option value="">${placeholder}</option></select><div id="note-${key}-menu" class="note-picker-menu" role="${key==='course'?'dialog':'listbox'}" aria-label="${label}" hidden></div></div>`;
+    return `<div class="note-field" data-picker="${key}"><span class="note-field-label">${label}</span><button type="button" class="note-picker-trigger" data-picker-toggle="${key}" aria-haspopup="${key==='course'?'dialog':'listbox'}" aria-expanded="false" aria-controls="note-${key}-menu" aria-label="${label}"><span>${placeholder}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6 3 3 3-3"/></svg></button><select data-${key} hidden tabindex="-1" aria-hidden="true"><option value="">${placeholder}</option></select>${key==='document'?titleControls():''}<div id="note-${key}-menu" class="note-picker-menu" role="${key==='course'?'dialog':'listbox'}" aria-label="${label}" hidden></div></div>`;
   }
   function closePickers() {
     if (!host) return;
@@ -1258,6 +1369,7 @@
       ).join('')}</div>`
     ).join('')}<label class="note-custom-ink" title="${customColor}"><span aria-hidden="true">+</span><input type="color" data-color aria-label="${customColor}"></label></fieldset>`;
     host.innerHTML=`<div class="note-picker"><div class="note-location">${picker('course',t('课程','Course'),t('选择课程','Choose a course'))}${picker('document',t('课程内容','Course content'),documentPlaceholder())}</div><div class="note-picker-actions"><span class="note-create-paper">${button('new-blank','新建空白笔记','New blank note')}<button type="button" data-note="paper-new" aria-haspopup="dialog">${t('模板','Paper')}<span class="note-paper-value"> · <span data-new-paper-name>${t(...paperNames[preferredPaper()])}</span></span> ▾</button></span><label class="note-upload"><span aria-hidden="true">＋</span>${t('导入文件','Import file')}<input data-upload aria-label="${t('导入课件、文档、PDF 或图片','Import slides, a document, PDF or image')}" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg"></label>${button('study','在学习区查看','View in Study')}</div></div>
+    <p data-title-message role="alert" hidden>${t('笔记名称未保存，请点「完成」重试。','Name not saved. Select Done to retry.')}</p>
     <div data-imports class="note-import-list" aria-live="polite" hidden></div><p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['lasso','套索','Lasso'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<button type="button" data-note="ink-copy" hidden>${t('复制选中笔迹','Duplicate selected ink')}</button><button type="button" data-note="ink-delete" aria-label="${t('删除选中笔迹','Delete selected ink')}" aria-keyshortcuts="Delete Backspace" hidden>${t('删除','Delete')}</button>${palette}<select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
     <div class="note-navigation">${button('pages','页面','Pages')}${button('add-page','添加空白页','Add blank page')}${button('prev','上一页','Previous')}<input type="number" data-page min="1" value="1" aria-label="${t('页码','Page')}"><span data-total></span>${button('next','下一页','Next')}${button('zoom-out','缩小','Zoom out')}${button('zoom-in','放大','Zoom in')}${button('save','保存','Save')}${button('pdf','导出完整 PDF','Export PDF')}<button type="button" data-note="cancel-export" hidden>${t('取消导出','Cancel export')}</button>${button('focus','专注书写','Focus')}<details><summary>${t('更多','More')}</summary>${button('paper-change','更换整本纸张','Change notebook paper')}<a data-download-original download hidden>${t('下载原文件','Download original file')}</a>${button('image','导出当前页图片','Export page image')}${button('backup','导出草稿','Export draft')}${button('reload','重新读取云端','Reload cloud')}</details></div>
     <div class="note-pages-work"><nav data-page-list hidden aria-label="${t('页面','Pages')}"></nav><div class="note-scroll"><div class="note-sheet"><canvas></canvas><svg class="note-ink" tabindex="0" aria-keyshortcuts="Delete Backspace" xmlns="http://www.w3.org/2000/svg" aria-label="${t('课件标注画布','Annotation canvas')}"></svg></div></div></div>
@@ -1281,7 +1393,7 @@
     if (owner!==ctx.userId) {
       if(exportJob)exportJob.canceled=true;
       thumbnailObserver?.disconnect(); thumbnailSource=null;
-      courseDocuments.clear();documentRequest=null;creatingBlank=null;blankRecords.clear();
+      titleEdit=null;courseDocuments.clear();documentRequest=null;creatingBlank=null;blankRecords.clear();
       clearTimeout(importTimer);importList=[];uploads.clear();importSequence++;
       epoch++; pageWrites.clear(); busy=false; stroke=null;selectedSticky=-1;
       inkColors.pen=inkPalettes.pen[0][0]; inkColors.highlight=inkPalettes.highlight[0][0];

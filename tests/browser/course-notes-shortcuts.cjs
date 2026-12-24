@@ -167,10 +167,16 @@ async function run() {
       window.saved = [];
       return window.StudyBridgeCourseNotes.mount({userId:'fixture',courseId:'demo',courses:[{id:'demo',name:'Demo'}],
         async api(url, opts) {
+          if (url.includes('/note-title/')) {
+            if (opts.body.expected !== window.notebookTitle) throw Object.assign(Error('Stale title'), {status:409});
+            window.notebookTitle = opts.body.title;
+            return { title: window.notebookTitle };
+          }
           if (opts?.method === 'PUT') { window.saved.push(opts.body.items); return {version:window.saved.length}; }
           if (opts?.method === 'POST') {
+            window.notebookTitle=opts.body.title;
             const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['fixture','demo',opts.body.requestId])));
-            return {document:{id:'doc_blank_'+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join(''),title:'Blank',blankNote:true,sourcePageCount:1}};
+            return {document:{id:'doc_blank_'+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join(''),title:opts.body.title,blankNote:true,sourcePageCount:1}};
           }
           if (url.endsWith('?all=true')) return {pages:[{page:1,items:window.saved.at(-1) || []}]};
           if (url.includes('/notes/')) return {version:window.saved.length,items:window.saved.at(-1) || []};
@@ -178,6 +184,23 @@ async function run() {
         }});
     });
     await page.locator('[data-note=new-blank]').click();
+    const title = page.getByRole('textbox', {name:'Notebook name'});
+    const rename = page.getByRole('button', {name:'Rename', exact:true});
+    const current = page.locator('[data-picker-toggle=document] span');
+    await title.fill('  Week 1 & <review>  ');
+    await title.press('Enter');
+    await rename.waitFor();
+    assert.equal(await current.textContent(), 'Week 1 & <review>');
+    await rename.click();
+    await title.fill('Discard this edit');
+    await title.press('Escape');
+    assert.equal(await current.textContent(), 'Week 1 & <review>');
+    await rename.click();
+    await title.fill('Lecture 1');
+    await page.locator('[data-title-submit]').click();
+    await rename.waitFor();
+    assert.equal(await current.textContent(), 'Lecture 1');
+    assert.equal(await page.evaluate(() => window.saved.length), 0);
     const paper=page.locator('svg.note-ink');
     await paper.evaluate(el=>el.closest('.note-scroll').scrollIntoView({block:'center'}));
     const drawPath=async points=>{
@@ -330,6 +353,7 @@ async function run() {
     const pdfDownload=page.waitForEvent('download');
     await page.locator('[data-note=pdf]').click();
     const pdfFile=await pdfDownload;
+    assert.equal(pdfFile.suggestedFilename(),'Lecture 1-notes.pdf');
     const exported=await require('pdf-lib').PDFDocument.load(await require('node:fs/promises').readFile(await pdfFile.path()));
     assert.equal(exported.getPageCount(),1);
     assert.ok(exported.getPages()[0].node.Resources().lookup(require('pdf-lib').PDFName.of('XObject')).keys().length>0);

@@ -4057,6 +4057,12 @@ if (directMessageMatch && method === "POST") {
       return res.end(bytes);
     }
 
+    if(child==="note-title" && childId && method==="PUT") {
+      const body=await readJson(req,4096);
+      const updated=await require("./lib/course-notes").create(db).setTitle(user.id,courseId,childId,body?.title,body?.expected);
+      return sendJson(res,200,{title:updated.title});
+    }
+
     if(child==="note-paper" && childId && method==="PUT") {
       const body=await readJson(req,2048);
       const updated=await require("./lib/course-notes").create(db).setPaper(user.id,courseId,childId,body?.paperTemplate,body?.expected);

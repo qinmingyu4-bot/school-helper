@@ -6,6 +6,10 @@ The owner's standing preference is a simple, restrained interface that matches
 StudyBridge's existing approved style. Apply this to future modules, pages,
 components and design proposals without requiring the owner to repeat it.
 
+- Default all StudyBridge designs to black, white and neutral grays. Use
+  typography, spacing, line weight and shape for hierarchy. Avoid green or
+  mint as a default accent, including in charts, illustrations and controls.
+  Preserve explicit user choices of palette and light or dark mode.
 - Use the current product as the visual baseline. Before designing a new module,
   inspect the relevant existing page and shared styles rather than inventing a
   separate visual identity. A discussion demo is not an approved replacement for

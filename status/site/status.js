@@ -293,7 +293,11 @@ function response() {
   const firstReading = data.bins.findIndex((_, i) => rows.some((r) => r.bars[i][1]));
   const offset = Math.max(0, Math.min(firstReading, data.bins.length - 5));
   const length = data.bins.length - offset;
-  const colors = ["var(--ok)", "var(--blue)", "var(--purple)"];
+  const strokes = [
+    'stroke="var(--ink)"',
+    'stroke="var(--series-secondary)" stroke-dasharray="7 4"',
+    'stroke="var(--series-tertiary)" stroke-dasharray="1 4" stroke-linecap="round"',
+  ];
   const max = Math.max(500, ...rows.flatMap((r) => r.bars.map((b) => b[1] || 0)));
   const unit = Math.ceil(max / 400) * 100,
     x = (i) => (800 * (i - offset)) / (length - 1);
@@ -308,30 +312,19 @@ function response() {
       if (!b[1]) return;
       const y = 200 - (50 * b[1]) / unit;
       coords += (r.bars[i - 1]?.[1] ? "L" : "M") + x(i) + "," + y;
-      points += '<circle cx="' + x(i) + '" cy="' + y + '" r="3" fill="' + colors[j] + '"/>';
+      // Show individual measurements even when a series has a gap on both sides.
+      if (!r.bars[i - 1]?.[1] && !r.bars[i + 1]?.[1]) {
+        points += `<circle cx="${x(i)}" cy="${y}" r="3" fill="var(--bg)" stroke-width="2" ${strokes[j]} stroke-dashoffset="0" vector-effect="non-scaling-stroke"/>`;
+      }
     });
-    lines +=
-      '<path d="' +
-      coords +
-      '" fill="none" stroke="' +
-      colors[j] +
-      '" stroke-width="2" vector-effect="non-scaling-stroke"/>' +
-      points;
+    lines += `<path d="${coords}" fill="none" ${strokes[j]} stroke-width="2" vector-effect="non-scaling-stroke"/>${points}`;
   });
   const keys = rows
     .map(
-      (r, j) =>
-        '<button class="key" data-series="' +
-        r.key +
-        '" aria-pressed="' +
-        !muted.has(r.key) +
-        '"><svg width="9" height="9" aria-hidden="true"><circle cx="4.5" cy="4.5" r="4.5" fill="' +
-        colors[j] +
-        '"/></svg>' +
-        nameOf(r.key) +
-        "<strong>" +
-        ms(r.average) +
-        "</strong></button>",
+      (r, j) => `<button class="key" data-series="${r.key}" aria-pressed="${!muted.has(r.key)}">
+        <svg viewBox="0 0 24 10" aria-hidden="true"><path d="M1 5H23" ${strokes[j]} stroke-width="2"/></svg>
+        ${nameOf(r.key)}<strong>${ms(r.average)}</strong>
+      </button>`,
     )
     .join("");
   const graph =

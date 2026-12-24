@@ -1,39 +1,38 @@
 :root {
   color-scheme: light;
-  --ink: #192524;
-  --muted: #677271;
-  --rule: #e4e9e8;
-  --line: #dce3e1;
   --bg: #fff;
-  --soft: #f7f9f8;
-  --ok: #2fb589;
-  --slow: #e8a443;
-  --down: #db6164;
-  --unknown: #e1e7e6;
-  --primary: #212925;
+  --soft: #fafafa;
+  --ink: #191919;
+  --muted: #686868;
+  --rule: #eaeaea;
+  --line: #dedede;
+  --primary: #191919;
   --on: #fff;
-  --good: #12805f;
-  --light: #e4f7f0;
-  --blue: #608dd8;
-  --purple: #9674cc;
-  --accent: var(--sb-accent, #23795f);
+  --ok: #424242;
+  --slow: #737373;
+  --down: #111;
+  --unknown: #e6e6e6;
+  --series-secondary: #646464;
+  --series-tertiary: #888;
+  --accent: var(--ink);
+  accent-color: var(--ink);
 }
 :root[data-sb-mode="dark"] {
   color-scheme: dark;
-  --bg: #171c1d;
-  --ink: #eef3f2;
-  --muted: #acb8b6;
-  --line: #394340;
-  --rule: #313a38;
-  --soft: #1e2625;
-  --primary: #eef5f3;
-  --on: #16241f;
-  --unknown: #3d4846;
-  --good: #61d5a9;
-  --light: #1a3930;
-  --accent: #72d8b6;
-  --blue: #88b0ef;
-  --purple: #c0a2ef;
+  --bg: #141414;
+  --soft: #1b1b1b;
+  --ink: #f3f3f3;
+  --muted: #aaa;
+  --line: #383838;
+  --rule: #2d2d2d;
+  --primary: #f3f3f3;
+  --on: #141414;
+  --ok: #c6c6c6;
+  --slow: #aaa;
+  --down: #fff;
+  --unknown: #373737;
+  --series-secondary: #bdbdbd;
+  --series-tertiary: #898989;
 }
 * {
   box-sizing: border-box;
@@ -207,7 +206,7 @@ nav .primary {
   mask-image: linear-gradient(90deg, transparent, black 28%, black 84%, transparent 98%);
 }
 :root[data-sb-mode="dark"] .landscape {
-  filter: brightness(0.72) saturate(0.8);
+  filter: invert(1);
   opacity: 0.84;
   mask-image: linear-gradient(90deg, transparent, black 35%, black 80%, transparent 98%);
 }
@@ -226,17 +225,15 @@ h1 {
 }
 #signal {
   border-radius: 50%;
-  width: 43px;
-  height: 43px;
-  color: white;
-  background: var(--color);
-  box-shadow: 0 0 0 7px color-mix(in srgb, var(--color) 11%, transparent);
-  margin-left: 7px;
+  width: 40px;
+  height: 40px;
+  color: var(--on);
+  background: var(--primary);
 }
 #signal svg {
   width: 25px;
   height: 25px;
-  stroke-width: 2.7;
+  stroke-width: 2.2;
 }
 [data-state="ok"] {
   --color: var(--ok);
@@ -254,7 +251,7 @@ h1 {
   gap: 6px;
   font-size: 13px;
   color: var(--muted);
-  margin: 9px 0 0 65px;
+  margin: 8px 0 0 55px;
 }
 #refresh {
   min-height: 27px;
@@ -393,20 +390,40 @@ textarea {
 .bars {
   display: flex;
   align-items: stretch;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  height: 28px;
+  height: 24px;
   cursor: crosshair;
 }
 .bar {
   flex: 1;
-  border-radius: 2px;
+  border-radius: 1.5px;
   background: var(--color);
   min-width: 0;
 }
 .bar[data-state="unknown"],
 .dot[data-state="unknown"] {
   background: var(--unknown);
+}
+/* A half mark and an exclamation stay legible in monochrome. */
+.bar[data-state="slow"] {
+  background: linear-gradient(to top, var(--slow) 50%, transparent 50%);
+}
+.bar[data-state="down"] {
+  background: linear-gradient(to bottom, var(--down) 60%, transparent 60% 80%, var(--down) 80%);
+}
+.state[data-state="slow"]::before,
+.dot[data-state="slow"] {
+  border: 1px solid var(--slow);
+  background: linear-gradient(to top, var(--slow) 50%, transparent 50%);
+}
+.state[data-state="down"]::before,
+.dot[data-state="down"] {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+.state[data-state="down"] {
+  font-weight: 650;
 }
 .bar.active {
   outline: 2px solid var(--ink);
@@ -479,7 +496,7 @@ h2 {
   border-radius: 13px;
 }
 .empty i {
-  color: var(--good);
+  color: var(--muted);
 }
 small,
 .axis,
@@ -549,6 +566,10 @@ footer button {
   font-weight: 550;
   letter-spacing: -0.6px;
 }
+.key > svg {
+  width: 24px;
+  height: 10px;
+}
 .key[aria-pressed="false"] {
   opacity: 0.5;
 }
@@ -602,14 +623,14 @@ dialog {
   background: var(--bg);
   color: var(--ink);
   border: 0;
-  box-shadow: 0 12px 60px #0a24252b;
+  box-shadow: 0 12px 60px #0002;
   border-radius: 19px;
   width: min(480px, calc(100vw - 28px));
   padding: 26px;
   max-height: 92dvh;
 }
 dialog::backdrop {
-  background: #10222055;
+  background: #0005;
 }
 dialog .title {
   margin-bottom: 12px;
@@ -742,8 +763,6 @@ button:disabled {
   #signal {
     width: 30px;
     height: 30px;
-    margin-left: 4px;
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--color) 12%, transparent);
   }
   #signal svg {
     width: 19px;
@@ -751,7 +770,7 @@ button:disabled {
   }
   .updated {
     font-size: 11px;
-    margin: 3px 0 0 46px;
+    margin: 3px 0 0 42px;
     gap: 2px;
   }
   .toolbar {
@@ -831,6 +850,9 @@ button:disabled {
     font-size: 12px;
     gap: 2px 5px;
   }
+  .key > svg {
+    width: 16px;
+  }
   .key strong {
     grid-column: 1/-1;
   }
@@ -908,17 +930,8 @@ button:disabled {
 #notices {
   overflow-wrap: anywhere;
 }
-#signal {
-  background: #24ad80;
-}
-[data-state="down"] #signal,
-[data-state="unknown"] #signal,
-[data-state="slow"] #signal {
-  background: var(--color);
-}
 .hero[data-state="down"] .landscape,
 .hero[data-state="unknown"] .landscape {
-  filter: saturate(0.25);
   opacity: 0.65;
 }
 :root[lang="en"] h1 {

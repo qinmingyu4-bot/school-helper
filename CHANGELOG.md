@@ -2,6 +2,7 @@
 
 ## Public status site (unreleased)
 
+- Adopt a neutral black-and-white palette in both display modes. Distinguish incident states by shape and response-time series by line pattern.
 - Add an independent, bilingual status page for StudyBridge production with 30-second checks, uptime and latency history, incident timelines and scheduled maintenance notices.
 - Accept private, rate-limited visitor reports without requiring a StudyBridge account. See [status operations](status/README.md).
 

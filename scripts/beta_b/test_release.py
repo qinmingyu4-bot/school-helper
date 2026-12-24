@@ -1,5 +1,6 @@
 """Offline contract and cutover tests using disposable directories only."""
 
+import base64
 import gzip
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import authorize
 import controller
 import gate
+import inventory
 import recovery
 import request
 from transport import source
@@ -51,6 +53,41 @@ class ContractTests(unittest.TestCase):
         ]:
             with self.assertRaises(RuntimeError):
                 gate.contract(dict(REQ, **bad))
+
+    def test_b_snapshot_capacity_and_transfer(self):
+        size = 12 * 1024**2
+        inventory.bound(299, size)
+        for count, total in [(300, size), (20, size + 1), (4, 0)]:
+            with self.assertRaisesRegex(ValueError, "combined bounds"):
+                inventory.bound(count, total)
+        payload = base64.b64encode(os.urandom(size)).decode()
+        raw = json.dumps({"sample": payload}).encode()
+        wire = gzip.compress(raw, 3, mtime=0)
+        line = json.dumps(dict(kind="final", wire=base64.b64encode(wire).decode())).encode() + b"\n"
+        self.assertLess(len(line), inventory.MAX_LINE_BYTES)
+        self.assertEqual(controller.decode_backup(wire)["sample"], payload)
+        with self.assertRaisesRegex(RuntimeError, "Invalid backup size"):
+            controller.decode_backup(bytes(inventory.MAX_WIRE_BYTES + 1))
+        with self.assertRaisesRegex(RuntimeError, "Oversized backup record"):
+            controller.decode_backup(gzip.compress(bytes(inventory.MAX_RECORD_BYTES + 1)))
+
+    def test_only_pinned_unattempted_notifications_may_wait(self):
+        first, second = [dict(id=n, source="automatic", mail=dict(state="queued", attempts=0)) for n in ("a", "b")]
+        pins = [inventory.digest(first), inventory.digest(second)]
+        def count(messages, reviewed=pins):
+            return inventory.reviewed_mail(dict(feedbackIssues=dict(enumerate(messages))), reviewed)
+        self.assertEqual(count([second, first]), 2)
+        self.assertEqual(count([first], pins[:1]), 1)
+        self.assertEqual(count([]), 0)
+        for messages in [[first, first], [dict(first, edited=True)], [first, second, dict(first, id="c")]]:
+            with self.assertRaises(ValueError):
+                count(messages)
+        for change in [dict(attempts=1), dict(lease="claimed")]:
+            unsafe = dict(first, mail=dict(first["mail"], **change))
+            with self.assertRaises(ValueError):
+                count([unsafe], [inventory.digest(unsafe)])
+        with self.assertRaises(ValueError):
+            count([first], [pins[0], pins[0]])
 
     def test_release_programs_compile(self):
         compile(authorize.program(A, REQ), "gate", "exec")

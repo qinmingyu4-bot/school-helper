@@ -4,6 +4,14 @@ import os, stat, re, hashlib, json
 from contextlib import contextmanager
 
 
+# Keep both transports bounded. The snapshot holds base64 file data and
+# metadata, and its compressed form crosses the pipe in a base64 JSON line.
+MAX_SOURCE_BYTES = 12 * 1024**2
+MAX_RECORD_BYTES = 17 * 1024**2
+MAX_WIRE_BYTES = 13 * 1024**2
+MAX_LINE_BYTES = 4 * ((MAX_WIRE_BYTES + 2) // 3) + 128
+
+
 def ensure(condition, why):
     if not condition:
         raise ValueError(why)
@@ -27,8 +35,25 @@ def digest(obj):
     return hashlib.sha256(json.dumps(obj, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
 
 
+def reviewed_mail(state, pins):
+    # B disables feedback delivery. Only individually reviewed, unchanged
+    # notifications may survive a switch. Never learn pins from a live release.
+    ensure(isinstance(pins, list) and 1 <= len(pins) <= 2 and len(set(pins)) == len(pins)
+           and all(re.fullmatch("[a-f0-9]{64}", pin) for pin in pins), "invalid mail pins")
+    remaining = set(pins)
+    for message in state.get("feedbackIssues", {}).values():
+        mail = message.get("mail", {})
+        if mail.get("state") != "queued":
+            continue
+        key = digest(message)
+        ensure(key in remaining and mail.get("attempts") == 0 and "lease" not in mail
+               and message.get("source") == "automatic", "new mail")
+        remaining.remove(key)
+    return len(pins) - len(remaining)
+
+
 def bound(n, b):
-    ensure(4 <= n <= 299 and 0 < b <= 7 * 1024 * 1024, "combined bounds")
+    ensure(4 <= n <= 299 and 0 < b <= MAX_SOURCE_BYTES, "combined bounds")
 
 
 def owner(item, s, service, group, owner_root):
@@ -104,7 +129,7 @@ def inventory(beta, settings, service, group, owner_root, *, expected=None, onfi
             ensure(
                 expected
                 and len(entries) <= expected["files"]
-                and sum(sizes) <= expected["totalBytes"] <= 7 * 1024 * 1024,
+                and sum(sizes) <= expected["totalBytes"] <= MAX_SOURCE_BYTES,
                 "read budget",
             )
             handle = os.open(n, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)

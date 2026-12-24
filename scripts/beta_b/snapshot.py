@@ -41,25 +41,18 @@ def snapshot():
         and all(state["emailIndex"][u["email"]] == u["id"] for u in users.values()),
         "roster",
     )
-    # Only the exact previously reviewed, deferred message can remain queued.
-    mail = [
-        m for m in state.get("feedbackIssues", {}).values() if m.get("mail", {}).get("state") == "queued"
-    ]
-    for m in mail:
-        ensure(
-            digest(m) == args["deferred"] and m["mail"]["attempts"] == 0 and "lease" not in m["mail"],
-            "new mail",
-        )
+    mail_count = reviewed_mail(state, args["deferred"])
     result = subprocess.run(
         [args["node"], "-e", args["checker"]], input=db, capture_output=True, timeout=10, check=True
     )
-    expected = {"feedback": 1} if mail else {}
+    expected = {"feedback": mail_count} if mail_count else {}
     ensure(json.loads(result.stdout) == dict(pending=expected, checkedUsers=2), "pending work")
     time.sleep(1)
     ensure(data == capture(), "unstable snapshot")
     raw = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    ensure(len(raw) <= MAX_RECORD_BYTES, "backup size")
     wire = gzip.compress(raw, 3, mtime=0)
-    ensure(len(raw) <= 12 * 1024**2 and len(wire) <= 7 * 1024**2, "backup size")
+    ensure(len(wire) <= MAX_WIRE_BYTES, "compressed backup size")
     sys.stdout.buffer.write(wire)
 
 

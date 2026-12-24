@@ -2,6 +2,9 @@
 
 ## Private beta B release process · 2026-12-24
 
+- Support full B release snapshots of up to 12 MiB of data and settings. Bound both compressed and decoded transfers and retain the independent restore checks.
+- Verify up to two deferred automatic feedback notifications against distinct, locally reviewed digests. Reject new, changed or duplicate notifications and any in-flight delivery.
+
 - Distinguish the public 503 maintenance response from the Nginx 502 response during a verified cold stop. Keep the normal public probes mandatory before completing the release.
 - Allow open, idle beta pages during deployment. Check for the notification heartbeat separately from uploads and active AI work, then verify the service drains normally.
 

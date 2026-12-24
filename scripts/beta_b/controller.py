@@ -4,6 +4,7 @@ import argparse
 import base64
 import gzip
 import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate import canonical, sha, check, contract, POLICY
+from inventory import MAX_LINE_BYTES, MAX_WIRE_BYTES, MAX_RECORD_BYTES
 from request import REPO, REQUEST, BRANCH, git, plan, fingerprint
 from transport import CONFIG, private, source, connection, status, remote
 import recovery
@@ -148,10 +150,24 @@ def test_candidate(app, req):
         print("B roles, search, weather, storage, ledger, Linux and Nginx passed.")
 
 
+def decode_backup(raw):
+    check(0 < len(raw) <= MAX_WIRE_BYTES, "Invalid backup size")
+    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+        data = stream.read(MAX_RECORD_BYTES + 1)
+    check(len(data) <= MAX_RECORD_BYTES, "Oversized backup record")
+    return json.loads(data)
+
+
 def exchange(job, app=None):
-    private(CONFIG / "sealed-mail.digest")
-    job["deferred"] = (CONFIG / "sealed-mail.digest").read_text().strip()
-    check(re.fullmatch("[a-f0-9]{64}", job["deferred"]), "Invalid deferred-mail pin")
+    job["deferred"] = []
+    for name in ("sealed-mail.digest", "sealed-mail-2.digest"):
+        pin = CONFIG / name
+        if name == "sealed-mail-2.digest" and not os.path.lexists(pin):
+            continue
+        private(pin)
+        digest = pin.read_text().strip()
+        check(re.fullmatch("[a-f0-9]{64}", digest) and digest not in job["deferred"], "Invalid deferred-mail pin")
+        job["deferred"].append(digest)
     payload = canonical(job) + b"\n"
     check(len(payload) < 32 * 1024**2, "Split this large deployment into reviewed B releases")
     slots = {}
@@ -165,10 +181,11 @@ def exchange(job, app=None):
             proc.stdin.flush()
             stages = ["checked"] if app is None else ["pre", "final", "closed", "public", "ready"]
             for stage in stages:
-                line = proc.stdout.readline(11 * 1024**2)
+                line = proc.stdout.readline(MAX_LINE_BYTES)
                 if not line:
                     details = re.findall(rb"line (\d+)", proc.stderr.read())
                     raise RuntimeError("B verification stopped before " + stage + " at " + str(details))
+                check(line.endswith(b"\n"), "Incomplete B release frame")
                 msg = json.loads(line)
                 check(msg["kind"] != "busy", "B has active connections. No cutover attempted.")
                 check(msg["kind"] == stage, "Unexpected release stage")
@@ -180,9 +197,8 @@ def exchange(job, app=None):
                     continue
                 raw = base64.b64decode(msg["wire"], validate=True)
                 if stage in slots:
-                    check(0 < len(raw) <= 7 * 1024**2, "Invalid backup size")
                     probe(True, stopped=stage == "final")
-                    record = json.loads(gzip.decompress(raw))
+                    record = decode_backup(raw)
                     if stage == "pre":
                         first = sha(raw)
                     else:

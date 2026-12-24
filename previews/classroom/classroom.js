@@ -1,9 +1,11 @@
 // The real tools workspace owns the note controls, document model, and page navigation.
-// Only the audio panel lives in the shadow tree. Native note elements are slotted in.
+// Keep the view switch with the course picker. Slot native note elements into the audio panel.
 (() => {
 'use strict';
 const template=document.getElementById('lecture-template');
 const {noteId:notebook}=template.dataset;
+const controls=document.createElement('div');
+controls.className='lecture-controls';
 const dock=document.createElement('div');
 dock.className='lecture-dock';
 dock.dataset.view='split';
@@ -135,11 +137,20 @@ function renderTop(){
   const view=dock.dataset.view;
   const page=Number(document.querySelector('.course-notes [data-page]')?.value);
   const at=pageTimes[page-1];
-  $('#top').innerHTML=`<div class="summary">
-    ${sample()&&at!=null?button('jump:'+at,time(at),'sound','replay',t('从本页开始回听','Replay this page')):''}
-    <small>${t('本机演示','Local demo')}</small></div>
-    <nav>${[['notes',t('笔记','Notes'),'note'],['split',t('并排','Split'),'split'],['record',t('录音','Audio'),'sound']].map(([id,name,svg])=>button('view:'+id,name,svg,id===view?'on':'')).join('')}</nav>
-    <div class="options">${button('phase',refined?t('返回课堂','Back to class'):t('课后精翻','Refined'),refined?'left':'refine','phase')}</div>`;
+  const focus=controls.contains(document.activeElement);
+  const modes=[['notes',t('笔记','Notes'),'note'],['split',t('并排','Split'),'split'],['record',t('录音','Audio'),'sound']];
+  controls.innerHTML=`
+    <nav aria-label="${t('课堂视图','Class view')}">
+      ${modes.map(([id,name,svg])=>button('view:'+id,name,svg)).join('')}
+    </nav>
+    <div class="lecture-links">
+      ${sample()&&at!=null?button('jump:'+at,time(at),'sound','replay',t('从本页开始回听','Replay this page')):''}
+      ${button('phase',refined?t('返回课堂','Back to class'):t('课后精翻','Refined'),refined?'left':'refine','phase')}
+    </div>`;
+  for(const item of controls.querySelectorAll('nav button')){
+    item.setAttribute('aria-pressed',String(item.dataset.act==='view:'+view));
+  }
+  if(focus)controls.querySelector('[aria-pressed=true]').focus({preventScroll:true});
 }
 function showPage(n){
   const editor=dock.closest('.course-notes');
@@ -356,7 +367,7 @@ document.addEventListener('click',e=>{
   const el=e.composedPath()[0]?.closest?.('[data-act]');
   const toggle=!menu.hidden&&el?.dataset.act===menu.dataset.owner;
   menu.hidden=true;
-  if(!el||el.getRootNode()!==panel||toggle)return;
+  if(!el||toggle||(!controls.contains(el)&&el.getRootNode()!==panel))return;
   const [act,arg]=el.dataset.act.split(':');
   menu.dataset.owner=el.dataset.act;
   const n=Number(arg);
@@ -459,6 +470,7 @@ function mount(editor){
     dock.append(part);
   }
   work.prepend(dock);
+  editor.querySelector('.note-picker').append(controls);
   enUI=window.StudyBridgeI18n.getLanguage()==='en';
   renderTop();
   renderStream();

@@ -4,7 +4,6 @@
   --edge:color-mix(in srgb,var(--ink) 11%,var(--panel));
   --faint:color-mix(in srgb,var(--ink) 4%,var(--panel));
   --dim:color-mix(in srgb,var(--ink) 60%,var(--panel));
-  --stage:color-mix(in srgb,var(--ink) 4.8%,var(--panel));
   --shade:0 4px 16px #0000000a,0 1px 3px #00000006;
   --gutter:18px;
 }
@@ -19,15 +18,8 @@ i { display:block; width:1px; background:var(--edge); height:19px; flex-shrink:0
   button:enabled:hover { background:var(--faint) }
   .cue:not(.current):hover { background:color-mix(in srgb,var(--ink) 2%,var(--panel)) }
 }
-#top,nav,.options,.bar,footer,#transport,#actions,#wave,
+.bar,footer,#transport,#actions,#wave,
 .marks section>div:first-child,.glossary>p,.glossary section>div,.badge { display:flex; align-items:center }
-nav { background:var(--stage); padding:3px; border-radius:11px; gap:2px }
-nav button { padding:0 17px; font-size:13px; color:var(--muted); min-height:32px }
-nav svg { width:16px }
-nav button.on, nav button.on:hover { background:var(--panel); color:var(--ink); box-shadow:0 1px 4px #00000016,0 0 0 1px #00000004 }
-.options { justify-content:flex-end; gap:14px }
-.phase { padding:0 13px; min-height:35px; font-size:13px; border:1px solid var(--edge); border-radius:10px }
-.phase svg { width:16px }
 #tabs { gap:18px; white-space:nowrap }
 #tabs button:not(.dropdown) { position:relative; color:var(--muted); height:100%; padding:0; border-radius:0; background:none; font-weight:450 }
 #tabs button.selected:not(.dropdown) { color:var(--ink); font-weight:600 }
@@ -89,14 +81,6 @@ footer { height:91px; flex:none; padding:0 var(--gutter); border-top:1px solid v
 
 :host { position:relative; display:flex; flex-direction:column; flex:1 1 auto; min-height:0;
   container:lecture / inline-size; font:13px/1.5 var(--font-ui); color:var(--ink) }
-#top { display:grid; grid-template-columns:1fr auto 1fr; gap:8px; padding:3px 0 8px; flex:none }
-#top button { font-size:12px; min-height:29px; padding:0 11px; gap:6px }
-#top .summary { display:flex; align-items:center; color:var(--muted); gap:6px }
-#top .replay { color:var(--ink); padding:0 4px; font-variant-numeric:tabular-nums }
-.summary svg { width:16px }
-.summary small { font-size:11px; white-space:nowrap }
-nav { background:color-mix(in srgb,var(--ink) 8%,transparent); padding:3px; border-radius:10px }
-.phase { border-color:var(--line); border-radius:8px }
 main { flex:1 1 auto; min-height:236px; display:grid; grid-template-columns:minmax(0,1.28fr) minmax(302px,1fr) }
 #notes,#record { display:flex; flex-direction:column; min-width:0; min-height:0; position:relative }
 #record { background:var(--panel); border-left:1px solid var(--edge); container:transcript / inline-size }
@@ -148,18 +132,11 @@ footer { height:70px; padding:0 10px; background:transparent; border-top:1px sol
   :host([data-view=split]) main { grid-template-columns:100%; grid-template-rows:52% 48%; min-height:316px }
   #record { border-top:1px solid var(--line); border-left:none }
   #tabs { height:38px }
-  #top .summary small { display:none }
-  #top button { padding:0 7px }
-  nav button { gap:4px }
   #actions i { display:none }
   #actions button { font-size:12px; gap:4px }
   #stream { padding-top:3px }
 }
 @container lecture (max-width:550px) {
-  #top { display:flex; justify-content:space-between; gap:3px; padding-block:3px 6px }
-  #top button { font-size:12px }
-  nav svg,.phase svg { display:none }
-  #top .replay { font-size:11px; padding:0; gap:3px }
   footer { display:grid; grid-template-columns:auto 1fr; grid-template-rows:32px 43px; gap:0; height:auto; padding:3px 0 }
   #timeline { grid-row:1; grid-column:1/-1; transform:scaleY(.57); margin:0 6px }
   #pins { transform:scaleY(1.45) }
@@ -170,8 +147,6 @@ footer { height:70px; padding:0 10px; background:transparent; border-top:1px sol
   .play { width:35px; height:35px }
 }
 @container lecture (max-width:333px) {
-  .replay span { display:none }
-  #top button { padding-inline:5px }
   #actions { gap:0 }
   #actions button { padding:0 2px; min-width:33px }
 }

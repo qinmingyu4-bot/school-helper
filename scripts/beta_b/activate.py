@@ -40,10 +40,71 @@ def local_probe(route, expected):
         conn.close()
 
 
+def sockets():
+    # Keep only local kernel socket IDs and counters. Never inspect HTTP data.
+    rows = run("ss", "-HntieO", "state", "established", "sport", "=", ":4361")
+    result = {}
+    for row in rows.splitlines():
+        fields = dict(re.findall(r"\b(sk|bytes_received|bytes_sent):([a-f0-9]+)", row))
+        key = fields.get("sk")
+        check(key and key not in result, "Missing or ambiguous socket identity")
+        received = int(fields.get("bytes_received", 0))
+        sent = int(fields.get("bytes_sent", 0))
+        clear = row.split()[:2] == ["0", "0"]
+        result[key] = (received, sent, clear)
+    return result
+
+
+def notification_guard():
+    # Classmate SSE writes one 13-byte heartbeat plus chunk framing every 25s.
+    # Chat and schedule streams pulse every 10s. Require two consecutive pulses
+    # on the same socket and no input. Silence alone never qualifies a request.
+    previous, pulses = {}, {}
+
+    def sample():
+        now = time.monotonic()
+        current = sockets()
+        for key in previous.keys() - current.keys():
+            pulses.pop(key, None)
+        for key, (received, sent, _) in current.items():
+            before = previous.get(key)
+            if not before or not received or received != before[0]:
+                pulses.pop(key, None)
+            elif sent != before[1]:
+                if sent - before[1] != 18:
+                    pulses.pop(key, None)
+                else:
+                    pulses[key] = (pulses.get(key, ()) + (now,))[-2:]
+        previous.clear()
+        previous.update(current)
+        for key, (_, _, clear) in current.items():
+            beats = pulses.get(key, ())
+            if not clear or len(beats) != 2 or not 22 <= beats[1] - beats[0] <= 28 or now - beats[1] > 28:
+                return False
+        return True
+
+    wait_for(sample, 60, "B still has active requests")
+    allowed = previous.copy()
+
+    def safe():
+        # No new connections, uploads, queue backlog or non-heartbeat writes
+        # may survive admission closure. A finished connection is harmless.
+        for key, (received, sent, clear) in sockets().items():
+            if key not in allowed or not clear:
+                return False
+            initial, baseline, _ = allowed[key]
+            count, remainder = divmod(sent - baseline, 18)
+            elapsed = time.monotonic() - pulses[key][-1]
+            if received != initial or remainder or not 25 * count - 3 <= elapsed <= 25 * count + 28:
+                return False
+        return True
+
+    return safe
+
+
 def quiet():
-    check(
-        not run("ss", "-Hnt", "state", "established", "sport", "=", ":4361"), "B still has connected users"
-    )
+    # Read-only inventory can run while a browser holds an event stream.
+    # The cutover checks live HTTP work separately, before and after admission closes.
     check(
         not run(
             "systemctl", "list-jobs", "--no-legend", "--no-pager", SERVICE, "studybridge-notes-beta.socket"
@@ -290,6 +351,7 @@ def activate(req, commit, state, package, token, capture):
     check(package["before"] != req["source"], "No B tree change")
     check(live() == state, "B base changed")
     quiet()
+    safe = notification_guard()
     initial = capture()
     batches = history()
     check(len(batches) < 118, "Review rolling archive capacity before switching")
@@ -297,6 +359,7 @@ def activate(req, commit, state, package, token, capture):
     check(live() == state and history() == batches, "B changed during staging")
     check(live() == state and check_approval(commit, req, state) == token, "B approval changed")
     quiet()
+    wait_for(safe, 5, "New B requests before closing admission")
     stopped_requested = False
     verified_cold = False
     old_hidden = False
@@ -304,6 +367,7 @@ def activate(req, commit, state, package, token, capture):
         permit.rename(held)
         local_probe("/beta", 503)
         quiet()
+        wait_for(safe, 5, "Outstanding B requests after closing admission")
         folder.mkdir(mode=0o700)
         os.chown(folder, owner.pw_uid, owner.pw_gid)
         idle = receipt(folder, "request", state["pid"], owner, b"idle-v1")
@@ -315,6 +379,7 @@ def activate(req, commit, state, package, token, capture):
         check(capture() == pre and live(False) == state and idle(), "Drift before stop")
         drained = receipt(folder, "stop." + state["pid"], state["pid"], owner, b"drained-v1")
         quiet()
+        wait_for(safe, 5, "Unexpected B traffic before stop")
         stopped_requested = True
         run("systemctl", "stop", "--no-block", SERVICE)
         wait_for(stopped, 45, "B stop timeout")
@@ -386,9 +451,6 @@ def supervise(program, checker):
     def capture():
         return snapshot(owner, job["deferred"], program, checker)
 
-    if run("ss", "-Hnt", "state", "established", "sport", "=", ":4361"):
-        event("busy")
-        return
     if job["mode"] == "preflight":
         check(state["revision"] == req["base"], "Unexpected B revision")
         data = json.loads(gzip.decompress(capture()))

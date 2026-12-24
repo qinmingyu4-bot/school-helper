@@ -2,6 +2,8 @@
 
 ## Private beta B release process · 2026-12-24
 
+- Allow open, idle beta pages during deployment. Check for the notification heartbeat separately from uploads and active AI work, then verify the service drains normally.
+
 - Route private beta releases and repairs through the current B installation. Require a verified application revision, matching GitHub request, independent encrypted copies and offline restore checks.
 - Retire generic checkout activation and credential replacement. Validate the live B package and both staff roles before accepting a release. Repeated requests for the active version verify it without a restart.
 

@@ -23,9 +23,14 @@
 ### 操作顺序
 
 1. 在配置好的 Mac 上更新发布工具仓库 `StudyBridge-Beta-Deploy`，只允许快进至最新 `origin/codex/private-beta`。运行 `bash scripts/deploy-private-beta.sh status` 查 AWS 实际提交。在同级 `StudyBridge-Beta-B` 的干净副本从该提交开始改动，检查版本和功能清单，更新应用的变更日志、测试和需要登记的 `releases/beta-updates.json`，提交到本机 B 仓库。保留未完成的工作区。指定其他 B 副本时给下列命令传相同的 `--source ABSOLUTE_PATH`。
-2. 在发布工具仓库运行 `bash scripts/deploy-private-beta.sh prepare`。它校验基线、祖先关系、源文件和依赖指纹，运行候选完整测试、双角色隔离测试和 Linux 补测，再生成 `releases/beta-b.json`。有活动连接时等待用户自然离开，不关闭他人页面。仅检查现场可用 `bash scripts/deploy-private-beta.sh preflight`。
+2. 在发布工具仓库运行 `bash scripts/deploy-private-beta.sh prepare`。它校验基线、祖先关系、源文件和依赖指纹，运行候选完整测试、双角色隔离测试和 Linux 补测，再生成 `releases/beta-b.json`。可保持测试服页面打开。预检只读核对数据、任务和备份，不要求浏览器离线。仅检查现场可用 `bash scripts/deploy-private-beta.sh preflight`。
 3. 在原有发布授权范围内，用以 `Deploy private beta:` 开头的提交将准备好的请求推送到 `codex/private-beta`。逐项检查和暂存文件。GitHub Actions 保持启用，按最新提交串行核验。推送后立即在发布工具仓库快进到 GitHub 实际提交，运行 `bash scripts/deploy-private-beta.sh deploy`。如果使用 GitHub 连接器推送，核对提交树与本机暂存树相同。两边的请求、版本和进程必须匹配，授权窗口为 20 分钟。两步均由执行部署的代理完成。若同版已在运行，两个入口只核验，不停服。
 4. 仅当 GitHub 和本机终检都通过才报告成功。核对 B 版本、身份校验、数据和配置、匿名访问限制与公网入口。GitHub 的发布记录提交和 B 应用提交分别报告。失败或重试不得改走旧脚本、旧工作流重跑、手工覆盖 current 或推送 main。
+
+### 页面保持打开时发布
+
+- 切换前等待普通 HTTP 请求结束。控制端在 B 的回环端口上通过同一连接的计数器观察两次间隔约 25 秒、每次 18 字节的通知心跳。只允许没有新输入、收发队列为空且继续符合该节奏的连接随服务正常结束。不查看请求内容。聊天和日程的 10 秒心跳、静默连接、上传和未知流量不能据此放行。调整心跳或代理协议时同步复核此规则。
+- 关闭入口前后和停止进程前均复核连接，任务、用量账本、保存状态、备份及正常退出回执仍分别校验。无法确认时停止发布。切换期间可能短暂返回 503，页面可保留草稿，恢复后刷新即可加载新版本。
 
 ### 安全与恢复
 

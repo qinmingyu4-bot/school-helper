@@ -108,6 +108,59 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 78)
 
 
+class ConnectionTests(unittest.TestCase):
+    def setUp(self):
+        self.ns = {}
+        exec(source("gate.py", "activate.py"), self.ns)
+        self.now = 0
+
+        def advance(seconds):
+            self.now += 1
+
+        self.ns["time"] = SimpleNamespace(monotonic=lambda: self.now, sleep=advance)
+
+    def test_parse_socket_counters_and_queues(self):
+        self.ns["run"] = Mock(return_value=(
+            "0 0 127.0.0.1:4361 127.0.0.1:1234 sk:ab bytes_sent:36 bytes_received:501\n"
+            "4 0 127.0.0.1:4361 127.0.0.1:2345 sk:cd bytes_received:20"
+        ))
+        self.assertEqual(self.ns["sockets"](), {"ab": (501, 36, True), "cd": (20, 0, False)})
+        self.ns["run"] = Mock(return_value="0 0 missing socket identity")
+        with self.assertRaises(RuntimeError):
+            self.ns["sockets"]()
+
+    def test_notices_can_drain_but_new_work_must_finish(self):
+        self.ns["sockets"] = lambda: {"a": (700, 300 + 18 * (self.now // 25), True)}
+        safe = self.ns["notification_guard"]()
+        self.assertEqual(self.now, 50)
+        self.assertTrue(safe())
+        self.now += 25
+        self.assertTrue(safe())
+        for other in [{"b": (700, 354, True)}, {"a": (701, 354, True)},
+                      {"a": (700, 355, True)}, {"a": (700, 372, True)}, {"a": (700, 354, False)}]:
+            self.ns["sockets"] = lambda: other
+            self.assertFalse(safe())
+        self.ns["sockets"] = dict
+        self.assertTrue(safe())
+
+    def test_silent_connection_upload_chat_stream_and_queued_writes_block(self):
+        for stats in [
+            lambda: (900, 501, True),
+            lambda: (900 + self.now, 300 + 18 * (self.now // 25), True),
+            lambda: (900, 300 + 18 * (self.now // 10), True),
+            lambda: (900, 300 + 18 * (self.now // 25), False),
+        ]:
+            self.now = 0
+            self.ns["sockets"] = lambda: {"a": stats()}
+            with self.assertRaisesRegex(RuntimeError, "active requests"):
+                self.ns["notification_guard"]()
+
+    def test_short_requests_finish_normally(self):
+        self.ns["sockets"] = lambda: {"a": (700, 0, True)} if self.now < 4 else {}
+        self.assertTrue(self.ns["notification_guard"]()())
+        self.assertEqual(self.now, 4)
+
+
 class TransitionTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -151,6 +204,7 @@ class TransitionTests(unittest.TestCase):
         ns.update(
             live=lambda *a: self.state,
             quiet=lambda: None,
+            notification_guard=lambda: lambda: True,
             stage=stage,
             check_approval=lambda *a: "token",
             pwd=SimpleNamespace(getpwnam=lambda _: SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid())),
@@ -175,6 +229,14 @@ class TransitionTests(unittest.TestCase):
         self.assertFalse(self.old[3].exists())
         self.assertEqual(self.new[3].read_text(), B + "\n")
         self.ns["verify_target"].assert_called_once_with(REQ)
+
+    def test_new_upload_after_closing_admission_restores_access_before_stop(self):
+        self.ns["notification_guard"] = lambda: Mock(side_effect=[True, False])
+        self.ns["wait_for"] = lambda test, _, message: self.ns["check"](test(), message)
+        with self.assertRaisesRegex(RuntimeError, "Outstanding B requests"):
+            self.attempt()
+        self.assertTrue(self.old[3].exists())
+        self.assertEqual(self.commands, [])
 
     def test_busy_never_closes_or_stops(self):
         self.ns["quiet"] = Mock(side_effect=RuntimeError("connected"))

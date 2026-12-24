@@ -18,6 +18,14 @@ config=/etc/studybridge-beta/config
 domain=https://beta.studybridge.ink
 test "$(systemctl show "$service" -p WorkingDirectory --value)" = "$current"
 systemctl is-active --quiet "$service"
+# The generic archive cannot supply a release-bound preload or rebind its
+# private control directory. Reject that deployment before any live mutation.
+launch="$(systemctl show "$service" -p ExecStart --value)"
+writable="$(systemctl show "$service" -p ReadWritePaths --value)"
+if [[ "$launch" == *"--require=$root/runtime/"* || "$writable" == *"$current/.private-beta-control"* ]]; then
+  echo "This beta uses a release-specific startup policy. Use the matching beta release procedure." >&2
+  exit 1
+fi
 previous="$(readlink -f "$current")"
 [[ "$previous" == "$root/"* ]]
 port="$(sudo -n /usr/bin/node - "$config" <<'NODE'

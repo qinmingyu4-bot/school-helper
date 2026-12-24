@@ -102,3 +102,24 @@ test("beta activation requires a sealed checkpoint before restart and repair dep
   assert.match(script,/trap seal EXIT/);
   assert.doesNotMatch(script,/systemctl (stop|restart)|rm -rf|deploy-release/);
 });
+
+test("generic beta deploy stops before staging if systemd pins the active release", async () => {
+  const { spawnSync } = require("node:child_process");
+  const script = path.join(__dirname, "../scripts/deploy-private-beta.sh");
+  for (const property of ["ExecStart", "ReadWritePaths"]) {
+    const run = spawnSync("bash", ["-c", `
+      systemctl() {
+        if [[ "$1" == "is-active" ]]; then return 0; fi
+        if [[ "$4" == "WorkingDirectory" ]]; then echo /opt/studybridge-beta/current; return; fi
+        if [[ "$4" != "$PIN" ]]; then return 0; fi
+        case "$4" in
+          ExecStart) echo "node --require=/opt/studybridge-beta/runtime/example.cjs scripts/start-private-beta.js" ;;
+          ReadWritePaths) echo "/opt/studybridge-beta/current/.private-beta-control" ;;
+        esac
+      }
+      source "$0"
+    `, script, "a".repeat(40), script], {encoding: "utf8", env: {PATH: "/usr/bin:/bin", PIN: property}});
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /release-specific startup policy/);
+  }
+});

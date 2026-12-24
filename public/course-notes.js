@@ -402,7 +402,9 @@
     titleEdit={host,course,doc,epoch,expected:option.textContent};
     const input=$('[data-title-input]');
     input.value=isNew?'':titleEdit.expected;
-    $('[data-title-cancel]').textContent=isNew?t('跳过','Skip'):t('取消','Cancel');
+    const cancel=$('[data-title-cancel]');
+    cancel.title=isNew?t('跳过命名','Skip naming'):t('取消重命名','Cancel renaming');
+    cancel.setAttribute('aria-label',cancel.title);
     setTitleSaving(false);
     syncTitle();
     // Leave the whole sheet available for a stylus without opening a virtual keyboard.
@@ -422,7 +424,8 @@
     $('[data-title-cancel]').disabled=saving;
     const button=$('[data-title-submit]');
     button.disabled=saving;
-    button.textContent=saving?t('保存中…','Saving…'):t('完成','Done');
+    button.title=saving?t('保存中…','Saving…'):t('保存名称','Save name');
+    button.setAttribute('aria-label',button.title);
   }
   function commitTitle() {
     const edit=titleEdit;
@@ -1291,11 +1294,14 @@
     });
   }
   function titleControls() {
-    return `<button type="button" data-note="rename" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l3 3M2 14l3.5-.8L14 4.7a1.5 1.5 0 0 0 0-2.1l-.6-.6a1.5 1.5 0 0 0-2.1 0l-8.5 8.5Z"/></svg>${t('重命名','Rename')}</button>
+    const rename=t('重命名','Rename');
+    return `<button type="button" data-note="rename" aria-label="${rename}" title="${rename}" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5l3 3M3 17l4-.9L16.7 6.4a2.2 2.2 0 0 0-3.1-3.1L3.9 13Z"/></svg>
+      </button>
       <form data-title-form hidden>
-        <input data-title-input type="text" maxlength="160" autocomplete="off" enterkeyhint="done" aria-label="${t('笔记名称','Notebook name')}" placeholder="${t('输入笔记名称（可选）','Notebook name (optional)')}">
-        <button data-title-cancel type="button"></button>
-        <button data-title-submit type="submit">${t('完成','Done')}</button>
+        <input data-title-input type="text" maxlength="160" autocomplete="off" enterkeyhint="done" aria-label="${t('笔记名称','Notebook name')}" placeholder="${t('输入笔记名称','Note name')}">
+        <button data-title-cancel type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+        <button data-title-submit type="submit"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg></button>
       </form>`;
   }
   function picker(key, label, placeholder) {
@@ -1369,7 +1375,7 @@
       ).join('')}</div>`
     ).join('')}<label class="note-custom-ink" title="${customColor}"><span aria-hidden="true">+</span><input type="color" data-color aria-label="${customColor}"></label></fieldset>`;
     host.innerHTML=`<div class="note-picker"><div class="note-location">${picker('course',t('课程','Course'),t('选择课程','Choose a course'))}${picker('document',t('课程内容','Course content'),documentPlaceholder())}</div><div class="note-picker-actions"><span class="note-create-paper">${button('new-blank','新建空白笔记','New blank note')}<button type="button" data-note="paper-new" aria-haspopup="dialog">${t('模板','Paper')}<span class="note-paper-value"> · <span data-new-paper-name>${t(...paperNames[preferredPaper()])}</span></span> ▾</button></span><label class="note-upload"><span aria-hidden="true">＋</span>${t('导入文件','Import file')}<input data-upload aria-label="${t('导入课件、文档、PDF 或图片','Import slides, a document, PDF or image')}" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg"></label>${button('study','在学习区查看','View in Study')}</div></div>
-    <p data-title-message role="alert" hidden>${t('笔记名称未保存，请点「完成」重试。','Name not saved. Select Done to retry.')}</p>
+    <p data-title-message role="alert" hidden>${t('名称未保存，点对勾重试。','Name not saved. Select the checkmark to retry.')}</p>
     <div data-imports class="note-import-list" aria-live="polite" hidden></div><p role="status" aria-live="polite"></p><div class="note-work" hidden><div class="note-toolbar" role="toolbar" aria-label="${t('笔记工具','Note tools')}">${[['hand','浏览','Browse'],['pen','画笔','Pen'],['highlight','高亮','Highlight'],['text','文字','Text'],['sticky','便签','Sticky note'],['lasso','套索','Lasso'],['eraser','橡皮','Eraser']].map(([id,zh,en])=>`<button type="button" class="note-icon-button" data-mode="${id}" aria-pressed="false" aria-label="${t(zh,en)}" title="${t(zh,en)}">${icon(id)}</button>`).join('')}<button type="button" data-note="ink-copy" hidden>${t('复制选中笔迹','Duplicate selected ink')}</button><button type="button" data-note="ink-delete" aria-label="${t('删除选中笔迹','Delete selected ink')}" aria-keyshortcuts="Delete Backspace" hidden>${t('删除','Delete')}</button>${palette}<select data-width aria-label="${t('笔宽','Stroke width')}"><option value=".0015">${t('细','Fine')}</option><option value=".003" selected>${t('中','Medium')}</option><option value=".006">${t('粗','Broad')}</option></select>${button('undo','撤销','Undo')}${button('redo','重做','Redo')}<label class="note-media-upload">${t('插入图片','Insert image')}<input type="file" data-insert-image accept=".jpg,.jpeg,.png"></label>${button('map-new','思维导图','Mind map')}<label><input type="checkbox" data-pen-only>${t('仅触控笔书写','Stylus only')}</label><span data-tool-status></span></div>
     <div class="note-navigation">${button('pages','页面','Pages')}${button('add-page','添加空白页','Add blank page')}${button('prev','上一页','Previous')}<input type="number" data-page min="1" value="1" aria-label="${t('页码','Page')}"><span data-total></span>${button('next','下一页','Next')}${button('zoom-out','缩小','Zoom out')}${button('zoom-in','放大','Zoom in')}${button('save','保存','Save')}${button('pdf','导出完整 PDF','Export PDF')}<button type="button" data-note="cancel-export" hidden>${t('取消导出','Cancel export')}</button>${button('focus','专注书写','Focus')}<details><summary>${t('更多','More')}</summary>${button('paper-change','更换整本纸张','Change notebook paper')}<a data-download-original download hidden>${t('下载原文件','Download original file')}</a>${button('image','导出当前页图片','Export page image')}${button('backup','导出草稿','Export draft')}${button('reload','重新读取云端','Reload cloud')}</details></div>
     <div class="note-pages-work"><nav data-page-list hidden aria-label="${t('页面','Pages')}"></nav><div class="note-scroll"><div class="note-sheet"><canvas></canvas><svg class="note-ink" tabindex="0" aria-keyshortcuts="Delete Backspace" xmlns="http://www.w3.org/2000/svg" aria-label="${t('课件标注画布','Annotation canvas')}"></svg></div></div></div>

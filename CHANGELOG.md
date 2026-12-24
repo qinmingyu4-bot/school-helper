@@ -2,6 +2,7 @@
 
 ## Unreleased — Classroom note titles
 
+- Keep inline title edits compact with a softly outlined field, a pencil for renaming and small cancel and save icons. Allow more room above the actions on narrow screens.
 - Name a new notebook directly in the course header or start writing immediately and keep its automatic name. Rename existing notebooks in place. The list and PDF export use the saved title. Imported material names stay unchanged.
 
 ## 1.41.1 — 2026-12-14 — Restore the approved location for reply sources

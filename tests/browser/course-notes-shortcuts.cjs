@@ -197,7 +197,11 @@ async function run() {
     assert.equal(await current.textContent(), 'Week 1 & <review>');
     await rename.click();
     await title.fill('Lecture 1');
-    await page.locator('[data-title-submit]').click();
+    await page.getByRole('button', {name:'Cancel renaming'}).click();
+    assert.equal(await current.textContent(), 'Week 1 & <review>');
+    await rename.click();
+    await title.fill('Lecture 1');
+    await page.getByRole('button', {name:'Save name'}).click();
     await rename.waitFor();
     assert.equal(await current.textContent(), 'Lecture 1');
     assert.equal(await page.evaluate(() => window.saved.length), 0);

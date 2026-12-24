@@ -38,6 +38,20 @@ staging="$(mktemp -d)"
 release=""
 link=""
 activation=0
+
+# Report only fixed diagnostic categories, never raw application or system logs.
+startup_diagnostics() {
+  sudo -n /usr/bin/timeout 5s journalctl -u "$service" --since "$1" -n 250 --no-pager -o cat |
+    /usr/bin/node -e '
+      let log = "";
+      process.stdin.on("data", chunk => { log += chunk; });
+      process.stdin.on("end", () => {
+        const flags = log.match(/\b(?:EACCES|EPERM|EADDRINUSE|ENOMEM|ENOENT|ENOSPC|EROFS|MODULE_NOT_FOUND|ERR_REQUIRE_ESM|TypeError|SyntaxError|ReferenceError|RangeError|CHDIR|EXEC|Start request repeated too quickly|Static asset preparation failed|Failed to start|Control process exited|Main process exited|oom-kill|Killed process)\b/g) || [];
+        const locations = log.match(/(?:server|scripts\/start-private-beta|lib\/(?:[a-z-]+\/)?[a-z-]+)\.js:\d+(?::\d+)?/g) || [];
+        const statuses = log.match(/status=\d+(?:\/[A-Z_]+)?|result .(?:exit-code|signal|resources|timeout|oom-kill)./g) || [];
+        console.log("Beta startup diagnostics:", [...new Set([...flags, ...locations, ...statuses])].slice(0, 16).join(" ") || "no known error markers");
+      });'
+}
 previous_directory=""
 cleanup() {
   result=$?
@@ -54,6 +68,7 @@ cleanup() {
       sudo -n mv -Tf "$release.rollback" "$current"
     fi
     sudo -n systemctl restart "$service"
+    startup_diagnostics "@$activation_start" || true
   fi
   rm -rf -- "$staging"
   exit "$result"
@@ -74,6 +89,14 @@ release="$(sudo -n mktemp -d "$root/releases/${target:0:12}.XXXXXXXX")"
 sudo -n cp -a "$staging/." "$release/"
 sudo -n chown -R root:root "$release"
 sudo -n chmod 755 "$release"
+
+# Validate the actual package before touching the live service or its data.
+startup_diagnostics "30 minutes ago" || true
+if [[ -n "$(systemctl show "$service" -p ExecStartPre --value)" ]]; then
+  echo "Beta service has a pre-start hook."
+fi
+(cd "$release" && sudo -n -u studybridge-beta /usr/bin/env -i PATH=/usr/bin:/bin \
+  /usr/bin/timeout -k 5s 45s /usr/bin/node scripts/beta-startup-check.js)
 
 # Exercise the installed converter under the same identity as the beta app.
 # These synthetic files stay in memory and do not touch any tester's courses.
@@ -140,6 +163,7 @@ if [[ ! -L "$current" ]]; then
   sudo -n mv -T "$current" "$release.previous"
   previous_directory="$release.previous"
 fi
+activation_start="$(date +%s)"
 activation=1
 sudo -n mv -Tf "$link" "$current"
 sudo -n systemctl restart "$service"

@@ -92,6 +92,8 @@ test("beta activation requires a sealed checkpoint before restart and repair dep
   const script = await fs.readFile(path.join(__dirname,"../scripts/checkpoint-private-beta.sh"), "utf8");
   const workflow = await fs.readFile(path.join(__dirname,"../.github/workflows/deploy-private-beta.yml"), "utf8");
   const gate = text.indexOf("bash scripts/checkpoint-private-beta.sh");
+  const smoke = text.indexOf("node scripts/beta-startup-check.js");
+  assert.ok(smoke > 0 && smoke < gate);
   assert.ok(gate>0 && gate<text.indexOf("activation=1") && gate<text.indexOf("next_config="));
   assert.match(text.slice(0,gate),/cmp -s .*wechat\.env/);
   assert.match(workflow,/Deploy private beta: \[repair\]/);

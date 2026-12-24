@@ -4,6 +4,7 @@
 
 - Admin and Co-admin each appear as a single account type across the workspace, settings and developer reports. New administrative invitations and promotions no longer grant Plus. Legacy membership and payment records cannot override either role.
 - Remove the weekly AI cap and total upload storage cap for both roles. Continue tracking costs and retained storage. Keep per-request limits and the three monthly Co-admin Plus grants.
+- Smoke-test the installed beta package with a disposable database before activation. On failure, report startup error categories without publishing application logs.
 - Hide redundant upgrades and block new membership purchases while either role is active. Keep existing orders, usage history and files when access changes.
 
 ## Private beta — 2026-12-24 — Modular refactoring

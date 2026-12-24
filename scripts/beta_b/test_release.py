@@ -283,6 +283,17 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(self.new[3].read_text(), B + "\n")
         self.ns["verify_target"].assert_called_once_with(REQ)
 
+    def test_new_request_during_staging_keeps_admission_open_and_old_writer_running(self):
+        self.ns["notification_guard"] = lambda: lambda: False
+        self.ns["wait_for"] = lambda test, _, message: self.ns["check"](test(), message)
+        with self.assertRaisesRegex(RuntimeError, "New B requests before closing admission"):
+            self.attempt()
+        self.assertEqual(self.ns["CURRENT"].resolve(), self.old[0])
+        self.assertEqual(self.old[3].read_text(), A + "\n")
+        self.assertFalse(self.new[3].exists())
+        self.assertEqual(self.events, [])
+        self.assertEqual(self.commands, [])
+
     def test_new_upload_after_closing_admission_restores_access_before_stop(self):
         self.ns["notification_guard"] = lambda: Mock(side_effect=[True, False])
         self.ns["wait_for"] = lambda test, _, message: self.ns["check"](test(), message)

@@ -1779,27 +1779,58 @@
   }
 
   const pendingAvatars = new WeakMap();
-  root.addEventListener("change", async (event) => {
+  // Keep the source and framing only for the lifetime of this unsaved form.
+  const avatarDrafts = new WeakMap();
+  async function adjustProfileAvatar(input, file) {
+    const save = root.querySelector('[data-action="save-profile"]');
+    const edit = $("profileAvatarEdit");
+    const note = $("profileAvatarNote");
+    const status = $("profileSaveStatus");
+    if (!edit || !save || input.disabled || save.disabled) return;
+    const draft = file ? null : avatarDrafts.get(input);
+    const url = profile().avatarUrl;
+    if (!file && !draft && !url) return input.click();
+    const photos = window.StudyBridgeProfileImages;
+    const owner = state.user.id;
+    const current = () => input.isConnected && state.user?.id === owner;
+    input.disabled = save.disabled = edit.disabled = true;
+    let crop, replace = false;
+    try {
+      const source = file || draft?.source || await photos.savedAvatar(url);
+      if (!current()) return;
+      const result = await prepareProfileImage(source, "avatar", window, async image => {
+        if (!current()) return null;
+        crop = await photos.editAvatar(image, ui.text, draft?.crop, () => { replace = true; });
+        return crop;
+      });
+      if (!result || !current()) return;
+      pendingAvatars.set(input, result);
+      avatarDrafts.set(input, { source, crop });
+      edit.querySelector(".avatar-picture").innerHTML = profileAvatarHtml({ avatarUrl: result });
+      edit.title = ui.text("编辑头像");
+      edit.setAttribute("aria-label", edit.title);
+      note.textContent = status.textContent = ui.text("头像已调整，保存资料后生效。");
+      $("profileAvatarSave").hidden = false;
+    } catch (error) {
+      if (current()) note.textContent = status.textContent = ui.text(error.message);
+    } finally {
+      input.disabled = save.disabled = edit.disabled = false;
+      if (current()) {
+        if (replace) input.click();
+        else edit.focus({ preventScroll: true });
+      }
+    }
+  }
+  root.addEventListener("click", event => {
+    if (event.target.closest("#profileAvatarEdit")) void adjustProfileAvatar($("profileAvatarFile"));
+    if (event.target.closest("#profileAvatarSave")) root.querySelector('[data-action="save-profile"]')?.click();
+  });
+  root.addEventListener("change", event => {
     const input = event.target;
     if (input.id !== "profileAvatarFile" || !input.files[0]) return;
-    const save = root.querySelector('[data-action="save-profile"]');
-    const status = $("profileSaveStatus");
     const file = input.files[0];
     input.value = "";
-    input.disabled = save.disabled = true;
-    status.textContent = "";
-    try {
-      const result = await prepareProfileImage(file, "avatar", window,
-        (image) => window.StudyBridgeProfileImages.editAvatar(image, ui.text));
-      if (!result || !input.isConnected) return;
-      pendingAvatars.set(input, result);
-      root.querySelector(".profile-preview .cover").innerHTML = profileAvatarHtml({ avatarUrl: result });
-      status.textContent = ui.text("头像已调整，保存资料后生效。");
-    } catch (error) {
-      status.textContent = ui.text(error.message);
-    } finally {
-      input.disabled = save.disabled = false;
-    }
+    void adjustProfileAvatar(input, file);
   });
 
   function profileAvatarHtml(p) {
@@ -1808,15 +1839,23 @@
 
   function profilePage() {
     const p = profile();
+    const avatarLabel = ui.text(p.avatarUrl ? "编辑头像" : "选择头像");
     return ui.html`
       ${pageHeader("PERSONAL PROFILE", ui.text("个人资料"), ui.text("头像、背景、学校、专业和 SB ID 都在这里管理。"))}
       <section class="profile-layout">
         <div class="profile-overview">
         <article class="profile-preview card">
           <div class="cover large" style="${p.backgroundUrl ? `background-image:url('${esc(p.backgroundUrl)}')` : ""}">
-            ${profileAvatarHtml(p)}
+            <button type="button" id="profileAvatarEdit" aria-label="${esc(avatarLabel)}" title="${esc(avatarLabel)}">
+              <span class="avatar-picture">${profileAvatarHtml(p)}</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                <path d="M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>
+              </svg>
+            </button>
           </div>
           <div class="profile-identity">
+            <p id="profileAvatarNote" role="status"></p>
+            <button type="button" id="profileAvatarSave" class="primary" hidden>保存资料</button>
             <h2>${esc(state.user.name)}</h2>
             <p>${esc([p.school, p.campus, p.faculty].filter(Boolean).join(" · ") || ui.text("还没有填写学校"))}</p>
             <p class="profile-major">${esc(p.major || ui.text("还没有填写专业"))}</p>

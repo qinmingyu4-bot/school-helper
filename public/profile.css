@@ -120,3 +120,19 @@
 .avatar-editor button:not(.primary) { color: var(--ink); background: transparent; border: 0; }
 .avatar-editor button:first-child { margin-right: auto; padding-left: 0; }
 .avatar-editor button.primary { color: var(--panel, white); background: var(--ink); }
+
+.profile-preview #profileAvatarEdit {
+  position:absolute; left:24px; bottom:-34px; width:80px; height:80px;
+  padding:0; border:0; border-radius:22px; background:none; cursor:pointer;
+}
+.profile-preview #profileAvatarEdit :is(img,b) { inset:0; }
+.profile-preview #profileAvatarEdit svg {
+  position:absolute; right:-3px; bottom:-3px; width:26px; height:26px; padding:5px;
+  color:var(--panel,#fff); background:var(--ink); border:2px solid var(--panel,#fff); border-radius:50%;
+}
+.profile-preview #profileAvatarEdit:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
+.profile-preview #profileAvatarNote:empty { display:none; }
+.profile-preview #profileAvatarNote { margin:0 0 8px; color:var(--muted); font-size:13px; }
+.profile-preview #profileAvatarSave { margin:0 0 16px; padding:7px 12px; font-size:13px; }
+.avatar-editor header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.avatar-editor header button { padding:6px 0 6px 6px; text-decoration:underline; text-underline-offset:3px; }

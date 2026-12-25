@@ -85,3 +85,28 @@ test("avatar export preserves the selected region across retries and releases ca
   ]);
   assert.equal(log.revoked.length, 2);
 });
+
+test("saved avatar loading uses the current account endpoint and never forwards credentials to external hosts", async () => {
+  const { savedAvatar } = require("../public/profile-images");
+  const requests = [];
+  const environment = {
+    location: { origin: "https://test.invalid" }, AbortSignal,
+    fetch: async (url, init) => {
+      requests.push({ url, ...init });
+      return new Response(new Blob(["photo"], { type: "image/jpeg" }));
+    }
+  };
+  const avatar = "/api/me/profile-images/avatar/00112233445566778899aabb";
+  assert.equal((await savedAvatar(avatar, environment)).size, 5);
+  assert.equal(requests[0].credentials, "same-origin");
+  assert.equal(requests[0].redirect, "error");
+  await savedAvatar("https://images.invalid/avatar.jpg", environment);
+  assert.equal(requests[1].credentials, "omit");
+  assert.equal(requests[1].referrerPolicy, "no-referrer");
+  await assert.rejects(savedAvatar("/api/me", environment), /无法读取当前头像/);
+  assert.equal(requests.length, 2);
+  environment.fetch = async () => new Response("Sign in", { status: 403 });
+  await assert.rejects(savedAvatar(avatar, environment), /无法读取当前头像/);
+  environment.fetch = async () => new Response("Sign in");
+  await assert.rejects(savedAvatar(avatar, environment), /无法读取当前头像/);
+});

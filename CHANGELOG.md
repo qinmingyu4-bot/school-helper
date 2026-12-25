@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Click the profile photo to crop the saved image or choose another one. Reopening an unsaved photo preserves its original framing and zoom.
+
 - Center existing profile photos consistently across account cards, classmate profiles and chats. New uploads support drag, keyboard positioning and zoom before saving a square avatar.
 
 ## 1.42.0 — 2026-12-24 — Public service status

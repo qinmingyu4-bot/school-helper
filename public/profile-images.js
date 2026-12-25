@@ -17,12 +17,33 @@
     return { x: start(cx, width), y: start(cy, height), side };
   }
 
-  function editAvatar(image, text) {
+  async function savedAvatar(value, environment = globalThis) {
+    // Never proxy third-party images through the application or send them credentials.
+    try {
+      const url = new URL(value, environment.location.origin);
+      const own = url.origin === environment.location.origin;
+      if (own ? !/^\/api\/me\/profile-images\/avatar\/[a-f0-9]{24}$/.test(url.pathname)
+              : !["https:", "data:"].includes(url.protocol)) throw new Error();
+      const response = await environment.fetch(url.href, {
+        credentials: own ? "same-origin" : "omit", referrerPolicy: "no-referrer",
+        redirect: own ? "error" : "follow", signal: environment.AbortSignal.timeout(15000)
+      });
+      if (!response.ok || Number(response.headers.get("content-length")) > maxSourceBytes) throw new Error();
+      const file = await response.blob();
+      if (!file.type.startsWith("image/") || !file.size || file.size > maxSourceBytes) throw new Error();
+      return file;
+    } catch {
+      throw new Error("无法读取当前头像，请重新选择照片。");
+    }
+  }
+
+  function editAvatar(image, text, initial, onReplace) {
     const dialog = document.createElement("dialog");
     dialog.className = "avatar-editor";
     dialog.setAttribute("aria-labelledby", "avatar-title");
     dialog.innerHTML = `
-      <h2 id="avatar-title">${text("调整头像")}</h2>
+      <header><h2 id="avatar-title">${text("调整头像")}</h2>
+        <button type="button">${text("更换照片")}</button></header>
       <p id="avatar-help">${text("拖动图片或使用方向键调整位置")}</p>
       <canvas width="512" height="512" tabindex="0" aria-labelledby="avatar-title" aria-describedby="avatar-help"></canvas>
       <label>${text("缩放")}<input type="range" min="100" max="400" value="100"><output>100%</output></label>
@@ -33,8 +54,10 @@
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error(text("浏览器无法处理照片，请更新浏览器或更换照片。"));
     const slider = dialog.querySelector("input");
-    const [reset, cancel, apply] = dialog.querySelectorAll("button");
+    const [replace, reset, cancel, apply] = dialog.querySelectorAll("button");
     const { naturalWidth: width, naturalHeight: height } = image;
+    if (width === height) dialog.querySelector("#avatar-help").textContent = text("放大后拖动图片，或使用方向键调整位置");
+    replace.onclick = () => { onReplace?.(); dialog.close(); };
     let rect, drag;
     function draw(cx, cy) {
       rect = avatarRect(width, height, slider.valueAsNumber / 100, cx, cy);
@@ -68,9 +91,13 @@
     reset.onclick = () => { slider.value = "100"; draw(); };
     cancel.onclick = () => dialog.close();
     apply.onclick = () => dialog.close("apply");
-    draw();
+    if (initial) {
+      slider.value = String(Math.round(100 * Math.min(width, height) / initial.side));
+      draw(initial.x + initial.side / 2, initial.y + initial.side / 2);
+    } else draw();
     document.body.append(dialog);
     dialog.showModal();
+    canvas.focus({ preventScroll: true });
     return new Promise((resolve) => {
       dialog.onclose = () => {
         dialog.remove();
@@ -136,5 +163,5 @@
     return file ? prepareImage(file, kind, environment) : existingValue || "";
   }
 
-  return { maxSourceBytes, limits, dimensions, avatarRect, editAvatar, prepareImage, readInput };
+  return { maxSourceBytes, limits, dimensions, avatarRect, savedAvatar, editAvatar, prepareImage, readInput };
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta B release retention · 2026-12-25
+
+- Keep the active B package and four previous verified releases after a successful rollout. Run cleanup under both release locks after independent verification, preserving data, backups and failed staging attempts.
+
 ## Private beta B release process · 2026-12-24
 
 - Support full B release snapshots of up to 12 MiB of data and settings. Bound both compressed and decoded transfers and retain the independent restore checks.

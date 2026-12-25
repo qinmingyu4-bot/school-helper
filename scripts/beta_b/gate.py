@@ -221,6 +221,7 @@ def verify_target(req):
     check(state["revision"] == req["target"], "Wrong live B revision")
     check(fingerprints(CURRENT.resolve()) == [req["source"], req["dependencies"]], "B package mismatch")
     check(live() == state, "Changed during B verification")
+    return state
 
 
 def action(req, github_sha, timeout=1200):
@@ -252,7 +253,12 @@ def action(req, github_sha, timeout=1200):
             while time.monotonic() < end:
                 if (RUN / token).is_file():
                     check((RUN / token).read_text() == "ready", "B controller stopped the release")
-                    verify_target(req)
+                    verified = verify_target(req)
+                    # Bind maintenance to this successful activation and process.
+                    receipt = RUN / ("verified-" + token)
+                    with receipt.open("x") as stream:
+                        json.dump(dict(commit=github_sha, state=verified), stream)
+                    receipt.replace(RUN / "verified")
                     print("Verified B release", req["target"])
                     return
                 time.sleep(3)

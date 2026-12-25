@@ -25,6 +25,93 @@ A, B = "a" * 40, "b" * 40
 REQ = dict(format="studybridge-b-v1", base=A, target=B, source="1" * 64, dependencies="2" * 64)
 
 
+class RetentionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        self.parent = root / "releases"
+        self.parent.mkdir()
+        self.current = root / "current"
+        self.paths = {}
+        for n in range(100, 108):
+            rev = str(n).zfill(40)
+            path = self.parent / (rev[:12] + ".b" + str(n))
+            self.paths[n] = path
+            path.mkdir()
+            (path / ".release-commit").write_text(rev)
+            for name in ["server.js", "package.json"]:
+                (path / name).touch()
+            for name in ["node_modules", "public"]:
+                (path / name).mkdir()
+            if n != 103:
+                (root / f"96-b{n}-staff.conf.held-test").touch()
+        self.current.symlink_to(self.paths[106])
+        self.state = dict(serial=106, revision=str(106).zfill(40))
+        self.ns = {}
+        exec(source("gate.py", "retention.py"), self.ns)
+        self.ns.update(ROOT=root, CURRENT=self.current, DROP=root, RUN=root,
+                       trusted=Mock(), live=lambda: self.state, rollback_ready=lambda *_: True)
+        self.req = dict(target=self.state["revision"], base=str(105).zfill(40))
+        (root / "verified").write_text(json.dumps(dict(commit=A, state=self.state)))
+
+    def test_success_preserves_failed_future_and_external_data(self):
+        outside = self.parent.parent / "data"
+        outside.write_text("preserved")
+        (self.paths[100] / "public" / "link").symlink_to(outside)
+        mounts = "1 0 1:1 / / rw - ext4 /dev/root rw"
+        original = Path.read_text
+        def read(path):
+            return mounts if str(path) == "/proc/self/mountinfo" else original(path)
+        with patch.object(Path, "read_text", read):
+            result = self.ns["maintain"](self.req, A)
+            self.assertEqual(result["removed"], 1)
+            self.assertEqual(result["kept"], [self.paths[n].name for n in (106, 105, 104, 102, 101)])
+            self.assertEqual(self.ns["maintain"](self.req, A)["removed"], 0)
+        self.assertEqual(outside.read_text(), "preserved")
+        self.assertTrue(all(self.paths[n].exists() for n in range(101, 108)))
+
+    def test_gate_issues_receipt_only_after_independent_check(self):
+        run = self.ns["RUN"]
+        receipt = run / "verified"
+        receipt.unlink()
+        def complete(_):
+            token = json.loads((run / "approval").read_text())["token"]
+            (run / token).write_text("ready")
+        self.ns.update(live=lambda: dict(revision=A), verify_target=Mock(side_effect=RuntimeError))
+        mask = os.umask(0o077)
+        self.addCleanup(os.umask, mask)
+        with patch("time.sleep", complete), patch("builtins.print"):
+            with self.assertRaises(RuntimeError):
+                self.ns["action"](REQ, A)
+            self.assertFalse(receipt.exists())
+            self.ns["verify_target"] = Mock(return_value=self.state)
+            self.ns["action"](REQ, A)
+            self.assertEqual(json.loads(receipt.read_text()), dict(commit=A, state=self.state))
+
+    def test_unverified_or_wrong_base_never_prunes(self):
+        for req, commit in [(self.req, B), (dict(self.req, base=B), A)]:
+            with self.assertRaises(RuntimeError):
+                self.ns["maintain"](req, commit)
+        self.assertTrue(self.paths[100].exists())
+
+    def test_current_and_missing_history_are_protected(self):
+        with self.assertRaises(RuntimeError):
+            self.ns["prune_packages"](self.state, [self.paths[106]], [self.paths[100]])
+        with self.assertRaises(RuntimeError):
+            self.ns["safe_package"](self.paths[106])
+        self.assertTrue(self.current.exists())
+
+    def test_mount_is_protected(self):
+        with patch.object(Path, "read_text", return_value=f"1 0 1:1 / {self.paths[100]}/public rw"):
+            with self.assertRaisesRegex(RuntimeError, "Mounted"):
+                self.ns["safe_package"](self.paths[100])
+
+    def test_cleanup_failure_is_separate_from_activation(self):
+        with patch.object(controller, "remote", side_effect=RuntimeError), patch("sys.stderr", new=Mock()):
+            controller.cleanup_after_deploy(REQ, A)
+
+
 class ContractTests(unittest.TestCase):
     @patch("controller.http.client.HTTPSConnection")
     def test_proxy_error_only_during_confirmed_cold_stop(self, connection):

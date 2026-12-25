@@ -253,6 +253,21 @@ print(json.dumps([v.get('commit'),v.get('request'),v.get('state')]))
     raise RuntimeError("No matching GitHub Actions approval")
 
 
+def cleanup_after_deploy(req, commit):
+    # The independent gate releases actions.lock only after completing verification.
+    try:
+        result = remote(
+            source("gate.py", "retention.py")
+            + f"\nos.nice(12)\nprint(json.dumps(maintain({req!r}, {commit!r})))\n",
+            timeout=300,
+        )
+        print("B release retention:", result, flush=True)
+    except Exception as error:
+        # Never send an already public release back through cutover or rollback.
+        print("WARNING: B cleanup incomplete. Check release inventory.", type(error).__name__,
+              file=sys.stderr, flush=True)
+
+
 def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     os.umask(0o077)
@@ -296,6 +311,7 @@ def main():
     exchange(
         dict(mode="deploy", commit=commit, request=req, state=state, package=delta(app, before, after)), app
     )
+    cleanup_after_deploy(req, commit)
 
 
 if __name__ == "__main__":

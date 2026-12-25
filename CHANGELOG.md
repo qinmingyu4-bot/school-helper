@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Show the selected avatar inside a white square with alignment guides and dim the surrounding photo.
-- Click the profile photo to crop the saved image or choose another one. Reopening an unsaved photo preserves its original framing and zoom.
+- Keep the whole photo still and move the square avatar frame. Drag edges or corners, pinch, scroll over the photo or use the frame size slider to resize. Only the bright area is saved.
+- Click the profile photo to crop the saved image or choose another one. Reopening an unsaved photo preserves the source photo and selection.
 
 - Center existing profile photos consistently across account cards, classmate profiles and chats. New uploads support drag, keyboard positioning and zoom before saving a square avatar.
 

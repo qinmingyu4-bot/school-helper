@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { avatarRect, avatarPreview, dimensions, prepareImage, readInput, maxSourceBytes, limits } = require("../public/profile-images");
+const { avatarRect, avatarFrame, dragFrame, dimensions, prepareImage, readInput, maxSourceBytes, limits } = require("../public/profile-images");
 
 function environment(sizes = [70000], decodeFailure = false) {
   const log = { draws: [], revoked: [], qualities: [] };
@@ -111,16 +111,29 @@ test("saved avatar loading uses the current account endpoint and never forwards 
   await assert.rejects(savedAvatar(avatar, environment), /无法读取当前头像/);
 });
 
-test("the avatar frame matches the exported region at both edges and all zoom levels", () => {
+test("moving and resizing the frame follows the pointer and keeps a square inside the image", () => {
+  const rect = { x: 100, y: 125, side: 200 };
+  const drag = (handle, dx, dy) => dragFrame(400, 500, rect, handle, dx, dy);
+  assert.deepEqual(drag("move", 30, -40), { x: 130, y: 85, side: 200 });
+  assert.deepEqual(drag("move", -900, 600), { x: 0, y: 300, side: 200 });
+  assert.deepEqual(drag("nw", 50, 50), { x: 150, y: 175, side: 150 });
+  assert.deepEqual(drag("se", -50, -50), { x: 100, y: 125, side: 150 });
+  assert.deepEqual(drag("ne", 500, -500), { x: 100, y: 25, side: 300 });
+  assert.deepEqual(drag("sw", 500, -500), { x: 200, y: 125, side: 100 });
+  assert.deepEqual(drag("e", 30, 600), { x: 100, y: 110, side: 230 });
+  assert.deepEqual(drag("n", 40, 40), { x: 120, y: 165, side: 160 });
+});
+
+test("frame size stays centered where possible, limiting size and position on every aspect ratio", () => {
+  assert.deepEqual(avatarFrame(400, 500, 160, 200, 225), { x: 120, y: 145, side: 160 });
+  assert.deepEqual(avatarFrame(400, 500, 600, 30, 450), { x: 0, y: 100, side: 400 });
   for (const [width, height] of [[400, 700], [800, 300], [512, 512]]) {
-    for (const zoom of [1, 1.37, 4]) {
-      for (const center of [0, 214, 1000]) {
-        const crop = avatarRect(width, height, zoom, center, center);
-        const { x, y, scale } = avatarPreview(crop, 768);
-        for (const [start, offset] of [[crop.x, x], [crop.y, y]]) {
-          assert.ok(Math.abs(start * scale + offset - 96) < 1e-8);
-          assert.ok(Math.abs((start + crop.side) * scale + offset - 672) < 1e-8);
-        }
+    const max = Math.min(width, height);
+    for (const handle of ["nw", "ne", "se", "sw", "n", "s", "e", "w", "move"]) {
+      for (const dx of [-900, 12.5, 900]) for (const dy of [-900, -4.5, 900]) {
+        const { x, y, side } = dragFrame(width, height, avatarRect(width, height, 2), handle, dx, dy);
+        assert.ok(side >= max / 4 && side <= max);
+        assert.ok(x >= 0 && y >= 0 && x + side <= width && y + side <= height);
       }
     }
   }

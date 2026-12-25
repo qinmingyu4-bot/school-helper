@@ -17,6 +17,15 @@
     return { x: start(cx, width), y: start(cy, height), side };
   }
 
+  // The preview includes context around the selection. Only the source crop is exported.
+  const frameRatio = 0.75;
+  function avatarPreview(crop, size) {
+    const side = size * frameRatio;
+    const inset = (size - side) / 2;
+    const scale = side / crop.side;
+    return { x: inset - crop.x * scale, y: inset - crop.y * scale, scale };
+  }
+
   async function savedAvatar(value, environment = globalThis) {
     // Never proxy third-party images through the application or send them credentials.
     try {
@@ -44,8 +53,16 @@
     dialog.innerHTML = `
       <header><h2 id="avatar-title">${text("调整头像")}</h2>
         <button type="button">${text("更换照片")}</button></header>
-      <p id="avatar-help">${text("拖动图片或使用方向键调整位置")}</p>
-      <canvas width="512" height="512" tabindex="0" aria-labelledby="avatar-title" aria-describedby="avatar-help"></canvas>
+      <p id="avatar-help">${text("拖动图片调整位置，只保留白框内的部分。")}</p>
+      <div class="avatar-stage">
+        <canvas width="768" height="768" tabindex="0" aria-labelledby="avatar-title" aria-describedby="avatar-help"></canvas>
+        <div class="avatar-frame" aria-hidden="true" style="inset:${(1 - frameRatio) * 50}%">
+          <svg viewBox="0 0 300 300" fill="none" stroke="white">
+            <path class="avatar-grid" d="M100 0V300 M200 0V300 M0 100H300 M0 200H300" vector-effect="non-scaling-stroke"/>
+            <path d="M20 0H0V20 M280 0H300V20 M0 280V300H20 M280 300H300V280" stroke-width="3" vector-effect="non-scaling-stroke"/>
+          </svg>
+        </div>
+      </div>
       <label>${text("缩放")}<input type="range" min="100" max="400" value="100"><output>100%</output></label>
       <footer><button type="button">${text("重置")}</button>
         <button type="button">${text("取消")}</button>
@@ -56,14 +73,16 @@
     const slider = dialog.querySelector("input");
     const [replace, reset, cancel, apply] = dialog.querySelectorAll("button");
     const { naturalWidth: width, naturalHeight: height } = image;
-    if (width === height) dialog.querySelector("#avatar-help").textContent = text("放大后拖动图片，或使用方向键调整位置");
+    if (width === height) dialog.querySelector("#avatar-help").textContent = text("放大后拖动图片，只保留白框内的部分。");
     replace.onclick = () => { onReplace?.(); dialog.close(); };
     let rect, drag;
     function draw(cx, cy) {
       rect = avatarRect(width, height, slider.valueAsNumber / 100, cx, cy);
+      const { x, y, scale } = avatarPreview(rect, canvas.width);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, rect.x, rect.y, rect.side, rect.side, 0, 0, canvas.width, canvas.height);
+      ctx.fillRect(x, y, width * scale, height * scale);
+      ctx.drawImage(image, x, y, width * scale, height * scale);
       dialog.querySelector("output").value = slider.value + "%";
     }
     function move(dx, dy) {
@@ -76,7 +95,7 @@
     };
     canvas.onpointermove = (event) => {
       if (drag?.pointerId !== event.pointerId) return;
-      const size = canvas.getBoundingClientRect().width;
+      const size = canvas.getBoundingClientRect().width * frameRatio;
       move((event.clientX - drag.clientX) / size, (event.clientY - drag.clientY) / size);
       drag = event;
     };
@@ -163,5 +182,5 @@
     return file ? prepareImage(file, kind, environment) : existingValue || "";
   }
 
-  return { maxSourceBytes, limits, dimensions, avatarRect, savedAvatar, editAvatar, prepareImage, readInput };
+  return { maxSourceBytes, limits, dimensions, avatarRect, avatarPreview, savedAvatar, editAvatar, prepareImage, readInput };
 });

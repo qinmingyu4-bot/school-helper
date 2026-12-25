@@ -1189,10 +1189,10 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 编辑头像|Edit profile photo
 选择头像|Choose profile photo
 更换照片|Change photo
-放大后拖动图片，或使用方向键调整位置|Zoom in, then drag or use the arrow keys to reposition the photo
+放大后拖动图片，只保留白框内的部分。|Zoom in and drag. Only the area inside the white frame is saved.
 无法读取当前头像，请重新选择照片。|Could not open your current photo. Choose a new photo to continue.
 调整头像|Adjust photo
-拖动图片或使用方向键调整位置|Drag the photo or use the arrow keys to reposition it
+拖动图片调整位置，只保留白框内的部分。|Drag the photo. Only the area inside the white frame is saved.
 缩放|Zoom
 重置|Reset
 使用头像|Use photo

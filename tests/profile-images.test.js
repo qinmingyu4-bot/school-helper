@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { avatarRect, dimensions, prepareImage, readInput, maxSourceBytes, limits } = require("../public/profile-images");
+const { avatarRect, avatarPreview, dimensions, prepareImage, readInput, maxSourceBytes, limits } = require("../public/profile-images");
 
 function environment(sizes = [70000], decodeFailure = false) {
   const log = { draws: [], revoked: [], qualities: [] };
@@ -109,4 +109,19 @@ test("saved avatar loading uses the current account endpoint and never forwards 
   await assert.rejects(savedAvatar(avatar, environment), /无法读取当前头像/);
   environment.fetch = async () => new Response("Sign in");
   await assert.rejects(savedAvatar(avatar, environment), /无法读取当前头像/);
+});
+
+test("the avatar frame matches the exported region at both edges and all zoom levels", () => {
+  for (const [width, height] of [[400, 700], [800, 300], [512, 512]]) {
+    for (const zoom of [1, 1.37, 4]) {
+      for (const center of [0, 214, 1000]) {
+        const crop = avatarRect(width, height, zoom, center, center);
+        const { x, y, scale } = avatarPreview(crop, 768);
+        for (const [start, offset] of [[crop.x, x], [crop.y, y]]) {
+          assert.ok(Math.abs(start * scale + offset - 96) < 1e-8);
+          assert.ok(Math.abs((start + crop.side) * scale + offset - 672) < 1e-8);
+        }
+      }
+    }
+  }
 });

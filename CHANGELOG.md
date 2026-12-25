@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.43.0 — 2026-12-25 — Team workspace and developer reporting
+
+- MINOR from AWS 1.42.0 (`f4a4623`). Add aggregate Co-admin reporting, feedback triage, suggestions, per-account permissions and adjustable monthly Plus grants. Invitations and upgrades share one allowance. Preserve role-aware sign-in destinations.
+- Add a developer directory, daily registration trends, current online accounts and host resource monitoring. Admin and Co-admin identities have unlimited weekly AI and upload capacity while retaining per-request limits.
+- Name and rename classroom notebooks, reduce Study dictation latency with WebM and clear sent classmate text immediately while retaining the next draft.
+
 ## 1.42.0 — 2026-12-24 — Public service status
 
 - MINOR from AWS 1.41.1 (`202584b`). Link the bilingual homepage footer to https://status.studybridge.ink/ for production checks, incident history, maintenance notices and private reports.

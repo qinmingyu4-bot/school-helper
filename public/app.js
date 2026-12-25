@@ -3,7 +3,7 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
 
-  const VERSION = "1.42.0";
+  const VERSION = "1.43.0";
   const creativeTools = window.StudyBridgeCreativeTools;
   const officeTools = window.StudyBridgeOffice;
   const chatSpaces = window.StudyBridgeChatSpaces;
@@ -134,6 +134,7 @@
     })
   });
   function openPlusPlans() {
+    if (ui.isAdminRole(state.user?.role)) return;
     const owner = state.user?.id;
     window.StudyBridgePlusPlans.open({ getUser: () => state.user, request: api, billing() {
       appearanceController.open();
@@ -275,6 +276,7 @@
     directMessages: [],
     directMessageReadIds: [],
     admin: null,
+    adminSection: "overview",
     status: null,
     googleEnabled: false,
     authConfig: null,
@@ -394,7 +396,7 @@
       const quota = data.code === "UPLOAD_STORAGE_LIMIT";
       if (quota && data.storage && attempt.userId === state.user?.id) storageView?.reject(data.storage);
       if (reportable && !quota) feedbackView.remember({ ...attempt, status: response.status, requestId });
-      throw Object.assign(new Error(data.error ? ui.text(data.error) : data.message || ui.message`请求失败 (${response.status})`), { status: response.status, retryAfter: Number(response.headers.get("retry-after")) || 0 });
+      throw Object.assign(new Error(data.error ? ui.text(data.error) : data.message || ui.message`请求失败 (${response.status})`), { status: response.status, code: data.code, retryAfter: Number(response.headers.get("retry-after")) || 0 });
     }
     if (reportable && response.status !== 202 && attempt.userId === state.user?.id && (path === "/api/course-materials" ||
       /^\/api\/courses\/[^/?]+(?:\/(?:documents|conversations)(?:\/[^/?]+)?)?(?:\?|$)/.test(path))) void storageView?.refresh(true);
@@ -427,7 +429,8 @@
     if (page !== "tools") creativeTools.stop();
     localStorage.setItem("studybridge.page", page);
     const sharedFragment = page === "tools" && state.officeEntry?.share ? officeTools.shareFragment(state.officeEntry.share) : "";
-    history.replaceState(mobileNavigation.historyState(), "", `/app?page=${encodeURIComponent(page)}&v=${VERSION}${sharedFragment}`);
+    const section = page === "admin" && isAdmin() ? "&section=" + adminSection() : "";
+    history.replaceState(mobileNavigation.historyState(), "", `/app?page=${encodeURIComponent(page)}${section}&v=${VERSION}${sharedFragment}`);
   }
 
   function formatDate(value) {
@@ -651,7 +654,7 @@
             </div>
             <span class="profile-card-arrow" aria-hidden="true">↗</span>
           </button>
-          <button type="button" class="plans-entry" data-action="plus-plans"><strong>${ui.text("StudyBridge 会员")}</strong><span>${ui.text("查看套餐")} ›</span></button>
+          ${ui.isAdminRole(state.user.role) ? "" : ui.html`<button type="button" class="plans-entry" data-action="plus-plans"><strong>${ui.text("StudyBridge 会员")}</strong><span>${ui.text("查看套餐")} ›</span></button>`}
           ${usageView.disclosureHtml()}
           ${storageView?.button() || ""}
           <nav class="side-nav">${userNav}</nav>
@@ -659,7 +662,7 @@
         ${ui.selector()}
         ${state.mode === "student" ? ui.html`<button type="button" class="feedback-link" data-action="open-feedback">反馈问题</button>` : ""}
         ${devSwitch}
-        ${state.mode === "admin" && isAdmin() ? adminSideHint() : state.page === "study" ? studySidebarHtml() : ""}
+        ${state.mode === "admin" && isAdmin() ? adminDirectory() : state.page === "study" ? studySidebarHtml() : ""}
       </aside>
     `;
   }
@@ -933,9 +936,11 @@
     api, root, getAdmin: () => state.user && state.mode === "admin" && isAdmin() ? state.user.id : null
   });
 
-  function adminSideHint() {
-    return ui.html`<section class="side-section"><p class="muted">在开发者端查看使用概况和管理用户。</p></section>`;
-  }
+  const reportTools = { root, api, ui, esc,
+    owner: () => state.mode === "admin" && isAdmin() ? state.user?.id : null };
+  const teamWorkspace = window.StudyBridgeTeam({ state, root, api, ui, esc, isAdmin, loadPage, setToast });
+  const audience = window.StudyBridgeAudience(reportTools);
+  const serverMonitor = window.StudyBridgeServerMonitor(reportTools);
 
   function shellHtml(content) {
     const fullChat = state.mode !== "admin" && state.page === "classmates" && state.classmateChatOpen;
@@ -1347,15 +1352,16 @@
     current: () => state.user && studyWorkspaceVisible() ? studyReplyKey() : null,
     input: () => $("chatInput"),
     async transcribe(blob, signal) {
-      blob = await window.StudyBridgeScheduleVoice.prepareSpeech(blob);
-      signal.throwIfAborted();
-      if (!blob) throw new Error(ui.text("未录到语音，请重试。"));
-      const extension = blob.type.includes("wav") ? "wav" : blob.type.includes("mp4") ? "m4a" : "webm";
-      const file = new File([blob], `voice.${extension}`, { type: blob.type });
-      const [body] = await readFiles([file], 8 * 1024 * 1024);
-      signal.throwIfAborted();
-      if (!isGeneralChat()) body.courseName = state.courses.find(course => course.id === state.activeCourseId)?.name;
-      return (await api("/api/study/transcribe", { method: "POST", body, signal })).text;
+      const text = await window.StudyBridgeScheduleVoice.transcribeSpeech(blob, signal, async clip => {
+        const extension = clip.type.includes("wav") ? "wav" : clip.type.includes("mp4") ? "m4a" : "webm";
+        const file = new File([clip], `voice.${extension}`, { type: clip.type });
+        const [body] = await readFiles([file], 8 * 1024 * 1024);
+        signal.throwIfAborted();
+        if (!isGeneralChat()) body.courseName = state.courses.find(course => course.id === state.activeCourseId)?.name;
+        return (await api("/api/study/transcribe", { method: "POST", body, signal })).text;
+      });
+      if (!text) throw new Error(ui.text("未录到语音，请重试。"));
+      return text;
     },
     update({ phase, message, retry }) {
       const mic = root.querySelector(".study-mic");
@@ -2847,13 +2853,11 @@
       visible: () => state.user?.id === userId && state.mode !== "admin" && state.page === "tools" && state.tool !== "email" && (!officeTools.supports(state.tool || "docs") || state.toolView === "generate") };
   }
 
-  const adminRoleLabel = (role) => ui.text(role === "admin" ? "管理员" : role === "co-admin" ? "Co-admin" : "用户");
-
-  const managedLevel = user => user.role === "co-admin" ? "co-admin" : user.membershipTier;
+  const managedLevel = user => ui.isAdminRole(user.role) ? user.role : user.membershipTier;
   function adminMembershipCount(users) {
-    const counts = { standard: 0, plus: 0, pro: 0 };
-    for (const user of users) counts[user.membershipTier]++;
-    return ui.message`共 ${users.length} 人 · 普通 ${counts.standard} · Plus ${counts.plus} · Pro ${counts.pro}`;
+    const counts = { standard: 0, plus: 0, pro: 0, admin: 0, "co-admin": 0 };
+    for (const user of users) counts[managedLevel(user)]++;
+    return ui.message`共 ${users.length} 人 · 普通 ${counts.standard} · Plus ${counts.plus} · Pro ${counts.pro} · 管理员 ${counts.admin} · Co-admin ${counts["co-admin"]}`;
   }
 
   function userLevelControl(user) {
@@ -2879,7 +2883,7 @@
           ${overview?.mainGrantUrl ? ui.html`<a href="${esc(overview.mainGrantUrl)}">前往主站发放 Plus 名额</a>` : ui.html`
           <div class="admin-invite-form${creator ? "" : " is-plus-only"}">
             <label class="admin-invite-label" for="inviteLabel">备注<input id="inviteLabel" maxlength="80" placeholder="例如 Kevin / ECO101 小组"></label>
-            ${creator ? ui.html`<label for="inviteRole">权限角色<select id="inviteRole"><option value="student">Plus 用户</option><option value="co-admin">Co-admin（同时为 Plus）</option></select></label>` : ""}
+            ${creator ? ui.html`<label for="inviteRole">权限角色<select id="inviteRole"><option value="student">Plus 用户</option><option value="co-admin">Co-admin</option></select></label>` : ""}
             <button type="button" class="primary" data-action="${creator ? "generate-invite" : "coadmin-invite"}" ${disabled ? "disabled" : ""}>生成邀请码</button>
           </div>
           ${creator ? "" : ui.html`<div class="admin-invite-form is-plus-only">
@@ -2887,7 +2891,7 @@
             <button type="button" data-action="coadmin-upgrade" ${disabled ? "disabled" : ""}>升级为 Plus</button>
           </div>`}`}
           <div class="admin-list">${invites.length ? invites.map((invite) => ui.html`<div class="invite-row">
-            <div class="admin-record-details"><b class="admin-invite-code">${esc(invite.code)}</b><div class="admin-record-meta">${creator ? `<span>${adminRoleLabel(invite.role)}</span>` : ""}<span>注册为 Plus</span><span>仅限一次</span><span class="admin-invite-status ${invite.uses > 0 || !invite.active ? "is-disabled" : "is-active"}">${invite.uses > 0 ? ui.text("已使用") : invite.active ? ui.text("未使用") : ui.text("已停用")}</span></div>${invite.label ? `<p class="admin-record-note">${esc(invite.label)}</p>` : ""}</div>
+            <div class="admin-record-details"><b class="admin-invite-code">${esc(invite.code)}</b><div class="admin-record-meta"><span>${ui.text(invite.role === "co-admin" ? "注册为 Co-admin" : "注册为 Plus")}</span><span>仅限一次</span><span class="admin-invite-status ${invite.uses > 0 || !invite.active ? "is-disabled" : "is-active"}">${invite.uses > 0 ? ui.text("已使用") : invite.active ? ui.text("未使用") : ui.text("已停用")}</span></div>${invite.label ? `<p class="admin-record-note">${esc(invite.label)}</p>` : ""}</div>
             <div class="admin-row-actions"><button data-copy="${esc(invite.code)}" aria-label="复制邀请码 ${esc(invite.code)}">复制</button>${creator ? ui.html`<button data-action="toggle-invite" data-id="${esc(invite.id)}" data-active="${invite.active ? "false" : "true"}" ${invite.uses > 0 ? "disabled" : ""}>${invite.uses > 0 ? ui.text("已使用") : invite.active ? ui.text("停用") : ui.text("启用")}</button><button class="admin-delete-invite" data-action="delete-invite" data-id="${esc(invite.id)}" data-code="${esc(invite.code)}" aria-label="删除邀请码 ${esc(invite.code)}">删除</button>` : ""}</div>
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无邀请码。</p>`}</div>
         </article>
@@ -2897,7 +2901,8 @@
   let releaseQueueView = {};
   function releaseQueueHtml() {
     const view = releaseQueueView.owner === state.user?.id ? releaseQueueView : {};
-    const data = view.report;
+    const data = state.admin?.team && !state.admin.team.rights.includes("accept") && view.report
+      ? { ...view.report, readOnly: true } : view.report;
     const en = ui.getLanguage() === "en", lang = en ? 1 : 0;
     const status = view.error === "hidden" ? ui.text("隐藏状态未确认，请重新核对。")
       : view.error ? ui.text("验收标记未确认，请重新核对。")
@@ -3043,34 +3048,84 @@
   function adminPage() {
     const overview = state.admin;
     if (!isAdmin()) {
-      return ui.html`
-        ${pageHeader("", ui.text("Co-admin 工作台"), ui.text("生成邀请码或升级已注册用户，共用每月 3 个名额。每月 1 日按北京时间重置。"), false)}
-        <section class="admin-management">${adminInvitesHtml(overview, false)}</section>
-        ${releaseQueueHtml()}
-      `;
+      const d = overview?.team;
+      return pageHeader("", ui.text("Co-admin 工作台"), "", false) + teamWorkspace.html(d,
+        d?.rights.includes("invites") ? adminInvitesHtml(overview, false) : "",
+        d?.rights.includes("releases") ? releaseQueueHtml() : "");
     }
+    const current = adminSection();
+    const title = sections.flatMap(group => group.items).find(([id]) => id === current)[1];
+    const header = pageHeader("", ui.text(title), ui.text("开发者端"), false);
+    const panels = {
+      permissions: () => teamWorkspace.html(overview?.team),
+      team: () => teamWorkspace.html(overview?.team),
+      overview: () => audiencePanel(false),
+      online: () => audiencePanel(true),
+      usage: () => adminUsage.html("usage"),
+      costs: () => adminUsage.html("costs"),
+      users: () => usersHtml(overview),
+      invites: () => `<section class="admin-management">${adminInvitesHtml(overview, true)}</section>`,
+      resets: () => ui.html`
+      <section class="card"><h2>密码重置申请</h2>${(overview?.resetRequests || []).length ? overview.resetRequests.map((req) => ui.html`<div class="mini-row"><b>${esc(req.email)}</b><small>${esc(req.status)}</small><button data-action="reset-password" data-id="${esc(req.id)}">生成临时密码</button></div>`).join("") : ui.html`<p class="muted">还没有密码重置申请。</p>`}</section>
+      `,
+      storage: () => window.StudyBridgeStorage.adminHtml(overview?.storageReport),
+      feedback: () => feedbackView.html(true),
+      releases: releaseQueueHtml,
+      monitor: () => serverMonitor.html(),
+      system: adminStatusHtml
+    };
+    return picker(title) + header + panels[current]();
+  }
+
+  const sections = [
+    { name: "数据统计", items: [["overview", "用户概览"], ["online", "实时在线"], ["usage", "使用概况"], ["costs", "AI 成本"]] },
+    { name: "账号管理", items: [["users", "用户管理"], ["permissions", "Co-admin 权限管理"], ["invites", "邀请码"], ["resets", "密码重置申请"], ["storage", "存储空间"]] },
+    { name: "服务管理", items: [["feedback", "问题反馈"], ["team", "团队协作"], ["releases", "待发布更新"], ["monitor", "服务器监控"], ["system", "系统状态"]] }
+  ];
+  function adminSection(id = state.adminSection) {
+    return sections.some(group => group.items.some(([key]) => key === id)) ? id : "overview";
+  }
+  function adminDirectory() {
+    if (!isAdmin()) return "";
+    const current = adminSection();
+    return `<nav class="developer-nav" aria-label="${ui.text("开发者目录")}">${sections.map(group =>
+      `<div><h2>${ui.text(group.name)}</h2>${group.items.map(([id, label]) =>
+        `<a data-admin-section="${id}" href="/app?page=admin&amp;section=${id}" ${id === current ? 'aria-current="page"' : ""}>${ui.text(label)}</a>`).join("")}</div>`
+    ).join("")}</nav>`;
+  }
+  function picker(title) {
+    return `<div class="developer-mobile"><details id="developerDirectory">
+      <summary class="developer-picker" aria-label="${ui.text("开发者目录")} · ${ui.text(title)}">${ui.text(title)}</summary>
+      ${adminDirectory()}
+    </details></div>`;
+  }
+
+  function audiencePanel(online) {
+    return `<section class="audience" data-audience="${online ? "online" : "overview"}">
+      <div class="audience-meta"><span data-audience-updated role="status">${ui.text("正在读取使用数据…")}</span>
+      <button type="button" data-audience-refresh>${ui.text("刷新")}</button></div>
+      <div data-audience-stats></div>
+      ${online ? "" : `<div class="audience-header"><h2>${ui.text("每日新增用户")}</h2>
+        <div class="audience-period">${[7, 30, 90].map(n =>
+          `<button type="button" data-audience-days="${n}" aria-pressed="${n === 7}">${n}${ui.getLanguage() === "en" ? " days" : " 天"}</button>`).join("")}</div></div>
+        <div data-audience-chart></div>`}
+    </section>`;
+  }
+
+  function usersHtml(overview) {
     const users = overview?.users || [];
-    const manageUsersLink = ui.html`<a href="${esc(overview?.accountManagementUrl || "#adminUsersTitle")}">${ui.text(overview?.accountManagementUrl ? "前往主站管理用户身份" : "管理用户身份")}</a>`;
     return ui.html`
-      ${pageHeader("CREATOR CONSOLE", ui.text("开发者端"), ui.text("查看使用情况，管理用户和邀请码。"), false, manageUsersLink)}
-      ${releaseQueueHtml()}
-      ${window.StudyBridgeStorage?.adminHtml(overview?.storageReport) || ""}
-      ${adminUsage.html()}
-      ${feedbackView.html()}
-      ${adminStatusHtml()}
       <section class="admin-management">
         <article class="admin-section" aria-labelledby="adminUsersTitle">
           <div class="section-title"><h2 id="adminUsersTitle" tabindex="-1">用户</h2><small data-membership-count>${adminMembershipCount(users)}</small></div>
           ${overview?.accountManagementUrl ? ui.html`<a href="${esc(overview.accountManagementUrl)}">${ui.text("前往主站管理用户身份")}</a>` : ""}
           <div class="admin-list">${users.length ? users.map((user) => ui.html`<div class="user-row" data-membership-user-row="${esc(user.id)}">
-            <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span data-account-role>${adminRoleLabel(user.role)}</span><span class="membership-badge" data-membership="${esc(user.membershipTier)}">${ui.membershipLabel(user.membershipTier)}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
+            <div class="admin-record-details"><b>${esc(user.name || user.email)}</b><p class="admin-record-note">${esc(user.email)}</p><div class="admin-record-meta"><span class="membership-badge" data-membership="${esc(managedLevel(user))}">${ui.membershipLabel(managedLevel(user))}</span>${user.inviteCode ? ui.html`<span>邀请码 <span class="admin-invite-code">${esc(user.inviteCode)}</span></span>` : ""}</div><p class="admin-record-note">最近在线：<time data-last-seen-user="${esc(user.id)}" ${user.lastSeenAt ? `datetime="${esc(user.lastSeenAt)}" title="${esc(new Date(user.lastSeenAt).toLocaleString())}"` : ""}>${userActivity.relativeTime(user.lastSeenAt)}</time></p></div>
             <div class="admin-user-controls"><dl class="admin-user-stats"><div><dt>课程</dt><dd>${user.stats?.courses || 0}</dd></div><div><dt>文档</dt><dd>${user.stats?.documents || 0}</dd></div><div><dt>聊天</dt><dd>${user.stats?.messages || 0}</dd></div></dl><div class="admin-user-actions">${userLevelControl(user)}${adminUsage.buttonHtml(user.id)}</div><span class="admin-membership-status" role="status" aria-live="polite"></span></div>
             ${adminUsage.summaryHtml(user.id)}
           </div>`).join("") : ui.html`<p class="muted admin-empty">暂无用户。</p>`}</div>
         </article>
-        ${adminInvitesHtml(overview, true)}
       </section>
-      <section class="card"><h2>密码重置申请</h2>${(overview?.resetRequests || []).length ? overview.resetRequests.map((req) => ui.html`<div class="mini-row"><b>${esc(req.email)}</b><small>${esc(req.status)}</small><button data-action="reset-password" data-id="${esc(req.id)}">生成临时密码</button></div>`).join("") : ui.html`<p class="muted">还没有密码重置申请。</p>`}</section>
     `;
   }
 
@@ -3115,6 +3170,47 @@
       </section>
     `;
   }
+
+  async function switchAdminSection(id, push) {
+    if (state.mode !== "admin" || state.page !== "admin" || !isAdmin()) return;
+    const section = adminSection(id);
+    if (section === adminSection() && push) return;
+    state.adminSection = section;
+    if (push) history.pushState(history.state, "", "/app?page=admin&section=" + state.adminSection);
+    await loadPage("admin");
+    if (state.mode !== "admin" || !isAdmin() || section !== adminSection()) return;
+    const workspace = root.querySelector(".admin-workspace");
+    if (!workspace) return;
+    workspace.scrollTop = 0;
+    if (window.matchMedia("(max-width: 900px)").matches) window.scrollTo(0, 0);
+    const title = workspace.querySelector("h1");
+    if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+  }
+  root.addEventListener("click", event => {
+    const link = event.target.closest("a[data-admin-section]");
+    if (!link || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.button) return;
+    event.preventDefault();
+    const directory = link.closest("#developerDirectory");
+    if (directory) {
+      directory.open = false;
+      if (link.dataset.adminSection === adminSection()) directory.querySelector("summary").focus({ preventScroll: true });
+    }
+    switchAdminSection(link.dataset.adminSection, true);
+  });
+  function dismissDeveloperDirectory(event) {
+    const directory = $("developerDirectory");
+    if (directory?.open && !directory.contains(event.target)) directory.open = false;
+  }
+  document.addEventListener("pointerdown", dismissDeveloperDirectory, true);
+  document.addEventListener("focusin", dismissDeveloperDirectory);
+  window.matchMedia("(max-width: 900px)").addEventListener("change", () => {
+    const directory = $("developerDirectory");
+    if (directory) directory.open = false;
+  });
+  window.addEventListener("popstate", () => {
+    const query = new URLSearchParams(location.search);
+    if (query.get("page") === "admin") switchAdminSection(query.get("section"), false);
+  });
 
   function nextDue() {
     return upcomingScheduleItems()[0] || null;
@@ -3463,6 +3559,17 @@
     // finally blocks must leave the newer page's data, drafts and busy state alone.
     const isCurrent = () => pageGeneration === pageLoadGeneration && state.user?.id === userId && state.page === page
       && (page !== "classmates" || generation === classmatesGeneration);
+    if (page === "admin" && state.admin && (!isAdmin() || ["permissions","team"].includes(state.adminSection))) state.admin = null;
+    // Only account management needs the full account and invitation report.
+    if (page === "admin" && isAdmin()) {
+      if (state.adminSection === "releases") void refreshReleaseQueue();
+      if (!["users", "invites", "resets", "storage", "system", "permissions", "team"].includes(state.adminSection)) {
+        state.admin = null;
+        state.busy = false;
+        render();
+        return;
+      }
+    }
     // The menu has no page data. Grades and direct Docs entry load their own content.
     if (page === "menu" || page === "grades" || officeDocumentId) { state.busy = false; render(); return; }
     state.busy = true;
@@ -3522,22 +3629,22 @@
         if (state.tool !== "notes" && (!officeTools.supports(state.tool || "docs") || state.toolView === "generate")) await creativeTools.load(creativeContext());
       }
       if (page === "admin" && canAccessAdminConsole()) {
-        void refreshReleaseQueue();
-        if (!isAdmin()) {
-          const invitations = await api("/api/admin/invites");
-          if (!isCurrent()) return;
-          if (invitations.actorId !== state.user.id) throw new Error(ui.text("登录账号已变更，请刷新后再试。"));
-          state.admin = invitations;
+        if (!isAdmin() || ["permissions","team"].includes(state.adminSection)) {
+          const team = await teamWorkspace.get();
+          if (!isCurrent() || team.actorId !== state.user.id) return;
+          const invitations = !isAdmin() && team.rights.includes("invites") ? await api("/api/admin/invites") : null;
+          if (!isCurrent() || invitations && invitations.actorId !== state.user.id) return;
+          state.admin = { ...invitations, team };
+          if (!isAdmin() && team.rights.includes("releases")) void refreshReleaseQueue();
+        } else if (state.adminSection === "system") {
+          const status = await api("/api/admin/system-status");
+          if (isCurrent()) state.status = status;
         } else {
-          const overview = await api("/api/admin/overview");
-          if (!isCurrent()) return;
-          const [status, storageReport] = await Promise.all([
-            api("/api/admin/system-status").catch(() => state.status),
-            api("/api/admin/storage").catch(() => null)
+          const [overview, storageReport] = await Promise.all([
+            api("/api/admin/overview"),
+            state.adminSection === "storage" ? api("/api/admin/storage").catch(() => null) : null
           ]);
-          if (!isCurrent()) return;
-          state.admin = { ...overview, storageReport };
-          state.status = status;
+          if (isCurrent()) state.admin = { ...overview, storageReport };
         }
       }
     } catch (error) {
@@ -4127,6 +4234,7 @@
       }
       if (action === "mode-admin") {
         if (!canAccessAdminConsole()) return;
+        state.adminSection = "overview";
         state.mode = "admin";
         localStorage.setItem("studybridge.mode", "admin");
         await loadPage("admin");
@@ -4563,8 +4671,12 @@
           const pending = { mine: true, pending: true, content,
             attachmentPreview: sent.files.length ? directAttachments.renderPending(sent.files, dmAttachments.preview) : "" };
           classmatePendingMessages.set(key, pending);
+          // The pending bubble owns the submitted text. Even an identical next draft is new.
+          state.directMessageDrafts[chatId] = "";
+          if (input) input.value = "";
           let result;
           try {
+            input?.focus({ preventScroll: true });
             updateClassmatesLiveView();
             const list = root.querySelector(".dm-list");
             if (list) list.scrollTop = list.scrollHeight;
@@ -4573,20 +4685,24 @@
             result = await api(`/api/classmates/${chatId}/messages`, { method: "POST", body: { content, attachments, clientId: sent.clientId } });
           } finally {
             classmatePendingMessages.delete(key);
-            if (!result && state.user?.id === userId && state.page === "classmates" && state.classmateChatOpen && state.activeClassmateId === chatId) updateClassmatesLiveView();
+            if (!result && state.user?.id === userId) {
+              const currentInput = root.querySelector(".chat-panel")?.dataset.chatId === chatId ? $("dmInput") : null;
+              // A rerender or navigation may have moved the next draft into the chat cache.
+              if (!(currentInput?.value ?? state.directMessageDrafts[chatId])) {
+                state.directMessageDrafts[chatId] = draft;
+                if (currentInput) currentInput.value = draft;
+              }
+              if (state.page === "classmates" && state.classmateChatOpen && state.activeClassmateId === chatId) updateClassmatesLiveView();
+            }
           }
           if (state.user?.id !== userId) return;
           dmAttachments.sent(sent);
-          const currentInput = root.querySelector(".chat-panel")?.dataset.chatId === chatId ? $("dmInput") : null;
-          if (currentInput?.value === draft) currentInput.value = "";
-          if (state.directMessageDrafts[chatId] === draft) state.directMessageDrafts[chatId] = "";
           if (state.page !== "classmates" || !state.classmateChatOpen || state.activeClassmateId !== chatId) return;
           const message = result.message;
           if (!state.directMessages.some((item) => item.id === message.id)) state.directMessages = [...state.directMessages, message].slice(-80);
           updateClassmatesLiveView();
           const list = root.querySelector(".dm-list");
           if (list) list.scrollTop = list.scrollHeight;
-          $("dmInput")?.focus({ preventScroll: true });
         });
         return;
       }
@@ -5075,6 +5191,8 @@
     }
     if (state.page === "grades") void window.StudyBridgeGradePlanner.mount(root.querySelector("#grade-module"));
     adminUsage.sync();
+    audience.sync();
+    serverMonitor.sync();
     feedbackView.sync();
     if (state.page === "schedule") updateSchedulePreviewCount();
     if (state.page === "schedule" && previousSchedule && root.querySelector(".schedule-layout")) {
@@ -5228,7 +5346,10 @@
 
   function entryMode(url, preferredMode) {
     if (!canAccessAdminConsole()) return "student";
-    if (isAdmin() && feedbackView.hasLink()) return "admin";
+    if (isAdmin()) {
+      state.adminSection = url.searchParams.get("section") || "overview";
+      if (feedbackView.hasLink()) { state.adminSection = "feedback"; return "admin"; }
+    }
     const page = url.searchParams.get("page");
     if (page === "admin") return "admin";
     return !STUDENT_PAGES.includes(page) && preferredMode === "admin" ? "admin" : "student";
@@ -5536,11 +5657,11 @@
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.defaultPrevented) {
-      const upcoming = event.target.closest?.("#studyUpcoming[open]");
-      if (upcoming) {
+      const disclosure = root.querySelector("#developerDirectory[open]") || event.target.closest?.("#studyUpcoming[open]");
+      if (disclosure) {
         event.preventDefault();
-        upcoming.open = false;
-        upcoming.querySelector("summary").focus({ preventScroll: true });
+        disclosure.open = false;
+        disclosure.querySelector("summary").focus({ preventScroll: true });
         return;
       }
     }
@@ -5578,7 +5699,7 @@
   }, true);
 
   function applyMembership(tier) {
-    if (!state.user || !["standard", "plus", "pro"].includes(tier)) return;
+    if (!state.user || !["standard", "plus", "pro", "admin", "co-admin"].includes(tier)) return;
     if (state.user.membershipTier !== tier) {
       state.user = { ...state.user, membershipTier: tier };
       membershipGeneration++;
@@ -5599,11 +5720,10 @@
     if (count) count.textContent = adminMembershipCount(users);
     root.querySelectorAll("[data-membership-user-row]").forEach((row) => {
       const user = byId.get(row.dataset.membershipUserRow); if (!user) return;
-      const tier = user.membershipTier, badge = row.querySelector(".membership-badge"), button = row.querySelector('[data-action="set-user-membership"]');
+      const tier = managedLevel(user), badge = row.querySelector(".membership-badge"), button = row.querySelector('[data-action="set-user-membership"]');
       badge.dataset.membership = tier; badge.textContent = ui.membershipLabel(tier);
-      row.querySelector("[data-account-role]").textContent = adminRoleLabel(user.role);
       if (!button) return;
-      const select = row.querySelector("[data-user-level]"), current = managedLevel(user);
+      const select = row.querySelector("[data-user-level]"), current = tier;
       if (select.dataset.current !== current) {
         select.dataset.current = current;
         select.value = current;
@@ -5636,9 +5756,10 @@
       const result = await api("/api/me/activity", { method: "POST",
         headers: { "x-studybridge-context": state.mode === "admin" ? "admin" : "student" } });
       if (state.user?.id === userId && result.userId === userId && generation === membershipGeneration) {
+        const roleChanged = result.role && result.role !== state.user.role;
+        if (roleChanged) state.user = { ...state.user, role: result.role };
         applyMembership(result.membershipTier);
-        if (result.role && result.role !== state.user.role) {
-          state.user = { ...state.user, role: result.role };
+        if (roleChanged) {
           if (state.mode === "admin" && !canAccessAdminConsole()) { state.mode = "student"; state.page = "study"; }
           render();
         }
@@ -5670,12 +5791,12 @@
 
   let adminActivityRefreshing = false;
   setInterval(async () => {
-    if (document.hidden || !isAdmin() || state.page !== "admin" || adminActivityRefreshing) return;
+    if (document.hidden || !isAdmin() || state.page !== "admin" || state.adminSection !== "users" || adminActivityRefreshing) return;
     const userId = state.user.id;
     adminActivityRefreshing = true;
     try {
       const overview = await api("/api/admin/overview");
-      if (state.user?.id === userId && state.page === "admin") {
+      if (state.user?.id === userId && state.page === "admin" && state.adminSection === "users") {
         mergeAdminMembership(overview);
       }
     } catch { /* Retain the last successful status during connection failures. */ }

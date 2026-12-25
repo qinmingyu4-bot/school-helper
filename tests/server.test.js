@@ -1332,10 +1332,10 @@ test("account, course, upload, and persistence health check", { timeout: 150000 
       assert.equal((await setAccess({ expectedLevel: previous, accessLevel: level })).status, 200);
       if (level === "co-admin") {
         const roleOnly = await setAccess({ expectedTier: "plus", membershipTier: "standard" });
-        assert.equal(roleOnly.status, 200);
-        const { user } = await roleOnly.json();
+        assert.equal(roleOnly.status, 403);
+        const { user } = (await request("/api/me", { cookie: standard.cookie })).data;
         assert.equal(user.role, "co-admin");
-        assert.equal(user.membershipTier, "standard");
+        assert.equal(user.membershipTier, "co-admin");
       }
       for (const effort of ["xhigh", "max"]) await assertEffort(standard.cookie, effort);
       previous = level;

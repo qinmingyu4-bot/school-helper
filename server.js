@@ -30,7 +30,7 @@ const { StudyBridgeDatabase } = require("./lib/database");
 const { createPushService } = require("./lib/push-service");
 const mailboxProviders = require("./lib/mailbox-providers");
 const { createMailboxService } = require("./lib/mailbox-service");
-const { MEMBERSHIP_TIERS, membershipTier } = require("./lib/membership");
+const { MEMBERSHIP_TIERS, membershipTier, isAdminRole } = require("./lib/membership");
 const { createStorageQuota, bytes: storedBytes, documentBytes } = require("./lib/storage-quota");
 const { createAiUsage } = require("./lib/ai-usage");
 const coAdminPlus = require("./lib/coadmin-plus");
@@ -162,9 +162,8 @@ const academicCalendars = createCalendarService({
 });
 const feedback = createFeedback({ db, sendEmail, version: packageVersion, recipient: feedbackRecipient, origin: feedbackOrigin });
 const usage = createUsageAnalytics(db, { onFailure: feedback.observe });
-const aiUsage = createAiUsage({ db, getUser: hostedBeta ? betaAiUser : undefined,
+const aiUsage = createAiUsage({ db, getUser: hostedBeta ? betaAiUser : async id => withEffectiveRole(await db.getUser(id, { consistent: true })),
   entitlement: (userId) => hostedBeta ? null : alipay.entitlement(userId), onRequest: usage.recordAi,
-  isUnlimited: (user) => withEffectiveRole(user).role === "co-admin",
   request: (url, options, estimate) => aiCosts.fetch(url, options, { ...estimate, operationId: aiUsage.context.getStore()?.operationId || usage.currentOperation(), userId: aiUsage.context.getStore()?.userId, payer: "user", ...usage.currentAttribution() }) });
 const office = createOfficeService(db);
 const summarizeStudyChat = createStudyChatSummary({
@@ -248,7 +247,7 @@ const learningLoop = createLearningLoop({ db,
 });
 const billing = createBillingService({ db });
 const alipay = createAlipayService({ db });
-const storageQuota = createStorageQuota({ db, entitlement: id => alipay.entitlement(id) });
+const storageQuota = createStorageQuota({ db, withEffectiveRole, entitlement: id => alipay.entitlement(id) });
 const classNoteImports = require("./lib/class-note-imports").createClassNoteImports({
   db, quota: storageQuota,
   root: path.join(path.dirname(db.local.file), "class-note-imports"),
@@ -419,14 +418,24 @@ async function betaAccountAccess(email) {
   const role = effectiveRole(user, adminEmails());
   const grant = ["admin", "co-admin"].includes(role)
     ? hashToken(JSON.stringify(["beta-role", user.id, role, user.betaRoleVersion || "initial"])) : null;
-  return { grant, role, membershipTier: membershipTier({ ...user, paidMembershipExpiresAt: await alipay.entitlement(user.id) }) };
+  return { grant, role, membershipTier: grant ? "standard" : membershipTier({ ...user, role, paidMembershipExpiresAt: await alipay.entitlement(user.id) }) };
 }
 
-async function syncBetaAccount(email, { role, membershipTier }) {
+async function syncBetaAccount(email, access) {
+  const { role } = access;
+  const tier = membershipTier(access);
   const user = await db.findUserByEmail(email);
-  if (user && (user.role !== role || user.membershipTier !== membershipTier)) {
-    await db.updateUser(user.id, { role, membershipTier });
+  if (user && (user.role !== role || user.membershipTier !== tier)) {
+    await db.updateUser(user.id, { role, membershipTier: tier });
   }
+}
+
+function validBetaAccess(access) {
+  if (!access) return false;
+  const { grant, role, membershipTier } = access;
+  const validGrant = role === "student" ? grant === null :
+    isAdminRole(role) && typeof grant === "string" && /^[a-f0-9]{64}$/.test(grant);
+  return validGrant && (MEMBERSHIP_TIERS.includes(membershipTier) || (isAdminRole(role) && role === membershipTier));
 }
 
 function betaRoleLookup() {
@@ -448,10 +457,7 @@ function betaRoleLookup() {
       });
       if (!response.ok) throw new Error("Role lookup failed");
       const access = await response.json();
-      const { grant, role, membershipTier } = access;
-      const validGrant = role === "student" ? grant === null :
-        ["admin", "co-admin"].includes(role) && typeof grant === "string" && /^[a-f0-9]{64}$/.test(grant);
-      if (!validGrant || !MEMBERSHIP_TIERS.includes(membershipTier)) throw new Error("Invalid role response");
+      if (!validBetaAccess(access)) throw new Error("Invalid role response");
       return access;
     } catch {
       throw Object.assign(new Error("主站身份校验暂不可用。"), { statusCode: 503 });
@@ -539,7 +545,7 @@ async function openMainBetaSession(code, verifier) {
   if (response.status === 403) return null;
   if (!response.ok) throw Object.assign(new Error("主站登录服务暂不可用。"), { statusCode: 503 });
   const { email, name, access } = await response.json();
-  if (!validEmail(email) || !access?.grant || !["admin", "co-admin"].includes(access.role)) return null;
+  if (!validEmail(email) || !validBetaAccess(access) || !isAdminRole(access.role)) return null;
   let user = await db.findUserByEmail(email);
   if (!user) {
     try {
@@ -566,14 +572,17 @@ async function betaAiUser(id) {
 }
 
 async function refreshBetaAccounts() {
-  for (const { email } of await db.listUsers()) {
-    await syncBetaAccount(email, await lookupBetaAccess(email));
+  for (const { email, role } of await db.listUsers()) {
+    const access = await lookupBetaAccess(email);
+    // Normalize old tier fields at the next verified visit, without rewriting accounts during boot.
+    if (isAdminRole(role) && access.role === role) continue;
+    await syncBetaAccount(email, access);
   }
 }
 
 function withEffectiveRole(user, access) {
   if (!user) return null;
-  if (hostedBeta && access) return { ...user, role: access.role, membershipTier: access.membershipTier };
+  if (hostedBeta && access) return { ...user, role: access.role, membershipTier: membershipTier(access) };
   return hostedBeta ? user : { ...user, role: effectiveRole(user, adminEmails()) };
 }
 
@@ -2292,6 +2301,21 @@ const serviceHealth = require("./lib/service-health").createServiceHealth({
   db, workers: () => ({ push: schedulePush.health(), study: studyJobs.health(), mailbox: mailbox.health() })
 });
 
+function feedbackJson(req) {
+  return /^application\/json(?:;|$)/i.test(req.headers["content-type"] || "") &&
+    (!req.headers.origin || req.headers.origin === new URL(appBaseUrl(req)).origin);
+}
+
+const readAudience = require("./lib/admin-audience").createAudienceReader(db);
+const serverMonitor = require("./lib/server-monitor").createMonitor(
+  db.mode === "local" ? path.dirname(localDatabaseFilePath()) : __dirname
+);
+let stopMonitor;
+const teamWorkspace = require("./lib/team-workspace").createTeamWorkspace({
+  db, usage, feedback, serviceHealth, withEffectiveRole, hostedBeta,
+  requireAdminSession, feedbackJson, hashToken, readJson, sendError, sendJson
+});
+
 function ownUserView(url, user) {
   return url.searchParams.get("view") === "workspace" ? workspaceUser(user) : publicUser(user);
 }
@@ -2363,6 +2387,10 @@ async function routeApi(req, res) {
   if (url.pathname === "/api/billing" || url.pathname.startsWith("/api/billing/")) {
     const auth = await currentUser(req);
     if (!auth) return sendError(res, 401, "登录已过期，请重新登录。");
+    if (method === "POST" && isAdminRole(auth.user.role) &&
+        ["/api/billing/checkout", "/api/billing/pass-checkout", "/api/billing/alipay/checkout"].includes(url.pathname)) {
+      return sendError(res, 403, "管理员和 Co-admin 无需购买会员。");
+    }
     const csrfToken = hashToken(`billing:${auth.tokenHash}`);
     const respond = (value) => sendJson(res, 200, value, { "cache-control": "private, no-store" });
     if (url.pathname === "/api/billing/alipay" && method === "GET") return respond({ alipay: { ...await alipay.status(auth.user.id), csrfToken } });
@@ -2528,9 +2556,18 @@ async function routeApi(req, res) {
   if (url.pathname === "/api/release-inventory" && method === "GET" && !privateBeta) {
     return sendJson(res, 200, releaseInventory.shipped());
   }
+  if (url.pathname === "/api/admin/audience" && method === "GET") {
+    if (!await requireAdminSession(req, res)) return;
+    const { online, ...totals } = await readAudience();
+    return sendJson(res, 200, url.searchParams.get("view") === "online" ? { now: totals.now, online } : totals,
+      { "cache-control": "private, no-store" });
+  }
+  if (url.pathname === "/api/admin/team") return teamWorkspace.handle(req, res, url, method);
   if (url.pathname === "/api/admin/release-queue" && (method === "GET" || method === "PUT")) {
     const auth = await requireAdminSession(req, res, { allowCoAdmin: true });
     if (!auth) return;
+    if (!await teamWorkspace.allowed(auth.user, "releases") ||
+        method === "PUT" && !await teamWorkspace.allowed(auth.user, "accept")) return sendError(res, 403, "Forbidden");
     const csrfToken = hashToken("release-acceptance:" + auth.tokenHash);
     let mark;
     if (method === "PUT") {
@@ -3287,7 +3324,7 @@ async function routeApi(req, res) {
     console.info(JSON.stringify({ event: "admin-user-usage-read", actorId: auth.user.id, userId: id, days: window.days }));
     return sendJson(res, 200, {
       ...window, ...totals, aiCosts: await aiCosts.report(window.from, window.through, id),
-      user: { name: target.name, createdAt: target.createdAt, membershipTier: membershipTier({ ...target, paidMembershipExpiresAt }), lastSeenAt },
+      user: { name: target.name, createdAt: target.createdAt, membershipTier: membershipTier({ ...withEffectiveRole(target), paidMembershipExpiresAt }), lastSeenAt },
       steps: STEPS.map((key) => ({ key, at: steps[key] || null })),
       errors: rows.flatMap((row) => row.errors).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12)
     });
@@ -3305,6 +3342,9 @@ async function routeApi(req, res) {
       if (!validEmail(email) || typeof body?.grant !== "string") return sendError(res, 403, "Forbidden");
       const access = await betaAccountAccess(email);
       if (!access.grant || access.grant !== body.grant) return sendError(res, 403, "Beta access has changed.");
+      const reviewer = withEffectiveRole(await db.findUserByEmail(email, { consistent: true }));
+      if (!reviewer || !await teamWorkspace.allowed(reviewer, "releases") ||
+          Object.hasOwn(body, "mark") && !await teamWorkspace.allowed(reviewer, "accept")) return sendError(res, 403, "Forbidden");
       if (Object.hasOwn(body, "mark")) {
         if (!validReleaseMark(body.mark)) return sendError(res, 400, "Invalid release update.");
         return writeReleaseMark(res, body.mark);
@@ -3338,7 +3378,7 @@ async function routeApi(req, res) {
         name: user.name,
         email: user.email,
         role: withEffectiveRole(user).role,
-        membershipTier: membershipTier(user),
+        membershipTier: membershipTier(withEffectiveRole(user)),
         inviteCode: user.inviteCode || "",
         createdAt: user.createdAt,
         lastSeenAt: lastSeenByUser.get(user.id) || null,
@@ -3354,6 +3394,12 @@ async function routeApi(req, res) {
       ...(privateBeta && process.env.BETA_ROLE_ORIGIN ? { accountManagementUrl: new URL("/app?page=admin&section=users", process.env.BETA_ROLE_ORIGIN).href } : {}),
       membershipCsrfToken: hashToken(`admin-membership:${auth.tokenHash}`)
     }, { "cache-control": "private, no-store" });
+  }
+
+  if (url.pathname === "/api/admin/server-monitor" && method === "GET") {
+    if (!await requireAdminSession(req, res)) return;
+    const report = serverMonitor.report(Number(url.searchParams.get("minutes")));
+    return sendJson(res, report ? 200 : 503, report || { error: "No recent samples" }, { "cache-control": "private, no-store" });
   }
 
   if (url.pathname === "/api/admin/system-status" && method === "GET") {
@@ -3403,7 +3449,7 @@ async function routeApi(req, res) {
     }
     const result = Object.hasOwn(body, "accessLevel")
       ? await db.setUserAccess(membershipMatch[1], body.accessLevel, auth.user.id, body.expectedLevel, adminEmails())
-      : await db.setUserMembership(membershipMatch[1], body.membershipTier, auth.user.id, body.expectedTier);
+      : await db.setUserMembership(membershipMatch[1], body.membershipTier, auth.user.id, body.expectedTier, adminEmails());
     return sendJson(res, 200, { user: publicUser(withEffectiveRole(result.user)), changed: result.changed }, { "cache-control": "private, no-store" });
   }
 
@@ -3413,6 +3459,7 @@ async function routeApi(req, res) {
     if (!auth) return;
     const { user } = auth;
     const coAdmin = user.role === "co-admin";
+    if (coAdmin && !await teamWorkspace.allowed(user, "invites")) return sendError(res, 403, "Forbidden");
     const csrfToken = hashToken(`admin-invites:${auth.tokenHash}`);
     const headers = { "cache-control": "private, no-store" };
     const mainGrantUrl = coAdmin && hostedBeta ? new URL("/app?page=admin", process.env.BETA_ROLE_ORIGIN).href : null;
@@ -3783,7 +3830,13 @@ if (directMessageMatch && method === "POST") {
     try {
       const text = await scheduleTranscription.transcribeAudio(file, { studyVoice, courseName: body.courseName, request: (...args) => aiUsage.fetch(...args), apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_TRANSCRIBE_MODEL || "gpt-transcribe" });
       return sendJson(res, 200, { text });
-    } catch (error) { if (error.usageError) throw error; return sendError(res, 502, error.name === "TimeoutError" ? "语音转写超时，请重试或输入文字。" : studyVoice ? "没有成功转成文字，请检查录音是否清晰后重试。" : "没有成功转成文字，请检查录音是否清晰后重试；尚未添加安排。"); }
+    } catch (error) {
+      if (studyVoice && file.type === "audio/webm" && error.usageError && error.code === "AUDIO_DURATION_UNAVAILABLE") {
+        return sendJson(res, 400, { error: error.message, code: error.code });
+      }
+      if (error.usageError) throw error;
+      return sendError(res, 502, error.name === "TimeoutError" ? "语音转写超时，请重试或输入文字。" : studyVoice ? "没有成功转成文字，请检查录音是否清晰后重试。" : "没有成功转成文字，请检查录音是否清晰后重试；尚未添加安排。");
+    }
   }
 
   if (url.pathname === "/api/schedule/calendar" && method === "POST") {
@@ -4057,6 +4110,11 @@ if (directMessageMatch && method === "POST") {
       return res.end(bytes);
     }
 
+    if (child === "note-title" && childId && method === "PUT") {
+      const body = await readJson(req, 4096);
+      const updated = await require("./lib/course-notes").create(db).setTitle(user.id, courseId, childId, body?.title, body?.expected);
+      return sendJson(res, 200, { title: updated.title });
+    }
     if(child==="note-paper" && childId && method==="PUT") {
       const body=await readJson(req,2048);
       const updated=await require("./lib/course-notes").create(db).setPaper(user.id,courseId,childId,body?.paperTemplate,body?.expected);
@@ -4464,11 +4522,6 @@ const server = http.createServer((req, res) => aiUsage.run(null, async () => {
   return handleRequest(res, () => serveStatic(req, res));
 }));
 
-function feedbackJson(req) {
-  return /^application\/json(?:;|$)/i.test(req.headers["content-type"] || "") &&
-    (!req.headers.origin || req.headers.origin === new URL(appBaseUrl(req)).origin);
-}
-
 async function handleRequest(res, respond) {
   try { return await respond(); }
   catch (error) {
@@ -4486,6 +4539,7 @@ staticAssets.prepare().then(() => server.listen(port, privateBeta ? "127.0.0.1" 
   if (hostedBeta) void refreshBetaAccounts().catch(() => console.warn("Beta role refresh deferred until access."));
   void db.backfillMissingSbIds().catch(() => console.warn("Legacy SB ID backfill deferred; accounts can still receive an ID on access."));
   void classNoteImports.start().catch(() => console.warn("Classroom import recovery deferred."));
+  stopMonitor = serverMonitor.start();
   scheduleLocalDatabaseBackups();
   void usage.started().catch(() => console.warn("Usage analytics initialization deferred."));
   mailbox.start();
@@ -4500,6 +4554,7 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopMonitor?.();
   mailbox.stop();
   await feedback.stop();
   academicCalendars.stop();

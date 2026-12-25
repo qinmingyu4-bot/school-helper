@@ -82,11 +82,34 @@ test("HTTP allowance is private, meters both chat transports, blocks exhausted a
   const owner = await register("owner");
   const issued = await req("/api/admin/invites", owner.cookie, { role: "co-admin" });
   const coAdmin = await register("coadmin", (await issued.json()).invite.code);
+  for (const { user, cookie } of [owner, coAdmin]) {
+    const identity = user.role;
+    assert.equal(identity, user.id === owner.user.id ? "admin" : "co-admin");
+    assert.equal(user.membershipTier, identity);
+    const usage = (await (await req("/api/me/ai-usage", cookie)).json()).usage;
+    assert.equal(usage.tier, identity);
+    assert.equal(usage.unlimited, true);
+    const storage = (await (await req("/api/me/storage", cookie)).json()).storage;
+    assert.equal(storage.tier, identity);
+    assert.equal(storage.unlimited, true);
+    assert.equal(storage.limitBytes, null);
+    assert.equal(storage.remainingBytes, null);
+    const membership = (await (await req("/api/me/membership", cookie)).json()).membership;
+    assert.equal(membership.tier, identity);
+    const redeem = await req("/api/me/membership/redeem", cookie, { userId: user.id, inviteCode: "unused" }, { "x-csrf-token": membership.csrfToken });
+    assert.equal((await redeem.json()).redeemed, false);
+    for (const path of ["checkout", "pass-checkout", "alipay/checkout"]) {
+      assert.equal((await req("/api/billing/" + path, cookie, { userId: user.id })).status, 403);
+    }
+  }
   const delegatedCourse = (await (await req("/api/courses", coAdmin.cookie, { name: "Delegated" })).json()).course;
   await stop();
   db.local.state = null;
-  const beyondPlus = await service.reserve(coAdmin.user.id, 2000000);
-  await service.settle(beyondPlus, beyondPlus.amount);
+  for (const { user } of [owner, coAdmin]) {
+    const beyondPlus = await service.reserve(user.id, 3000000);
+    await service.settle(beyondPlus, beyondPlus.amount);
+    assert.equal((await service.status(user.id)).usedUsd, 3);
+  }
   await start();
 
   const cap = async () => (await (await req("/api/me/ai-usage", coAdmin.cookie)).json()).usage;
@@ -104,5 +127,16 @@ test("HTTP allowance is private, meters both chat transports, blocks exhausted a
   assert.equal(after.pendingUsd, 0);
   const report = await (await req(`/api/admin/users/${coAdmin.user.id}/usage`, owner.cookie)).json();
   assert.ok(report.aiCosts.calculatedUsd > 0);
+  assert.equal(report.user.membershipTier, "co-admin");
+  await stop();
+  db.local.state = null;
+  await db.setUserAccess(coAdmin.user.id, "plus", owner.user.id, "co-admin", [owner.user.email]);
+  await start();
+  const demoted = await cap();
+  assert.equal(demoted.tier, "plus");
+  assert.equal(demoted.unlimited, false);
+  assert.equal(demoted.usedUsd, after.usedUsd);
+  assert.equal(demoted.remainingUsd, 0);
+  assert.equal((await req(delegatedChat, coAdmin.cookie, { message: "Explain integrals", mode: "guided" })).status, 429);
   assert.equal((await (await req("/api/me/ai-usage", bob.cookie)).json()).usage.unlimited, false);
 });

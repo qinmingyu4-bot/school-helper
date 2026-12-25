@@ -227,15 +227,17 @@ test("late tools and admin results cannot change the current page or its loading
   for (const [page, role, path] of [
     ["tools", "student", "/api/courses"],
     ["admin", "admin", "/api/admin/overview"],
-    ["admin", "co-admin", "/api/admin/invites"]
+    ["admin", "co-admin", "/api/admin/team?days=7"]
   ]) {
     const h = harness([path, "/api/schedule/items"]);
     h.state.user.role = role;
     let queueChecks = 0;
+    h.context.teamWorkspace = { get: () => h.context.api("/api/admin/team?days=7") };
     h.context.refreshReleaseQueue = () => { queueChecks++; };
     if (page === "admin") h.state.mode = "admin";
+    if (role === "admin") h.state.adminSection = "users";
     const old = h.context.loadPage(page);
-    assert.equal(queueChecks, page === "admin" ? 1 : 0);
+    assert.equal(queueChecks, 0, "release access must be verified first");
     h.state.mode = "student";
     const current = h.context.loadPage("schedule");
     const renders = h.renders.length;

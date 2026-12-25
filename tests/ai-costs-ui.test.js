@@ -27,7 +27,7 @@ test('cost range controls are independent, bilingual, and ignore superseded resp
   i18n.setLanguage('zh-CN', false);
   ui.sync(); await flush();
   assert.match(costs.content.innerHTML, /重试批次调用 · 2/);
-  assert.match(ui.html(), /总 AI 成本/);
+  assert.match(ui.html("costs"), /总 AI 成本/);
   assert.match(costs.daily.innerHTML, /尚未连接官方账单/);
   assert.equal((costs.controls.innerHTML.match(/data-admin-usage-days=/g) || []).length, 6);
   assert.match(costs.content.innerHTML, /总 AI 成本（官方消费）/);
@@ -95,7 +95,7 @@ test('cost filters keep the daily snapshot until refresh and distinguish zero fr
   assert.equal(requests[0].path, '/api/admin/ai-costs?period=7');
   requests[0].resolve(data);
   await flush();
-  assert.match(ui.html(), /Today&#39;s AI cost[\s\S]*data-admin-daily-cost[\s\S]*Total AI cost/);
+  assert.match(ui.html("costs"), /Today&#39;s AI cost[\s\S]*data-admin-daily-cost[\s\S]*Total AI cost/);
   const initialDaily = costs.daily.innerHTML;
   assert.match(initialDaily, /<strong>USD\s0\.068667<\/strong>/);
   assert.match(initialDaily, /UTC.*Today&#39;s data may be delayed/);

@@ -1,5 +1,158 @@
 [
   {
+    "id": "coadmin-workspace",
+    "commit": "592ec21663b2212ed7622a7867ca6b0939baa1af",
+    "betaDate": "2026-12-24",
+    "area": [
+      "团队协作",
+      "Team collaboration"
+    ],
+    "title": [
+      "Co-admin 工作台一期",
+      "Co-admin workspace"
+    ],
+    "detail": [
+      "查看本站运营、在线人数、功能、会员与服务状态，跟进脱敏反馈、提交产品建议并验收更新。",
+      "Review local activity, online counts, features, membership and service health. Triage structured reports, suggest improvements and review updates."
+    ]
+  },
+  {
+    "id": "coadmin-access",
+    "commit": "592ec21663b2212ed7622a7867ca6b0939baa1af",
+    "betaDate": "2026-12-24",
+    "area": [
+      "团队协作",
+      "Team collaboration"
+    ],
+    "title": [
+      "Co-admin 权限管理",
+      "Co-admin permissions"
+    ],
+    "detail": [
+      "开发者可逐人分配模块、跟进及验收权限，查看工作台变更记录。测试服不会更改主站名额。",
+      "Choose modules and actions per account and review workspace edits. Beta permissions do not change production quotas."
+    ]
+  },
+  {
+    "id": "classmate-draft-clear",
+    "commit": "2b9063159a89e93a454e0c263d4cd6ba294bf3cb",
+    "betaDate": "2026-12-24",
+    "area": [
+      "同学聊天",
+      "Classmate chat"
+    ],
+    "title": [
+      "发送后立即清空输入框",
+      "Clear the message field as soon as you send"
+    ],
+    "detail": [
+      "点击发送或按回车后可立即输入下一条，上一条的送达回执不会清除新草稿。发送失败时，仅在原会话的输入框为空时恢复原文。",
+      "Start typing immediately after clicking Send or pressing Enter. Delivery keeps your next draft intact. A failed message returns to its original conversation only if the draft is empty."
+    ]
+  },
+  {
+    "id": "developer-server-monitor",
+    "commit": "70199d1e0c240ae7a788473b733da860b157878a",
+    "betaDate": "2026-12-24",
+    "area": [
+      "开发者端",
+      "Developer console"
+    ],
+    "title": [
+      "服务器监控",
+      "Server monitor"
+    ],
+    "detail": [
+      "管理员可查看主机 CPU、内存和数据分区的使用趋势、峰值时间与异常提示。每 15 秒采样，保留本次服务启动后最近 24 小时的数据。",
+      "Admins can inspect host CPU, memory and data volume trends, peak times and warnings. Samples are taken every 15 seconds and kept for up to 24 hours since the last service restart."
+    ]
+  },
+  {
+    "id": "developer-user-analytics",
+    "commit": "f0c372ee0fecdeb7387b883750f585a688f63a9f",
+    "betaDate": "2026-12-24",
+    "area": [
+      "开发者端",
+      "Developer console"
+    ],
+    "title": [
+      "分区目录、每日新增与实时在线",
+      "Section navigation, daily signups and online users"
+    ],
+    "detail": [
+      "在目录中直接切换页面，窄屏下再次点击标题可收起目录。用户概览可查看近 7、30 或 90 天的每日新增，实时在线按最近两分钟的活动去重，每 15 秒刷新。",
+      "Jump to any section or tap the title again to collapse the directory on narrow screens. View daily signups over 7, 30 or 90 days. The online list refreshes every 15 seconds and counts each account active in the last two minutes once."
+    ]
+  },
+  {
+    "id": "classroom-note-titles",
+    "commit": "fe63bb73bd98be53dd1fa4f1e4d32deedba96e3c",
+    "betaDate": "2026-12-24",
+    "area": [
+      "工具 · 课堂笔记",
+      "Tools · Classroom notes"
+    ],
+    "title": [
+      "为课堂笔记命名和改名",
+      "Name and rename classroom notebooks"
+    ],
+    "detail": [
+      "新建时可直接输入名称，也可先写再命名。点击标题旁的铅笔即可改名，笔记列表和导出的 PDF 会使用新名称。",
+      "Name a notebook when you create it or start writing right away. Use the pencil next to the title to rename it. The list and PDF export use the saved name."
+    ]
+  },
+  {
+    "id": "study-dictation-latency",
+    "commit": "50b2a022145cd1b3c46d7dc50b9303c198a5c65c",
+    "betaDate": "2026-12-24",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "缩短语音输入等待时间",
+      "Faster dictation uploads"
+    ],
+    "detail": [
+      "学习区优先上传体积较小的 WebM 录音，减少停止录音后的等待。若服务端无法读取时长，会在转写前自动改用 WAV。",
+      "Study chat uploads smaller WebM recordings directly to reduce the wait after recording. If the server cannot read the duration, it requests WAV before transcription."
+    ]
+  },
+  {
+    "id": "admin-unlimited-quotas",
+    "commit": "102fe6b596e16d5be76cfb03eb56b0b4f23a1b44",
+    "betaDate": "2026-12-24",
+    "area": [
+      "账号与额度",
+      "Accounts and allowances"
+    ],
+    "title": [
+      "管理员和 Co-admin 身份与不限额权益",
+      "Unlimited AI and storage for Admin and Co-admin"
+    ],
+    "detail": [
+      "管理员和 Co-admin 各自只显示一个身份，每周 AI 和上传总空间不限额。保留单次上传限制及协管每月 3 个 Plus 发放名额。",
+      "Admin and Co-admin each have one account type with unlimited weekly AI and upload storage. Per-upload limits and the three monthly Co-admin Plus grants still apply."
+    ]
+  },
+  {
+    "id": "sb-fix-03-role",
+    "commit": "09d2f66851655089d26ad10e73e60a4f174cf6ab",
+    "betaDate": "2026-12-14",
+    "area": [
+      "工作台与登录",
+      "Workbench and sign-in"
+    ],
+    "title": [
+      "协管 Plus 名额与登录后跳转",
+      "Shared Plus allowance and sign-in destination"
+    ],
+    "detail": [
+      "协管发放 Plus 邀请码和直接升级共用每月 3 个名额。托管测试服由主站统一管理权益。使用密码登录后，按权限返回所选工作台。",
+      "Co-admin invitations and direct Plus grants share a monthly limit of three. The main site manages hosted beta grants. Password sign-in returns to the selected workbench when authorized."
+    ]
+  },
+  {
     "id": "public-service-status",
     "commit": "8276968ed13c98681522d42f46eb051719266797",
     "betaDate": "2026-12-24",

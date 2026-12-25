@@ -968,26 +968,26 @@ Full developer-console access is granted only to the creator emails in
 Existing non-allowlisted accounts stored as `admin` resolve to Co-admin on the
 next authenticated request, including requests with existing sessions. No
 account or learning records need to be migrated. Creators issue Co-admin
-signup codes from **开发者端 → Plus 邀请码 → 权限角色**. At signup, legacy privileged
+signup codes from **开发者端 → 邀请码 → 权限角色**. At signup, legacy privileged
 codes without a verified creator issuer grant only Plus membership.
 
-Co-admin accounts have a **Plus 邀请码** workspace for creating and copying
-their own single-use Plus codes. The invite list exposes code status and label
-without recipient identity. Creator-only controls include the account list,
-user activity, AI costs, feedback, system status, password resets, membership
-changes, and invite deactivation/deletion. The Plus codes a Co-admin issues grant
-Plus membership with standard user permissions. Co-admins themselves have no
-weekly AI allowance cap, and their provider usage still appears in creator cost
-reports. Permission roles remain independent of membership tier.
+On the production local store, **开发者端 → Co-admin 权限管理** controls the
+modules and write access for each Co-admin. New delegates start with all
+workspace modules and three monthly Plus grants. The creator can set a
+limit from 0 to 30. Invitations and direct upgrades share a Beijing calendar
+month ledger. Changing the limit preserves grants already issued.
 
-In **开发者端 → 用户**, show ordinary/Plus badges and counts, with a per-user
-**设为 Plus / 设为普通用户** button. `PATCH /api/admin/users/:id/membership`
-requires an administrator session, the admin-overview CSRF token, current actor ID,
-a valid target tier and expected current tier. Atomic local/DynamoDB updates retain
-credentials, Google bindings, roles, SB IDs, invitation history and learning data;
-stale decisions return a conflict instead of overwriting a newer classification.
-Record the last membership change source/time/actor privately. Administrators can
-change their own membership without changing their administrator permission.
+The workspace offers aggregate analytics, service checks, redacted feedback
+triage, suggestions and release review. Individual activity, raw feedback,
+host metrics, costs, resets and access changes remain creator-only.
+The team workspace requires the local store. DynamoDB retains the existing
+invitation and release review APIs with a fixed limit of three grants.
+
+**开发者端 → 用户管理** supports Standard, Plus, Pro and Co-admin. Creator
+accounts are protected. Identity changes require the current actor, a CSRF
+token and the expected level. Existing orders, usage, invitations and
+learning data are retained. Admin and Co-admin have unlimited weekly AI and
+upload capacity while their provider usage remains in cost reports.
 A downgraded user may still redeem a new valid code; historical codes remain spent.
 
 User-side badges and open Settings update when membership is read or the existing

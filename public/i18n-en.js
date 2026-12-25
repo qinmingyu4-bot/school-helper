@@ -66,6 +66,64 @@ Plus 学期卡|Plus semester pass
 已验收|Accepted
 正在保存验收标记…|Saving acceptance…
 验收标记未确认，请重新核对。|Could not confirm the mark. Refresh to check its status.
+开发者目录|Developer navigation
+数据统计|Analytics
+账号管理|Accounts
+服务管理|Operations
+Co-admin 权限管理|Co-admin permissions
+团队协作|Team collaboration
+服务器监控|Server monitor
+内存|Memory
+硬盘|Disk
+15 分钟|15 min
+1 小时|1 hour
+24 小时|24 hours
+逻辑核心|logical cores
+使用率趋势|Utilization
+平均|Average
+峰值|Peak
+变化|Change
+个百分点|pp
+分组均值|Group average
+资源分析|Resource analysis
+按左右键查看采样值|Use the left and right arrows to inspect samples
+当前空闲|Idle
+可用|Available
+无近期读数|No reading
+空闲|Free
+估算|Estimate
+占用含缓存，不能单凭此项判断内存压力。|Includes cached memory. This figure alone cannot indicate memory pressure.
+偏高|Elevated
+空间紧张|Low space
+持续偏高|Sustained
+时段内曾达到阈值|Reached the threshold earlier
+检查计算密集型任务和并发请求。|Check CPU-intensive jobs and concurrent requests.
+检查进程内存和缓存占用。|Check process memory and cache usage.
+检查备份、日志和上传文件的增长。|Check growth in backups, logs and uploads.
+监控范围与计算方式|About these measurements
+监控整台主机，每 15 秒采样一次。仅保留本次服务启动后最近 24 小时的数据，图表按实际采样时段绘制。|The host is sampled every 15 seconds. Charts cover available samples since the last service restart, up to 24 hours.
+CPU 按逻辑核心合计的忙碌时间计算。Linux 内存扣除可用内存，其他系统扣除空闲内存。硬盘按数据分区计算，包含系统保留空间。|CPU measures busy time across logical cores. Memory excludes available RAM on Linux and free RAM elsewhere. Disk usage includes reserved space on the data volume.
+CPU 或内存达到 85% 时提示，连续 5 分钟后标为持续偏高。硬盘达到 80% 时提示，达到 90% 时提示空间紧张。|CPU or memory at 85% or more is elevated, and sustained after five minutes. Disk usage is elevated at 80% and space is low at 90%.
+用户概览|User overview
+实时在线|Online now
+用户管理|Manage users
+存储空间|Storage
+每日新增用户|Daily signups
+今日新增|New today
+全部用户|All users
+新增合计|Total signups
+每日明细|Daily breakdown
+注册日期|Registration date
+新增用户|New users
+更新于|Updated at
+当前在线|Online now
+最近活动（北京时间）|Last active (UTC+8)
+当前没有在线用户|No users online
+每 15 秒刷新|Refreshes every 15 seconds
+数据暂不可用，请刷新重试。|Data unavailable. Refresh to try again.
+近 2 分钟内登录或上报前台活动的账号，同一账号只计一次。|Each account is counted once if it signed in or reported foreground activity in the last 2 minutes.
+按北京时间统计账号注册日期，今天的数据仍在更新。|Signups are grouped by date in UTC+8. Today is still in progress.
+未计入日期不明的账号|Accounts excluded due to missing or invalid dates
 待发布更新|Pending releases
 隐藏|Hide
 已隐藏|Hidden
@@ -540,7 +598,11 @@ AI 额度|AI allowance
 本周 AI 额度|Weekly AI allowance
 不限额|Unlimited
 不限每周 AI 额度|No weekly AI cap
-Co-admin 账号不受每周 AI 额度限制。|Co-admin accounts have no weekly AI allowance limit.
+AI 额度和上传空间不限额|Unlimited AI allowance and upload storage
+已用空间包括课程资料和学习聊天附件。单次上传限制仍然适用。|Storage usage includes course materials and study chat attachments. Per-upload limits still apply.
+该账号的上传空间不限额。|This account has unlimited upload storage.
+请通过用户身份管理调整权限。|Use account access settings to change permissions.
+管理员和 Co-admin 无需购买会员。|Administrators and Co-admins do not need a membership.
 剩余|Remaining
 剩余 AI 额度|Remaining AI allowance
 正在生成的任务已暂留部分额度，完成后按实际用量结算。|Running tasks temporarily reserve allowance and settle against actual usage when complete.
@@ -1519,9 +1581,9 @@ Plus 邀请码已生成。|Plus invitation created.
 共 {0} 个|{0} total
 例如 Kevin / ECO101 小组|For example: Kevin / ECO101 group
 权限角色|Role
-Co-admin（同时为 Plus）|Co-admin (includes Plus)
+注册为 Co-admin|Register as Co-admin
 生成邀请码|Create invitation
-共 {0} 人 · 普通 {1} · Plus {2} · Pro {3}|{0} users · Standard {1} · Plus {2} · Pro {3}
+共 {0} 人 · 普通 {1} · Plus {2} · Pro {3} · 管理员 {4} · Co-admin {5}|{0} users · Standard {1} · Plus {2} · Pro {3} · Admin {4} · Co-admin {5}
 密码重置申请|Password reset requests
 管理邀请码、用户、系统状态和密码重置申请。|Manage invitations, users, system status and password resets.
 注册为 Plus|Register as Plus

@@ -91,9 +91,10 @@
       <label class="billing-consent" ${!data?.canCheckout ? "hidden" : ""}><input type="checkbox" data-billing-consent ${consent ? "checked" : ""} ${busy ? "disabled" : ""}><span>${ui.text("我确认以上测试价格，按月自动续订，可在下次续订前取消；此次不会真实扣款。")}</span></label>
       <div class="billing-actions"><button type="button" class="settings-primary" data-billing-action="checkout" ${!data?.canCheckout || busy ? "disabled" : ""}>${ui.text("开通测试订阅")}</button><button type="button" data-billing-action="portal" ${!data?.configured || !data?.hasCustomer || busy ? "disabled" : ""}>${ui.text("管理测试账单与付款方式")}</button>${renewal ? `<button type="button" data-billing-action="${sub.cancelAtPeriodEnd ? "resume" : "cancel"}" ${busy ? "disabled" : ""}>${ui.text(sub.cancelAtPeriodEnd ? "恢复测试续订" : "到期取消测试订阅")}</button>` : ""}</div></div>`;
       const formal = alipay.snapshot();
-      const showAlipay = formal.data?.visible && (formal.data.canCheckout || hasPassRecord(formal.data.passes));
-      const showWallet = passes?.configured || hasPassRecord(passes);
-      const showSubscription = data?.configured || data?.hasCustomer || (sub && sub.status !== "none");
+      const canBuy = !ui.isAdminRole(getUser()?.role);
+      const showAlipay = formal.data?.visible && ((canBuy && formal.data.canCheckout) || hasPassRecord(formal.data.passes));
+      const showWallet = (canBuy && passes?.configured) || hasPassRecord(passes);
+      const showSubscription = (canBuy && data?.configured) || data?.hasCustomer || (sub && sub.status !== "none");
       const panels = [
         showAlipay ? alipayMarkup(formal, alipayConsent) : "",
         showWallet ? wallet : "",
@@ -107,6 +108,9 @@
       const message = error || (!showAlipay && formal.error) || status || (!panels && formal.status) ||
         (!panels && data && formal.data ? ui.text("暂无付款记录") : "");
       container.innerHTML = `${panels}<p class="settings-caption billing-status" role="status">${esc(message)}</p>${actions ? `<div class="billing-actions">${actions}</div>` : ""}`;
+      if (!canBuy) {
+        container.querySelectorAll(".billing-pass-plans, .billing-consent, .billing-plan, [data-billing-action=checkout]").forEach(node => node.hidden = true);
+      }
     }
     container.addEventListener("change", (event) => { if (event.target.matches("[data-billing-consent]")) consent = event.target.checked; if (event.target.matches("[data-alipay-consent]")) alipayConsent = event.target.checked; if (event.target.matches("[data-pass-consent]")) passConsent = event.target.checked; });
     container.addEventListener("click", (event) => {

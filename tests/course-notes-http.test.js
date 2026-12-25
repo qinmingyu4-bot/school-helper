@@ -125,6 +125,17 @@ test("course notes HTTP isolates users, persists and guards concurrent saves", {
   assert.equal((await request(blankPage,{version:0,items},cookie,'PUT')).status,409);
   const blankListed=(await request(`/api/courses/${c}/documents`,null,cookie,'GET')).data.documents.find(doc=>doc.id===blankDoc.id);
   assert.equal(blankListed.blankNote,true);
+  const renameRoute='/api/courses/'+c+'/note-title/'+blankDoc.id;
+  const rename={title:'  复习 & <Week 1>  ',expected:blankDoc.title};
+  assert.equal((await request(renameRoute,rename,'','PUT')).status,401);
+  assert.equal((await request(renameRoute,rename,second.cookie,'PUT')).status,404);
+  assert.equal((await request('/api/courses/'+c+'/note-title/'+d,rename,cookie,'PUT')).status,404);
+  for(const title of ['  ',null,'x'.repeat(161),'line\nbreak']) {
+    assert.equal((await request(renameRoute,{...rename,title},cookie,'PUT')).status,400);
+  }
+  assert.equal((await request(renameRoute,rename,cookie,'PUT')).data.title,rename.title.trim());
+  assert.equal((await request(renameRoute,rename,cookie,'PUT')).status,200);
+  assert.equal((await request(renameRoute,{...rename,title:'Stale edit'},cookie,'PUT')).status,409);
   const paperRoute='/api/courses/'+c+'/note-paper/'+blankDoc.id;
   const change={paperTemplate:'dotted',expected:'plain'};
   assert.equal((await request(blankRoute,{paperTemplate:'bad'},cookie)).status,400);
@@ -138,6 +149,8 @@ test("course notes HTTP isolates users, persists and guards concurrent saves", {
 
 
   await stop();await start();
+  const reopenedNotes=(await request('/api/courses/'+c+'/documents?summary=1',null,cookie,'GET')).data.documents;
+  assert.equal(reopenedNotes.find(document=>document.id===blankDoc.id).title,rename.title.trim());
   assert.deepEqual((await request(blankPage,null,cookie,'GET')).data.items,items);
   assert.deepEqual((await request(`${blankRoute}/${blankDoc.id}?all=true`,null,cookie,'GET')).data.pages,[{page:1,version:1,items}]);
   assert.deepEqual((await request(route,null,cookie,'GET')).data.items,items);

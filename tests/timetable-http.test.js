@@ -230,6 +230,11 @@ test("timetable images/PDFs retain layout, use school calendars and return recur
     const before = await state();
     assert.equal((await request("/api/study/transcribe", audio)).status, 401);
     assert.equal((await request("/api/study/transcribe", { fileData: "not audio" }, cookie)).status, 400);
+    const beforeInvalidClip = await used();
+    const missingDuration = await request("/api/study/transcribe", { fileData: Buffer.from([0x1a, 0x45, 0xdf, 0xa3]).toString("base64") }, cookie);
+    assert.equal(missingDuration.status, 400);
+    assert.equal(missingDuration.data.code, "AUDIO_DURATION_UNAVAILABLE");
+    assert.equal(await used(), beforeInvalidClip);
     const draft = await request("/api/study/transcribe", { ...audio, courseName: "FOR200H1" }, cookie);
     assert.equal(draft.status, 200);
     assert.deepEqual(draft.data, { text: transcript.data.text });

@@ -118,7 +118,7 @@ test("registration and password reset require delivered mailbox-bound codes", { 
   const standardAccount = await request("/api/auth/register", { ...standardRegistration, emailCode: standardCode });
   assert.equal(standardAccount.status, 201);
   assert.equal(standardAccount.data.user.membershipTier, "standard");
-  assert.equal(account.data.user.membershipTier, "plus");
+  assert.equal(account.data.user.membershipTier, "admin");
 
   for (let i = 0; i < 7; i++) assert.equal((await requestReset(`unused-${i}@example.test`)).status, 200);
   const limited = await requestReset(details.email);

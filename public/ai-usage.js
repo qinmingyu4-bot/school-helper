@@ -16,7 +16,7 @@
   function markup(data, error = "") {
     if (!data) return `<p role="status">${esc(error || ui.text("正在读取 AI 额度…"))}</p>${refreshButton()}`;
     if (data.unlimited) return `<div class="ai-usage-title"><strong>${ui.text("AI 额度")}</strong><span>${ui.text("不限额")}</span></div>
-      <p>${ui.text("Co-admin 账号不受每周 AI 额度限制。")}</p>${refreshButton()} <button type="button" data-usage-plans>${ui.text("查看会员套餐")}</button>
+      ${refreshButton()}
       ${error ? `<p role="status">${esc(error)}</p>` : ""}`;
     const percent = Math.floor(data.remainingUsd / data.limitUsd * 100);
     const reset = data.resetsAt ? `${ui.text("恢复时间")} · ${new Date(data.resetsAt).toLocaleString(ui.locale())}` : ui.text("首次使用 AI 后，每 7 天恢复额度。");
@@ -30,7 +30,7 @@
       ${error ? `<p role="status">${esc(error)}</p>` : ""}`;
   }
   function create({ request, getUser, openBilling, doc = document }) {
-    let userId = null, data = null, error = "", generation = 0, pending = null, updated = 0, expanded = false;
+    let userId = null, role = null, data = null, error = "", generation = 0, pending = null, updated = 0, expanded = false;
     let feedback = "idle", feedbackGeneration = 0, feedbackTimer;
     const rendered = new WeakMap();
     function resetFeedback() { feedbackGeneration++; clearTimeout(feedbackTimer); feedback = "idle"; }
@@ -72,8 +72,8 @@
       paintRefresh();
     }
     async function refresh(force = false) {
-      const current = getUser()?.id || null;
-      if (current !== userId) { userId = current; data = null; error = ""; pending = null; updated = 0; expanded = false; resetFeedback(); generation++; render(); }
+      const user = getUser(), current = user?.id || null;
+      if (current !== userId || user?.role !== role) { role = user?.role; userId = current; data = null; error = ""; pending = null; updated = 0; expanded = false; resetFeedback(); generation++; render(); }
       if (!userId) return false;
       if (pending) return pending;
       if (!force && Date.now() - updated < 15000) return true;

@@ -53,12 +53,42 @@ test("classmate sends retain text typed during delivery, including surrounding s
   const sent = h.run();
   assert.equal(h.requests[0].options.body.content, "Hello");
   assert.equal([...h.context.classmatePendingMessages.values()][0].content, "Hello");
-  h.input.value = "My next message";
+  assert.equal(h.input.value, "");
+  assert.equal(h.state.directMessageDrafts.chat, "");
+  h.input.value += "My next message";
   h.state.directMessageDrafts.chat = "My next message";
   h.requests[0].resolve({ message: { id: "message", mine: true, content: "Hello" } }); await sent;
   assert.equal(h.input.value, "My next message");
   assert.equal(h.state.directMessageDrafts.chat, "My next message");
   assert.equal(h.button.disabled, false);
+});
+
+test("retyping the exact same draft before acknowledgement keeps it for a second send", async () => {
+  const h = harness(), sent = h.run();
+  h.input.value += "Hello";
+  h.state.directMessageDrafts.chat = h.input.value;
+  h.requests[0].resolve({ message: { id: "first", mine: true, content: "Hello" } });
+  await sent;
+  assert.equal(h.input.value, "Hello");
+  assert.equal(h.state.directMessageDrafts.chat, "Hello");
+});
+
+test("a failed send only restores an empty draft in the original conversation", async () => {
+  for (const away of [false, true]) for (const next of ["", " next "]) {
+    const h = harness();
+    h.input.value = " Hello ";
+    const sent = h.run();
+    assert.equal(h.input.value, "");
+    if (away) {
+      h.state.directMessageDrafts.chat = next;
+      h.state.activeClassmateId = "other";
+      h.input.value = "unrelated";
+    } else h.input.value += next;
+    h.requests[0].reject(new Error("Offline"));
+    await sent;
+    assert.equal(h.input.value, away ? "unrelated" : next || " Hello ");
+    if (away) assert.equal(h.state.directMessageDrafts.chat, next || " Hello ");
+  }
 });
 
 test("successful classmate delivery clears only the submitted draft", async () => {

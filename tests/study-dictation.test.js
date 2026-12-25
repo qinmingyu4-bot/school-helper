@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { createDictation, prepareSpeech } = require("../public/schedule-voice");
+const { createDictation, prepareSpeech, transcribeSpeech } = require("../public/schedule-voice");
 const { transcribeAudio, audioUpload } = require("../lib/schedule-transcription");
 const { mediaEstimate } = require("../lib/ai-media-estimates");
 const thinking = require("../public/study-thinking");
@@ -60,6 +60,50 @@ test("failed requests retain the clip only for explicit retry", async () => {
   await chat.control.retry();
   assert.equal(chat.field.value, "讲一下MEMS");
   assert.equal(chat.state().retry, false);
+});
+
+const webm = new Blob(["recording"], { type: "audio/webm;codecs=opus" });
+class Decoder {
+  async decodeAudioData() {
+    return { numberOfChannels: 1, sampleRate: 24000, length: 4, getChannelData: () => Float32Array.of(0, 0, 0, 0.1) };
+  }
+}
+
+test("dictation preserves smaller WebM, checks silence and converts other containers", async () => {
+  const { signal } = new AbortController();
+  assert.equal(await transcribeSpeech(webm, signal, clip => clip, Decoder), webm);
+  class Silent extends Decoder {
+    async decodeAudioData() { return { ...await super.decodeAudioData(), getChannelData: () => new Float32Array(4) }; }
+  }
+  assert.equal(await transcribeSpeech(webm, signal, assert.fail, Silent), null);
+  for (const clip of [new Blob(["mp4"], { type: "audio/mp4" }), new Blob([new Uint8Array(80)], { type: "audio/webm" })]) {
+    assert.equal((await prepareSpeech(clip, Decoder)).type, "audio/wav");
+  }
+});
+
+test("only a duration rejection before dispatch can trigger one WAV fallback", async () => {
+  const { signal } = new AbortController();
+  const rejected = { status: 400, code: "AUDIO_DURATION_UNAVAILABLE" };
+  const attempts = [];
+  assert.equal(await transcribeSpeech(webm, signal, async clip => {
+    attempts.push(clip.type);
+    if (clip === webm) throw rejected;
+    return "text";
+  }, Decoder), "text");
+  assert.deepEqual(attempts, [webm.type, "audio/wav"]);
+  for (const failure of [rejected, { status: 400 }, { status: 429 }, { status: 502 }, Error("network")]) {
+    let count = 0;
+    await assert.rejects(transcribeSpeech(webm, signal, async () => { count++; throw failure; }, Decoder), e => e === failure);
+    assert.equal(count, failure === rejected ? 2 : 1);
+  }
+  const controller = new AbortController();
+  let uploads = 0;
+  await assert.rejects(transcribeSpeech(webm, controller.signal, async () => {
+    uploads++;
+    controller.abort();
+    throw rejected;
+  }, Decoder), { name: "AbortError" });
+  assert.equal(uploads, 1);
 });
 
 test("mono conversion rejects silence, preserves duration and supplies bounded course context", async () => {

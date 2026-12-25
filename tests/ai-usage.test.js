@@ -134,7 +134,7 @@ test("usage UI displays reset, balance, estimates and gated upgrade in both lang
   assert.match(markup(data), /2026/);
   const unlimited = { ...data, unlimited: true, limitUsd: null, remainingUsd: null, pendingUsd: 0.1 };
   assert.match(markup(unlimited), /不限额/);
-  assert.doesNotMatch(markup(unlimited), /progress|NaN|data-usage-upgrade|已用完/);
+  assert.doesNotMatch(markup(unlimited), /progress|NaN|data-usage-upgrade|data-usage-plans|已用完|Co-admin/);
   ui.setLanguage("en");
   assert.match(markup(unlimited), /Unlimited/);
   assert.match(markup(data), /Weekly AI allowance/);

@@ -55,23 +55,33 @@
     }
     return { start, stop, cancel, get supported() { return supported; }, get phase() { return phase; } };
   }
-  // MediaRecorder WebM streams often omit duration. A mono PCM header gives
-  // quota admission the exact duration even when the container had none.
-  async function prepareSpeech(blob, Context = scope.AudioContext || scope.webkitAudioContext) {
-    if (!Context) return blob;
+  const isWebM = blob => /^audio\/webm(?:;|$)/i.test(blob.type);
+  // Decode without opening an audio output device. Keep WebM compressed when
+  // the server can recover duration from its blocks, even without a seek index.
+  async function prepareSpeech(blob, Context, forceWav = false) {
+    const Decoder = Context || scope.OfflineAudioContext || scope.AudioContext || scope.webkitAudioContext;
+    if (!Decoder) return blob;
     let context;
     try {
-      context = new Context({ sampleRate: 24000 });
+      context = Decoder === scope.OfflineAudioContext ? new Decoder(1, 1, 24000) : new Decoder({ sampleRate: 24000 });
       const audio = await context.decodeAudioData(await blob.arrayBuffer());
       const size = audio.length * 2;
       if (!size || size + 44 > 8 * 1024 * 1024) return blob;
+      const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
+      if (!forceWav && isWebM(blob) && blob.size < size + 44) {
+        for (let i = 0; i < audio.length; i++) {
+          let sample = 0;
+          for (const channel of channels) sample += channel[i];
+          if (sample) return blob;
+        }
+        return null;
+      }
       const view = new DataView(new ArrayBuffer(44 + size));
       const tag = (offset, text) => [...text].forEach((char, i) => view.setUint8(offset + i, char.charCodeAt(0)));
       tag(0, "RIFF"); tag(8, "WAVEfmt "); tag(36, "data");
       for (const [offset, value] of [[4, 36 + size], [16, 16], [24, audio.sampleRate], [28, audio.sampleRate * 2], [40, size]])
         view.setUint32(offset, value, true);
       for (const [offset, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) view.setUint16(offset, value, true);
-      const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
       let peak = 0;
       for (let i = 0; i < audio.length; i++) {
         let sample = 0;
@@ -82,7 +92,23 @@
       }
       return peak ? new Blob([view.buffer], { type: "audio/wav" }) : null;
     } catch { return blob; }
-    finally { await context?.close().catch(() => {}); }
+    finally { await context?.close?.().catch(() => {}); }
+  }
+
+  async function transcribeSpeech(blob, signal, upload, Context) {
+    const clip = await prepareSpeech(blob, Context);
+    signal.throwIfAborted();
+    if (!clip) return null;
+    try { return await upload(clip); }
+    catch (error) {
+      // Only this pre-dispatch failure guarantees no provider call or usage hold.
+      if (error.status !== 400 || error.code !== "AUDIO_DURATION_UNAVAILABLE" || !isWebM(clip)) throw error;
+      signal.throwIfAborted();
+      const wav = await prepareSpeech(blob, Context, true);
+      signal.throwIfAborted();
+      if (wav?.type !== "audio/wav") throw error;
+      return upload(wav);
+    }
   }
 
   function createDictation({ current, input, transcribe, update, recorderFactory = createRecorder }) {
@@ -145,7 +171,7 @@
     }
     return { toggle, cancel, sync, retry: () => run(clip), get active() { return !!request || recorder.phase !== "idle"; } };
   }
-  const api = { createRecorder, createDictation, prepareSpeech };
+  const api = { createRecorder, createDictation, prepareSpeech, transcribeSpeech };
   if (typeof module === "object" && module.exports) module.exports = api;
   else scope.StudyBridgeScheduleVoice = api;
 })(typeof window !== "undefined" ? window : globalThis);

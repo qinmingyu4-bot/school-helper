@@ -301,26 +301,29 @@
     }
 
     function sync() {
-      const current = getAdmin(), host = root.querySelector("[data-admin-usage]");
-      if (actor !== current || !host) {
-        panel?.controller?.abort();
-        panel = null;
-        costPanel?.controller?.abort(); costPanel = null;
-        closeDetail();
-        actor = current;
-      }
-      if (!current || !host) return;
+      const current = getAdmin();
+      const host = root.querySelector("[data-admin-usage]");
       const costHost = root.querySelector("[data-admin-costs]");
+      if (actor !== current) period = costPeriod = 7;
+      if (actor !== current || !host) { panel?.controller?.abort(); panel = null; }
+      if (actor !== current || !costHost) { costPanel?.controller?.abort(); costPanel = null; }
+      if (actor !== current) closeDetail();
+      actor = current;
+      if (!current) return;
       if (costHost) {
-        costHost.onclick = (event) => onControl(event, costPanel);
         if (!costPanel) { costPanel = { ...view(), days: costPeriod, costsOnly: true }; void load(costPanel); }
         else render(costPanel);
+        const target = costPanel;
+        costHost.onclick = (event) => onControl(event, target);
       }
-      host.onclick = (event) => onControl(event, panel);
-      if (!panel) {
-        panel = view();
-        void load(panel);
-      } else render(panel);
+      if (host) {
+        if (!panel) {
+          panel = view();
+          void load(panel);
+        } else render(panel);
+        const overviewTarget = panel;
+        host.onclick = (event) => onControl(event, overviewTarget);
+      }
       if (detail) {
         const target = detail;
         const element = setExpanded(target.userId, true);
@@ -332,14 +335,14 @@
     }
 
     return {
-      html: () => `<section class="admin-usage" data-admin-costs aria-label="${label("AI 成本")}">
+      html: page => page === "costs" ? `<section class="admin-usage" data-admin-costs aria-label="${label("AI 成本")}">
         <div class="admin-daily-cost">
           <div class="admin-usage-heading"><h2>${label("今日 AI 成本")}</h2></div>
           <div data-admin-daily-cost role="status"></div>
         </div>
         <div class="admin-usage-heading"><h2>${label("总 AI 成本")}</h2><div data-admin-usage-controls></div></div>
         <div data-admin-usage-content></div>
-      </section><section class="admin-usage" data-admin-usage aria-labelledby="adminUsageTitle">
+      </section>` : `<section class="admin-usage" data-admin-usage aria-labelledby="adminUsageTitle">
         <div class="admin-usage-heading"><h2 id="adminUsageTitle">${label("使用概况")}</h2><div data-admin-usage-controls></div></div>
         <div data-admin-usage-content></div>
       </section>`,

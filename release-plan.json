@@ -1,10 +1,18 @@
 {
-  "previousCommit": "202584b30a379cd677bd7bd52db96dcd57f585f9",
-  "previousVersion": "1.41.1",
-  "version": "1.42.0",
+  "previousCommit": "f4a46237fdb5b5fd3b827bc307242d44cce777a0",
+  "previousVersion": "1.42.0",
+  "version": "1.43.0",
   "level": "minor",
-  "reason": "Introduce a standalone public status service and a bilingual link in the homepage footer.",
+  "reason": "Add the Co-admin workspace, delegated permissions, developer analytics, server monitoring and notebook naming.",
   "features": [
-    "public-service-status"
+    "coadmin-workspace",
+    "coadmin-access",
+    "classmate-draft-clear",
+    "developer-server-monitor",
+    "developer-user-analytics",
+    "classroom-note-titles",
+    "study-dictation-latency",
+    "admin-unlimited-quotas",
+    "sb-fix-03-role"
   ]
 }

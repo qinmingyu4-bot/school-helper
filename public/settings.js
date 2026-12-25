@@ -33,12 +33,11 @@
     const dialog = doc.createElement("dialog");
     dialog.className = "settings-dialog";
     dialog.setAttribute("aria-labelledby", "settings-title");
-    const coAdmin = getUser()?.role === "co-admin";
     let group = "";
     const navigation = sections.map((item) => {
       const label = item.group !== group ? `<div class="settings-nav-group">${item.group}</div>` : "";
       group = item.group;
-      return `${label}<button type="button" data-settings-section="${item.id}" aria-controls="settings-panel-${item.id}" ${item.id === "account" ? 'aria-current="page"' : ""}><span class="settings-nav-icon" aria-hidden="true">${item.icon}</span><span>${item.name}<small>${item.id === "usage" && coAdmin ? "不限额" : item.hint}</small></span><span class="settings-nav-arrow" aria-hidden="true">›</span></button>`;
+      return `${label}<button type="button" data-settings-section="${item.id}" aria-controls="settings-panel-${item.id}" ${item.id === "account" ? 'aria-current="page"' : ""}><span class="settings-nav-icon" aria-hidden="true">${item.icon}</span><span>${item.name}<small>${item.hint}</small></span><span class="settings-nav-arrow" aria-hidden="true">›</span></button>`;
     }).join("");
     const heading = (id, subtitle) => `<header class="settings-panel-heading"><span class="settings-eyebrow">STUDYBRIDGE / SETTINGS</span><h3 id="settings-${id}-heading">${sections.find((item) => item.id === id).name}</h3>${subtitle ? `<p>${subtitle}</p>` : ""}</header>`;
     dialog.innerHTML = ui.html`<header class="settings-heading"><div><h2 id="settings-title">设置</h2></div><button type="button" class="settings-close" aria-label="关闭设置">×</button></header>
@@ -47,12 +46,12 @@
         <section id="settings-panel-account" class="settings-panel" aria-labelledby="settings-account-heading">${heading("account", ui.text("管理你的个人信息，让学习与交流更贴近你。"))}
           <form class="settings-profile-form"><div class="settings-block"><h4>基本资料</h4><div class="settings-fields"><label>显示姓名<input name="name" required maxlength="80" autocomplete="name"></label><label>SB ID<input name="sbId" placeholder="例如 adam2026" required maxlength="8" pattern="[A-Za-z0-9]{1,8}" title="1–8 位数字或字母，区分大小写"></label><label>学校<input name="school" maxlength="160" autocomplete="organization"></label><label>专业<input name="major" maxlength="160"></label></div><p class="settings-caption">学校、专业和 SB ID 会用于个人资料与同学功能。</p><div class="settings-form-actions"><span class="settings-profile-status" role="status"></span><button type="submit" class="settings-primary">保存资料</button></div></div></form>
           <div class="settings-block settings-course-archive"></div>
-          <div class="settings-block"><h4>账号类型</h4><div class="settings-row"><div><strong class="settings-membership-name"></strong><small>${ui.text(coAdmin ? "不限每周 AI 额度" : "AI 额度每 7 天恢复，Plus 享有 4 倍额度。")}</small></div></div>
+          <div class="settings-block"><h4>账号类型</h4><div class="settings-row"><div><strong class="settings-membership-name"></strong><small data-membership-hint></small></div></div>
             <form class="settings-invite-form"><fieldset class="settings-invite-fields" disabled><label>补填邀请码<input name="inviteCode" autocomplete="off" maxlength="128" required placeholder="输入有效邀请码，升级为 Plus"></label><p class="settings-caption">注册时没填邀请码，也可以在这里兑换。账号资料、课程和登录方式会保留。</p><div class="settings-form-actions"><span class="settings-invite-status" role="status" aria-live="polite"></span><button type="submit" class="settings-primary">兑换邀请码</button></div></fieldset></form><p class="settings-membership-status settings-caption" role="status" aria-live="polite"></p><button type="button" class="settings-membership-retry" hidden>重新读取账号类型</button>
           </div>
           <div class="settings-block"><h4>登录与资料</h4><div class="settings-row"><div><strong>登录邮箱</strong><small class="settings-login-email"></small></div><span class="settings-static-value">当前账号</span></div><div class="settings-row"><div><strong>头像与封面</strong><small>在个人资料页上传或替换图片。</small></div><button type="button" data-settings-route="profile">管理图片 ↗</button></div><div class="settings-row"><div><strong>网站密码</strong><small>在「账号安全」中设置或修改密码。</small></div><button type="button" data-settings-open="security">管理密码 ›</button></div></div>
         </section>
-        <section id="settings-panel-usage" class="settings-panel" aria-labelledby="settings-usage-heading" hidden>${heading("usage", coAdmin ? "" : ui.text("额度每 7 天恢复，未用完的额度不结转。"))}<div data-ai-usage></div></section>
+        <section id="settings-panel-usage" class="settings-panel" aria-labelledby="settings-usage-heading" hidden>${heading("usage", ui.text("额度每 7 天恢复，未用完的额度不结转。"))}<div data-ai-usage></div></section>
         <section id="settings-panel-billing" class="settings-panel" aria-labelledby="settings-billing-heading" hidden>${heading("billing")}
           <div class="settings-row billing-membership"><div><small>当前方案</small><strong data-billing-tier></strong></div><button type="button" class="settings-primary" data-open-plus-plans>查看会员套餐</button></div>
           <details class="billing-details"><summary>付款与订单</summary><div class="settings-billing"></div></details>
@@ -134,8 +133,7 @@
       dialog.querySelector(".settings-account-email").textContent = user.email;
       dialog.querySelector(".settings-account-avatar").textContent = String(user.name || "S").slice(0, 1);
       dialog.querySelector(".settings-login-email").textContent = user.email;
-      dialog.querySelector(".settings-membership-name").textContent = ui.membershipLabel(user.membershipTier);
-      dialog.querySelector("[data-billing-tier]").textContent = ui.membershipLabel(user.membershipTier);
+      renderMembership();
       if (!profileDirty) for (const key of ["name", "school", "major", "sbId"]) form.elements[key].value = key === "name" ? user.name : p[key] || "";
       dialog.querySelector(".settings-course-count").textContent = ui.message`当前账号有 ${getContext().courseCount} 门课程；在「学习」中管理资料和对话。`;
     }
@@ -145,6 +143,11 @@
       const tier = membership?.tier || getUser().membershipTier;
       dialog.querySelector(".settings-membership-name").textContent = ui.membershipLabel(tier);
       dialog.querySelector("[data-billing-tier]").textContent = ui.membershipLabel(tier);
+      const unlimited = ui.isAdminRole(tier);
+      dialog.querySelector("[data-membership-hint]").textContent = ui.text(unlimited ? "AI 额度和上传空间不限额" : "AI 额度每 7 天恢复，Plus 享有 4 倍额度。");
+      dialog.querySelector('[data-settings-section="usage"] small').textContent = ui.text(unlimited ? "不限额" : "剩余额度与恢复时间");
+      dialog.querySelector("#settings-panel-usage header p").hidden = unlimited;
+      dialog.querySelector("[data-open-plus-plans]").hidden = unlimited;
       inviteForm.hidden = tier !== "standard";
       inviteForm.querySelector("fieldset").disabled = invitePending || !membership;
       inviteForm.querySelector('button[type="submit"]').textContent = invitePending ? ui.text("正在兑换…") : ui.text("兑换邀请码");

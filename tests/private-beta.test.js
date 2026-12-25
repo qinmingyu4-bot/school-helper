@@ -110,6 +110,9 @@ test("private beta protects the complete site and revokes existing access across
   const adminSso = await finish(await begin(creator.cookie, "/login"));
   const adminProfile = (await (await get("/api/me", adminSso)).json()).user;
   assert.equal(adminProfile.role, "admin");
+  assert.equal(adminProfile.membershipTier, "admin");
+  assert.equal((await (await get("/api/me/ai-usage", adminSso)).json()).usage.unlimited, true);
+  assert.equal((await (await get("/api/me/storage", adminSso)).json()).storage.unlimited, true);
   assert.equal(adminProfile.email, owner);
   assert.equal((await post("code", { email: tester })).status, 200);
   await assert.rejects(readCode, { code: "ENOENT" });
@@ -141,7 +144,7 @@ test("private beta protects the complete site and revokes existing access across
   assert.equal(registration.status, 201);
   const registered = (await registration.json()).user;
   assert.equal(registered.role, "co-admin");
-  assert.equal(registered.membershipTier, "plus");
+  assert.equal(registered.membershipTier, "co-admin");
   const appSession = registration.headers.get("set-cookie").split(";")[0];
   assert.match(appSession, /^sb_beta_session=/);
   const signedIn = cookie + "; " + appSession;
@@ -254,7 +257,7 @@ test("private beta protects the complete site and revokes existing access across
   for (const session of [existing, newSession, firstVisit]) {
     const user = await me(session);
     assert.equal(user.role, "co-admin");
-    assert.equal(user.membershipTier, "plus");
+    assert.equal(user.membershipTier, "co-admin");
     assert.equal((await (await get("/api/me/ai-usage", session)).json()).usage.unlimited, true);
     const inviteList = await (await get("/api/admin/invites", session)).json();
     const invite = await fetch(origin + "/api/admin/invites", { method: "POST", headers: {

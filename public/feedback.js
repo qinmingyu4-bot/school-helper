@@ -263,11 +263,12 @@
       syncBanner();
       const inbox = mount.querySelector("[data-feedback-inbox]");
       if (!active() || !isAdmin() || !inbox) { if (admin) { admin = null; generation++; } return; }
-      admin ||= { open: Boolean(link), expanded: new Set(), issues: [], before: "" };
+      admin ||= { open: Boolean(link || inbox.open), expanded: new Set(), issues: [], before: "" };
       if (admin.element === inbox) return;
       admin.element = inbox;
       mountInbox(inbox);
       paint();
+      if (admin.open && !link && !admin.loaded && !admin.loading) void load();
       if (link) {
         const focusId = link;
         link = "";
@@ -278,7 +279,7 @@
 
     document.addEventListener("visibilitychange", syncBanner);
     return { open, remember, sync, hasLink: () => Boolean(link),
-      html: () => `<details class="feedback-inbox" data-feedback-inbox id="admin-feedback">
+      html: (expanded = false) => `<details ${expanded ? "open " : ""}class="feedback-inbox" data-feedback-inbox id="admin-feedback">
         <summary>${t("问题反馈")}</summary><div data-feedback-list></div>
       </details>`
     };

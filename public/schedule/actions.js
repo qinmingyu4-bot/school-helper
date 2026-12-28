@@ -106,33 +106,19 @@ window.StudyBridgeModules.scheduleActions = function ({
     features.scheduleReview.refreshScheduleDraftSummary(section, item);
   });
 
-  onAction("parse-schedule-text", async () => {
-    await features.scheduleQuick.parseScheduleQuick();
-  });
+  onAction("parse-schedule-text", features.scheduleQuick.parseScheduleQuick);
 
-  onAction("match-schedule-calendar", async () => {
-    await features.scheduleReview.matchScheduleCalendar();
-  });
+  onAction("match-schedule-calendar", features.scheduleReview.matchScheduleCalendar);
 
-  onAction("remove-schedule-file", async () => {
-    features.scheduleReview.removeScheduleFile();
-  });
+  onAction("remove-schedule-file", features.scheduleReview.removeScheduleFile);
 
-  onAction("extract-schedule", async () => {
-    await features.scheduleImport.extractScheduleFile();
-  });
+  onAction("extract-schedule", features.scheduleImport.extractScheduleFile);
 
-  onAction("focus-schedule-issue", async () => {
-    features.scheduleReview.focusScheduleDraftIssue();
-  });
+  onAction("focus-schedule-issue", features.scheduleReview.focusScheduleDraftIssue);
 
-  onAction("collapse-schedule-review", async () => {
-    features.scheduleReview.collapseScheduleReview();
-  });
+  onAction("collapse-schedule-review", features.scheduleReview.collapseScheduleReview);
 
-  onAction("confirm-schedule", async () => {
-    await features.scheduleImport.confirmScheduleImport();
-  });
+  onAction("confirm-schedule", features.scheduleImport.confirmScheduleImport);
 
   onAction("cancel-schedule", async () => {
     if (state.scheduleImportBusy) return;

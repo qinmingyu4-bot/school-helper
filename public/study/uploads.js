@@ -1,7 +1,7 @@
 "use strict";
 
 window.StudyBridgeModules.studyUploads = function ({
-  $, MAX_COURSE_UPLOAD_BYTES, MAX_UPLOAD_BYTES, api, features, isGeneralChat, learningLoop, loadPage,
+  $, MAX_COURSE_UPLOAD_BYTES, MAX_UPLOAD_BYTES, api, features, isGeneralChat, learningLoop, loadPage, onActions,
   root, runtime, setToast, state, studyReplies, studyReplyKey, ui
 }) {
   async function readFiles(files, maxBytes = MAX_UPLOAD_BYTES) {
@@ -117,9 +117,10 @@ window.StudyBridgeModules.studyUploads = function ({
     addStudyCourse: features.studyHistory.addStudyCourse, removeSavedCourse: features.studyHistory.removeSavedCourse, removeSavedConversation: features.studyHistory.removeSavedConversation, loadPage, setToast,
     courseMaterials: features.studyMaterials.courseMaterials, isGeneralChat, deleteStudyMaterial: features.studyHistory.deleteStudyMaterial, loadStudyMaterials: features.studyHistory.loadStudyMaterials, syncCourseUploadControls, learningLoop
   });
+  onActions(studyCourseActions.actions);
 
   return {
-    addChatFiles, filesFromDataTransfer, hasDataTransferFiles, readFiles, studyCourseActions,
+    addChatFiles, filesFromDataTransfer, hasDataTransferFiles, readFiles,
     syncCourseUploadControls, uploadCourseFiles, validateUploadFile
   };
 };

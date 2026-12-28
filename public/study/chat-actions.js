@@ -4,17 +4,13 @@ window.StudyBridgeModules.studyChatActions = function ({
   $, activeStudyReply, activeStudyTask, api, conversationEditor, courseChats, features, loadPage,
   onAction, runtime, setToast, state, studyComposer, studyDrafts, studyReplyKey, studyTasks, ui
 }) {
-  onAction("study-older", async (button) => {
-    await features.studyHistory.loadOlderStudy(button);
-  });
+  onAction("study-older", features.studyHistory.loadOlderStudy);
 
   onAction("retry-study", async () => {
     await loadPage("study");
   });
 
-  onAction("retry-study-status", async () => {
-    await features.studyHistory.retryStudyStatus();
-  });
+  onAction("retry-study-status", features.studyHistory.retryStudyStatus);
 
   onAction("select-course", async (button) => {
     await features.studyHistory.selectCourse(button.dataset.id);

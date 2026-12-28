@@ -27,9 +27,7 @@ window.StudyBridgeModules.studyNavigationActions = function ({
     }
   });
 
-  onAction("summarize-study-chat", async () => {
-    await features.studySummary.summarizeStudyChat();
-  });
+  onAction("summarize-study-chat", features.studySummary.summarizeStudyChat);
 
   onAction("open-course-notes", async (button) => {
     const userId = state.user?.id, courseId = button.dataset.id;

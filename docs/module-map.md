@@ -2,7 +2,7 @@
 
 按用户遇到问题的位置查表。先确认负责保存状态的模块，再检查入口和对应测试。维护责任按模块划分，表中给出首选回归用例。新增入口或调整状态归属时，同一提交更新对应行和行为测试。
 
-入口组装与跨版本验证见[架构说明](architecture.md)。页面分流由 `lib/http/static.js` 处理，接口由 `server.js` 组装并通过 `lib/routes/dispatch.js` 分派。工作区由 `public/app.js` 切页，`public/core/render.js` 渲染。身份和数据归属始终由服务端独立校验。
+入口组装与跨版本验证见[架构说明](architecture.md)。页面分流由 `lib/http/static.js` 处理，接口由 `server.js` 组装并通过 `lib/routes/dispatch.js` 按路径分派，优先级由 `tests/route-dispatch.test.js` 验证。工作区由 `public/app.js` 切页，`public/core/render.js` 渲染。身份和数据归属始终由服务端独立校验。
 
 ## 页面入口与身份
 
@@ -11,9 +11,9 @@
 | 首页 / 与介绍页 `public/landing.html` | 当前会话决定去向，回访标记只提示登录 | `lib/http/static.js` 保留书签参数和授权回调，`lib/production-entry.js` 处理旧端口 | `tests/page-entry.test.js`、`tests/production-entry.test.js` |
 | 体验课程 /sample-course 与 `public/sample-course.html` | `public/sample-course-content.js` 的示范资料及访问参数 | `public/sample-course.js` 管理访客演示，账号示范课由 `lib/sample-courses.js` 独立创建 | `tests/page-entry.test.js`、`tests/sample-courses.test.js` |
 | 隐私页 `public/privacy.html` 与本地介绍预览 | 页面及 `public/privacy.css`，预览服务有独立公开清单 | `scripts/landing-preview.js` 只开放预览资源，保持账号接口关闭 | `tests/static-assets.test.js` |
-| 登录 /login 与 `public/login.html` | 服务端账号、会话和登录尝试记录 | `public/login-entry.js` 处理轻量入口，`lib/login-attempts.js` 限制重试。有查询参数时检查完整入口 | `tests/login-entry.test.js`、`tests/login-http.test.js` |
+| 登录 /login 与 `public/login.html` | 服务端账号、会话和登录尝试记录 | `public/login-entry.js` 处理轻量入口，`public/login-session.js` 在工作区核对账号，存储不可用时保留跳转前复核。`lib/login-attempts.js` 限制重试。有查询参数时检查完整入口 | `tests/login-entry.test.js`、`tests/login-http.test.js`、`tests/browser/login-session.cjs` |
 | 验证邮件、密码与 Google 登录 | 账号绑定、验证记录和会话有效性 | `lib/auth-api.js` 调度认证，`lib/manual-password-reset.js` 同时提交新密码和处理回执，`lib/email-verification.js` 与 `lib/google-oauth.js` 分开验证，`lib/security.js` 处理凭据 | `tests/offline-api.test.js`、`tests/email-verification-http.test.js`、`tests/account-security.test.js` |
-| 工作区 /app 与 `public/index.html` | 当前会话、页面参数、最新导航请求 | `public/core/boot.js` 检查会话，`public/app.js` 拒绝过期响应，`public/mobile-navigation.js` 保留移动导航行为 | `tests/auth-continuity.test.js`、`tests/navigation-loading.test.js`、`tests/mobile-navigation.test.js` |
+| 工作区 /app 与 `public/index.html` | 当前会话、页面参数、最新导航请求 | `public/core/boot.js` 检查会话，`public/app.js` 拒绝过期响应，`public/mobile-navigation.js` 保留移动导航行为 | `tests/auth-boot.test.js`、`tests/auth-continuity.test.js`、`tests/navigation-loading.test.js`、`tests/mobile-navigation.test.js` |
 | 个人资料、语言与外观 | 资料和外观随账号保存，语言为浏览器偏好 | `public/settings.js` 处理资料编辑及迟到回执，个人页与设置共用保存队列。`public/appearance.js` 与 `public/i18n.js` 分开维护 | `tests/browser/entry-creative-admin.cjs`、`tests/settings.test.js`、`tests/appearance.test.js`、`tests/i18n.test.js` |
 | 开发者、协管、会员与邀请码 | 有效角色、会员时效和协管共享月度名额 | `public/admin-page.js` 负责会员修改、协管赠送、探测及页面以及创建者的邀请、重置、状态与空间操作，提交前和回执后复核当前访问，`lib/admin-accounts-api.js` 的 readAdminCommand 校验操作人及来源，`lib/account-roles.js`、`lib/membership.js`、`lib/coadmin-plus.js` 分别决定角色、权益和授予额度 | `tests/admin-role-entry.test.js`、`tests/page-views.test.js`、`tests/regression-login-roles.test.js`、`tests/regression-role-quota.test.js` |
 | 主站进入测试站 /testing_server | 主站签发的一次性凭据、有效角色及两站独立会话 | `lib/beta-entry.js`、`lib/beta-sign-in.js` 与 `lib/private-beta.js` 处理跳转、兑换和准入。托管私测退出同时清除两种凭据，见 `tests/hosted-beta-logout.test.js`。isBetaStaffRole 仅比较角色 | `tests/private-beta.test.js`、`tests/regression-hosted-roles.test.js` |

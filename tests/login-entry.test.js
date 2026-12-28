@@ -2,7 +2,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const script = fs.readFileSync(require.resolve("../public/login-entry.js"), "utf8");
+const script = ["login-session", "login-entry"].map(name =>
+  fs.readFileSync(require.resolve("../public/" + name), "utf8")).join("\n");
 
 function harness({ sessionId = "u1", sessionStatus = 200, status = 200, hash = "", browser = {} } = {}) {
   const controls = new Map();
@@ -16,7 +17,7 @@ function harness({ sessionId = "u1", sessionStatus = 200, status = 200, hash = "
     window: { StudyBridgeI18n: ui, addEventListener() {} }, URL, URLSearchParams, AbortSignal, ...browser,
     document: { querySelector: node, getElementById: node },
     location: { href: "https://example.test/login" + hash, assign: url => routes.push(url), replace: url => routes.push(url) },
-    sessionStorage: { setItem: (key, value) => saved.set(key, value) },
+    sessionStorage: browser.sessionStorage ?? { setItem: (key, value) => saved.set(key, value) },
     fetch: async (path, options) => {
       requests.push({ path, options });
       if (path.includes("config")) return { ok: true, json: async () => ({ enabled: true }) };
@@ -70,5 +71,33 @@ test("password sign-in works when native timeout signals are unavailable", async
       timers[0]();
       assert.equal(signal.aborted, true);
     }
+  }
+});
+
+test("light login passes only the expected account to this tab and defers its one check to boot", async () => {
+  const store = new Map();
+  const sessionStorage = {
+    setItem: (k, v) => store.set(k, v), getItem: k => store.get(k), removeItem: k => store.delete(k)
+  };
+  const h = harness({ browser: { sessionStorage }, hash: "#keep" });
+  h.node("authEmail").value = "example@example.test";
+  h.node("authPassword").value = "fixture";
+  await h.node(".auth-card").submit(event);
+  assert.equal(h.requests.filter(r => r.path.startsWith("/api/me?")).length, 0);
+  assert.deepEqual(h.routes, ["/app?page=study&confirmLogin=1#keep"]);
+  assert.equal(store.size, 1);
+  const pending = JSON.parse(store.get("studybridge.pending-login"));
+  assert.deepEqual(Object.keys(pending).sort(), ["at", "id"]);
+  assert.equal(pending.id, "u1");
+  assert.ok(Number.isFinite(pending.at));
+});
+
+test("when tab storage is blocked, unconfirmed credentials never leave the login form", async () => {
+  const sessionStorage = { getItem() {}, removeItem() {}, setItem() { throw Error("blocked"); } };
+  for (const sessionId of ["u1", "other"]) {
+    const h = harness({ browser: { sessionStorage }, sessionId });
+    await h.node(".auth-card").submit(event);
+    assert.equal(h.requests.filter(r => r.path.startsWith("/api/me?")).length, 1);
+    assert.deepEqual(h.routes, sessionId === "u1" ? ["/app?page=study"] : []);
   }
 });

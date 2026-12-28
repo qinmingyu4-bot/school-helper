@@ -1,7 +1,7 @@
 "use strict";
 
 window.StudyBridgeModules.adminDashboard = function ({
-  $, VERSION, adminMembershipPending, adminUsage, api, esc, features, feedbackView, isAdmin, loadPage,
+  $, VERSION, adminMembershipPending, adminUsage, api, esc, features, feedbackView, isAdmin, loadPage, onActions,
   root, runtime, serverMonitor, setToast, state, teamWorkspace, ui, userActivity
 }) {
   const { adminPage, directory: adminDirectory, section: adminSection, managedLevel, adminMembershipCount, adminActions, refreshAdminMembership } = window.StudyBridgeAdminPage({
@@ -53,9 +53,10 @@ window.StudyBridgeModules.adminDashboard = function ({
     const query = new URLSearchParams(location.search);
     if (query.get("page") === "admin") switchAdminSection(query.get("section"), false);
   });
+  onActions(adminActions);
 
   return {
-    adminActions, adminDirectory, adminMembershipCount, adminPage, adminSection, managedLevel,
+    adminDirectory, adminMembershipCount, adminPage, adminSection, managedLevel,
     refreshAdminMembership
   };
 };

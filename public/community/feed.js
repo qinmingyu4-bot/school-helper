@@ -1,7 +1,7 @@
 "use strict";
 
 window.StudyBridgeModules.communityFeed = function ({
-  $, api, communityEditor, communityReplies, esc, features, loadPage, profile, root, runtime, setToast,
+  $, api, communityEditor, communityReplies, esc, features, loadPage, onAction, profile, root, runtime, setToast,
   state, ui
 }) {
   const communityActions = window.StudyBridgeCommunityActions({
@@ -146,6 +146,7 @@ window.StudyBridgeModules.communityFeed = function ({
       </div>
     `;
   }
+  onAction("community-*", communityActions.run);
 
   return {
     communityActions, communityPage, updateCommunityThread, updateEditedCommunityPost

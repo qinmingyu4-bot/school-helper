@@ -1,7 +1,7 @@
 "use strict";
 
 window.StudyBridgeModules.classmatesPage = function ({
-  $, api, classmatePendingMessages, directAttachments, dmAttachments, esc, features, initials, loadPage,
+  $, api, classmatePendingMessages, directAttachments, dmAttachments, esc, features, initials, loadPage, onActions,
   profile, root, runtime, setToast, state, ui
 }) {
   const {
@@ -15,9 +15,10 @@ window.StudyBridgeModules.classmatesPage = function ({
     get generation() { return runtime.classmatesGeneration; },
     invalidateChat() { runtime.classmatesGeneration++; }
   });
+  onActions(classmateActions);
 
   return {
-    captureClassmateList, classmateActions, classmatesPage, loadClassmates, readClassmateDirectory,
+    captureClassmateList, classmatesPage, loadClassmates, readClassmateDirectory,
     updateClassmateMutationButtons
   };
 };

@@ -607,6 +607,10 @@
     }
   }
 
+  function onActions(actions) {
+    for (const [name, handler] of Object.entries(actions)) onAction(name, handler);
+  }
+
   async function handleAction(button) {
     const action = button.dataset.action;
     if (!action || button.disabled) return;
@@ -620,16 +624,6 @@
       }
       const handler = handlers.get(action) || (action.includes("-") && handlers.get(action.split("-", 1)[0] + "-*"));
       if (handler) return await handler(button, action);
-      if (Object.hasOwn(features.studyUploads.studyCourseActions.actions, action)) {
-        await features.studyUploads.studyCourseActions.actions[action](button);
-        return;
-      }
-      if (action.startsWith("community-")) return await features.communityFeed.communityActions.run(button);
-      if (Object.hasOwn(features.classmatesPage.classmateActions, action)) {
-        await features.classmatesPage.classmateActions[action](button);
-        return;
-      }
-      if (Object.hasOwn(features.adminDashboard.adminActions, action)) await features.adminDashboard.adminActions[action](button);
     } catch (error) {
       if (action === "logout") {
         return false;
@@ -679,7 +673,7 @@
     communityEditor, communityReplies, conversationEditor, courseChats, creativeTools, dailyChecklist,
     directAttachments, dmAttachments, esc, features, feedbackView, formatFileSize, handleAction, initials,
     isAdmin, isGeneralChat, learningLoop, learningStyle, loadPage, mailboxView, mobileNavigation,
-    officeTools, onAction, openPlusPlans, pageLabels, practiceDrafts, prepareProfileImage, profile,
+    officeTools, onAction, onActions, openPlusPlans, pageLabels, practiceDrafts, prepareProfileImage, profile,
     profileSbId, replyPhases, root, runtime, saveWorkspaceProfile, scheduleCalendarView,
     scheduleDraftDisclosure, scheduleImport, scheduleManagement, scheduleManagementUi, scheduleReads,
     scheduleVoiceRecorder, schoolFacts, selectSidebarPage, serverMonitor, setToast, state, storageView,

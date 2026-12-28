@@ -6,15 +6,6 @@
   let button = null;
   let lastDraft = "";
 
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#039;");
-  }
-
   async function api(path, options = {}) {
     const response = await fetch(path, {
       method: options.method || "GET",

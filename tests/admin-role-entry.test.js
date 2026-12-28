@@ -40,11 +40,8 @@ function actionHarness(action) {
     api:(path,options)=>{ requests.push({path,options});return pending.promise; },
     alert:()=>events.push("alert"),setToast:()=>events.push("toast"),render:()=>events.push("render"),
     loadPage:page=>events.push(page),confirmGift:async()=>true};
-  // Load the same action maps the shared entry point checks before admin actions.
-  deps.studyCourseActions = require("../public/study-course-actions")(deps);
-  deps.classmateActions = require("../public/classmates-page")(deps).classmateActions;
   Object.assign(deps,createAdminPage(deps));
-  const act = vm.runInContext(handler+"\nhandleAction",workspace.context(deps));
+  const act = vm.runInContext(handler+"\nonActions(adminActions); handleAction",workspace.context(deps));
   const button = {dataset:{action,id:"test",userId:"target",requestId:"r"}};
   return {deps,pending,requests,events,button,act:()=>act(button)};
 }

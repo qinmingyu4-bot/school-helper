@@ -7,10 +7,6 @@
     return root.querySelector(selector);
   }
 
-  function $$(selector, root = document) {
-    return Array.from(root.querySelectorAll(selector));
-  }
-
   function installStyle() {
     if ($("#studybridgeSidebarRoleBoundaryStyle")) return;
     const style = document.createElement("style");

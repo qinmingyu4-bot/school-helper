@@ -55,6 +55,8 @@ function harness(action, fail = false, logoutResult) {
   context.feedbackView = { hasLink: () => false };
   context.STUDENT_PAGES = ['study', 'schedule', 'classmates'];
   const push = source.slice(source.indexOf('  function openPushLink('), source.indexOf('  if ("serviceWorker" in navigator)'));
+  context.window.StudyBridgeI18n = context.ui;
+  vm.runInContext(fs.readFileSync(require.resolve("../public/login-session"), "utf8"), context);
   vm.runInContext(handler + requestWithTimeout + entry + push, context);
   const button = { dataset: { action }, isConnected: true };
   return { calls, state, context, button, savedReply, run: () => context.handleAction(button), expire: () => expire() };

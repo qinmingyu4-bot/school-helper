@@ -758,7 +758,7 @@ test("Study upcoming preview filters before taking three and keeps empty filters
   const previous = { dataset: { owner: "one" }, open: true, querySelector: () => ({ open: true }) };
   const render = vm.runInContext([
     section("  function dueText(", "  function formatInlineText("),
-    section("  function upcomingScheduleItems(", "  function parseScheduleDoc("),
+    workspaceTest.source("schedule/items"),
     section("  const upcomingTypes =", "  const studyModeStorageKey"),
     "upcomingBanner"
   ].join("\n"), workspaceTest.context({
@@ -970,7 +970,7 @@ function directoryActionHarness(t, hold = "") {
     dataset: { draftKey: c.studyReplyKey() }, focus() { focuses.push(id); }, select() {} });
   c.rememberStudyHistory();
   t.after(() => c.studyTasks.clear());
-  vm.runInContext(workspaceTest.actions("study/chat-actions"), c);
+  vm.runInContext(workspaceTest.actions("study/chat-actions") + "\nonActions(studyCourseActions.actions);", c);
   let release;
   c.api = async (path, options = {}) => {
     const method = options.method || "GET";

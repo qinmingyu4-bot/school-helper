@@ -26,6 +26,8 @@ function harness(result, error, savedMode) {
   });
   const roles = source.slice(source.indexOf("  const isAdmin ="), source.indexOf("  const profile ="));
   const studentPages = source.match(/^  const STUDENT_PAGES = .*;$/m)[0];
+  context.window.StudyBridgeI18n = context.ui;
+  vm.runInContext(fs.readFileSync(require.resolve("../public/login-session"), "utf8"), context);
   vm.runInContext(studentPages + "\n" + roles + boot, context);
   return { context, paths, pages, requests, marks, state, root };
 }
@@ -162,5 +164,35 @@ test("mobile startup mounts the menu directly unless a page or same-owner histor
     await h.context.boot();
     assert.deepEqual(h.pages,[expected]);
     assert.deepEqual(h.requests,["/api/me?view=workspace"]);
+  }
+});
+
+test("a login confirmation is single use, verifies the live cookie and never trusts tab storage", async () => {
+  const current = JSON.stringify({ id: "alice", at: Date.now() });
+  for (const [pending, sessionId, status, error] of [
+    [current, "alice", 200, null], [current, "other", 200, /登录状态已变更/],
+    [current, null, 401, /Cookie/], [current, null, 503, /暂时无法确认/],
+    [null, "alice", 200, /登录状态已变更/], ["{", "alice", 200, /登录状态已变更/],
+    [JSON.stringify({ id: "alice", at: 1 }), "alice", 200, /登录状态已变更/]
+  ]) {
+    const h = harness({ user: { id: sessionId, name: "From server" } },
+      status === 200 ? null : Object.assign(Error(), { status }));
+    const target = status === 401 ? "/login" : "/app";
+    h.context.location.href = "https://example.test" + target + "?page=study&confirmLogin=1#keep";
+    const tab = new Map([["studybridge.pending-login", pending]]);
+    h.context.sessionStorage = { getItem: k => tab.get(k), removeItem: k => tab.delete(k) };
+    await h.context.boot();
+    assert.equal(tab.size, 0);
+    assert.equal(h.requests.filter(p => p === "/api/me?view=workspace").length, 1);
+    assert.equal(h.paths[0], target + "?page=study#keep");
+    if (error) {
+      assert.equal(h.state.user, undefined);
+      assert.equal(h.root.innerHTML, "login-form");
+      assert.match(h.state.toast, error);
+      assert.deepEqual(h.pages, []);
+    } else {
+      assert.equal(h.state.user.name, "From server");
+      assert.deepEqual(h.pages, ["study"]);
+    }
   }
 });

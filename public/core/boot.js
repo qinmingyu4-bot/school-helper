@@ -27,15 +27,8 @@ window.StudyBridgeModules.coreBoot = function ({
   }
 
   async function confirmWorkspaceSession(expectedId) {
-    let session;
-    try {
-      session = await apiWithTimeout("/api/me?view=workspace", { cache: "no-store" });
-    } catch (error) {
-      if (error.status === 401) throw new Error(ui.text("浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。"));
-      throw new Error(ui.text("暂时无法确认登录状态，请检查网络后刷新重试。"));
-    }
-    if (!expectedId || session?.user?.id !== expectedId) throw new Error(ui.text("登录状态已变更，请重新登录。"));
-    return session.user;
+    return window.StudyBridgeLoginSession.confirm(expectedId, () =>
+      apiWithTimeout("/api/me?view=workspace", { cache: "no-store" }));
   }
 
   function loadLoginConfig() {
@@ -72,18 +65,26 @@ window.StudyBridgeModules.coreBoot = function ({
     window.performance.mark("studybridge:boot-start");
     const entryUrl = new URL(location.href);
     const loginConfig = entryUrl.pathname === "/login" ? loadLoginConfig() : null;
-    let unauthenticated = false;
     try {
-      const data = await apiWithTimeout("/api/me?view=workspace").catch((error) => {
-        if (error.status === 401) { unauthenticated = true; return null; }
-        throw new Error(ui.text("暂时无法确认登录状态，请检查网络后刷新重试。"));
-      }).finally(() => window.performance.mark("studybridge:session-settled"));
-      if (unauthenticated) {
-        history.replaceState(null, "", `/login${location.search}${officeTools.sharedLink ? officeTools.shareFragment(officeTools.sharedLink) : ""}`);
+      const expected = window.StudyBridgeLoginSession.take(entryUrl);
+      let data, loginError;
+      try {
+        data = expected === null
+          ? await apiWithTimeout("/api/me?view=workspace")
+          : { user: await confirmWorkspaceSession(expected) };
+      } catch (error) {
+        if (expected !== null) loginError = error.message;
+        else if (error.status === 401) loginError = "";
+        else throw new Error(ui.text("暂时无法确认登录状态，请检查网络后刷新重试。"));
+      } finally {
+        window.performance.mark("studybridge:session-settled");
+      }
+      if (loginError !== undefined) {
+        history.replaceState(null, "", `/login${entryUrl.search}${officeTools.sharedLink ? officeTools.shareFragment(officeTools.sharedLink) : ""}`);
         const [google, authConfig] = await (loginConfig || loadLoginConfig());
         state.authConfig = authConfig;
         state.googleEnabled = Boolean(google.enabled);
-        const authError = new URL(location.href).searchParams.get("authError");
+        const authError = loginError || entryUrl.searchParams.get("authError");
         if (authError) state.toast = authError;
         else if (!authConfig) state.toast = ui.text("注册配置暂时无法读取，请刷新后重试。");
         const requestedMode = entryUrl.searchParams.get("authMode");

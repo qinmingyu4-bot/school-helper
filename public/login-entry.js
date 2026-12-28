@@ -56,10 +56,16 @@
         throw new Error(response.status === 429 && seconds > 0
           ? ui.message`登录尝试过于频繁，请在 ${seconds} 秒后重试。` : ui.text(data.error || "登录失败，请重试。"));
       }
-      const session = await fetch("/api/me?view=workspace", { credentials: "same-origin", cache: "no-store", signal: timeoutSignal(10000) });
-      if (session.status === 401) throw new Error(ui.text("浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。"));
-      if (!session.ok) throw new Error(ui.text("暂时无法确认登录状态，请检查网络后刷新重试。"));
-      if (!data.user?.id || (await session.json()).user?.id !== data.user.id) throw new Error(ui.text("登录状态已变更，请重新登录。"));
+      const session = window.StudyBridgeLoginSession;
+      if (session.prepare(data.user?.id)) {
+        location.replace("/app?page=study&confirmLogin=1" + entry.hash);
+        return;
+      }
+      await session.confirm(data.user?.id, async () => {
+        const response = await fetch("/api/me?view=workspace", { credentials: "same-origin", cache: "no-store", signal: timeoutSignal(10000) });
+        if (!response.ok) throw Object.assign(new Error(), { status: response.status });
+        return response.json();
+      });
       location.replace("/app?page=study" + entry.hash);
     } catch (error) {
       show(error.name === "TimeoutError" || error.name === "AbortError" || error instanceof TypeError ? ui.text("暂时无法确认登录状态，请检查网络后刷新重试。") : error.message);

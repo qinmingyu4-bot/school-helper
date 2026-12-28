@@ -116,7 +116,7 @@ function actions() {
     requests.push({path, options});
     return c.route(path,options);
   };
-  Object.assign(c, {api, studyCourseActions:{actions:{}},
+  Object.assign(c, {api,
     communityReplies:{thread:()=>({}),load:async id=>replies.push(id)},
     document:{getElementById:id=>({scrollIntoView:()=>scrolls.push(id)})},
     $:id=>c.document.getElementById(id), confirm:()=>true,
@@ -128,7 +128,7 @@ function actions() {
       return {posts:[]};
     }
   });
-  const body = workspace.actions();
+  const body = workspace.actions() + '\nonAction("community-*", communityActions.run);';
   vm.runInContext(body,c);
   const invoke=(name,data={})=>c.handleAction({dataset:{action:"community-"+name,...data},isConnected:true});
   const open=id=>invoke("notification-open",{id:"n-"+id,postId:id});

@@ -162,6 +162,7 @@ async function run(base, password) {
   const { chromium } = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
   const browser = await chromium.launch();
   try {
+    await require("./login-session.cjs").verifyLogin(browser, base, password);
     const student = await login(browser,base,password,"student","study");
     await study(student);
     const delegate = await login(browser,base,password,"delegate","admin");

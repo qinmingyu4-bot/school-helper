@@ -13,30 +13,45 @@ const modules = scripts.slice(start + 1, end);
 
 test("workspace loads one factory per script and registers each action once", () => {
   assert.ok(start >= 0 && end > start);
-  const window = {};
-  const context = vm.createContext({ window });
+  const events = { addEventListener() {} };
+  const window = {
+    ...events, matchMedia: () => events,
+    StudyBridgeAdminPage: require("../public/admin-page"),
+    StudyBridgeCourseActions: require("../public/study-course-actions"),
+    StudyBridgeCommunityActions: require("../public/community-actions"),
+    StudyBridgeClassmatesPage: require("../public/classmates-page")
+  };
+  const context = vm.createContext({ window, document: events });
   vm.runInContext(read(scripts[start]), context);
   const factories = window.StudyBridgeModules;
   const handlers = new Map();
+  const peers = { coreShell: {}, coreText: {}, studyMaterials: {} };
   for (const file of modules) {
     const before = Object.keys(factories);
     vm.runInContext(read(file), context, { filename: file });
     const added = Object.keys(factories).filter(key => !before.includes(key));
     assert.equal(added.length, 1, file);
     const [key] = added;
-    if (!key.endsWith("Actions")) continue;
-    factories[key]({ onAction(names, run) {
+    if (["studyHistory", "studySummary", "scheduleQuick", "scheduleImport", "scheduleReview", "adminReleases"].includes(key)) {
+      peers[key] = factories[key]({ features: peers });
+    }
+    if (!/\bonActions?\(/.test(read(file))) continue;
+    const onAction = (names, run) => {
       for (const name of [].concat(names)) {
         assert.ok(!handlers.has(name), name);
         assert.equal(typeof run, "function");
         handlers.set(name, key);
       }
-    } });
+    };
+    factories[key]({
+      state: {}, root: events, features: peers,
+      onAction, onActions: map => Object.entries(map).forEach(([name, run]) => onAction(name, run))
+    });
   }
   const initialized = [...entry.matchAll(/modules\.(\w+)\(context\)/g)].map(m => m[1]);
   assert.deepEqual(initialized.sort(), Object.keys(factories).sort());
   for (const name of ["login", "logout", "daily-*", "send-chat", "study-open-docs", "stop-chat",
-    "confirm-schedule", "refresh-release-queue", "tool-mode", "mailbox-*"]) assert.ok(handlers.has(name), name);
+    "confirm-schedule", "delete-conversation", "community-*", "send-dm", "admin-refresh", "refresh-release-queue", "tool-mode", "mailbox-*"]) assert.ok(handlers.has(name), name);
 });
 
 test("workspace peers only use declared context, runtime fields and controller exports", () => {

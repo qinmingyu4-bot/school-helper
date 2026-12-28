@@ -465,64 +465,24 @@ const coursesRoute = require("./lib/routes/courses").createCoursesRoute({
   normalizeUploadBody, readJson, cleanAttachmentName, privateBeta, decodeBase64Data, handleCourse
 });
 
+const assistantRoute = require("./lib/routes/assistant").createAssistantRoute({
+  requireUser, creative, aiUsage, alipay, sendJson, sendError, productHelp, readJson
+});
+const features = require("./lib/routes/features").createFeatureRoutes({
+  currentUser, usage, sendError, handleGrade, handleCreative, serviceHealth, sendJson,
+  schedulePush, handleMailbox, handleCommunity, handleClassmates, lectureCaption, handleSchedule
+});
 const dispatchApi = dispatch([
-  billingRoute, officeRoute, releasesRoute, authRoute, accountRoute, adminRoute, betaAuthorityRoute,
-  coursesRoute
+  features.grades, assistantRoute, billingRoute, officeRoute, features.creative, releasesRoute,
+  features.health, authRoute, accountRoute, features.communication, adminRoute, betaAuthorityRoute,
+  features.classroom, coursesRoute
 ]);
 
 async function routeApi(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
   const url = new URL(req.url, "http://localhost");
-  if (url.pathname === "/api/grade-planner" || url.pathname.startsWith("/api/grade-planner/")) {
-    const auth = await currentUser(req);
-    if (!auth) return sendError(res, 401, "登录已过期，请重新登录。");
-    usage.identify(auth.user, res);
-    return handleGrade(req, res, url.pathname, auth);
-  }
-  if (req.url.split("?")[0] === "/api/me/ai-usage" && req.method === "GET") {
-    const user = await requireUser(req, res);
-    if (!user) return;
-    await creative.reconcile(user.id);
-    const usage = await aiUsage.status(user.id);
-    const payment = usage.unlimited ? null : await alipay.status(user.id).catch(() => null);
-    return sendJson(res, 200, { usage: { ...usage, canUpgrade: usage.tier === "standard" && Boolean(payment?.canCheckout && payment.realCharges),
-      upgradePrice: { currency: "CAD", amount: payment?.passes?.plans?.find((plan) => plan.id === "month")?.amount || 1999, days: 30 } } }, { "cache-control": "private, no-store" });
-  }
-
-  const method = req.method || "GET";
-
-  if (url.pathname === "/api/product-help" && method === "POST") {
-    const user = await requireUser(req, res);
-    if (!user) return;
-    if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "") || req.headers["sec-fetch-site"] === "cross-site") return sendError(res, 403, "Please use StudyBridge / 请在本站使用帮助。");
-    const body = await readJson(req, 32768);
-    try {
-      return sendJson(res, 200, await productHelp(user.id, body), { "cache-control": "private, no-store" });
-    } catch (error) { return sendError(res, error.status || 503, error.message); }
-  }
-  const result = await dispatchApi(req, res, url, method);
+  const result = await dispatchApi(req, res, url, req.method || "GET");
   if (result !== NEXT) return result;
-
-  if (url.pathname === "/api/creative" || url.pathname.startsWith("/api/creative/")) {
-    return handleCreative(req, res, url, method);
-  }
-  if (url.pathname === "/api/health") {
-    const health = await serviceHealth();
-    return sendJson(res, health.ok ? 200 : 503, { ...health, schedulePush: schedulePush.health() });
-  }
-  if (url.pathname.startsWith("/api/mailbox")) return handleMailbox(req, res, url, method);
-  if (url.pathname === "/api/community" || url.pathname.startsWith("/api/community/")) {
-    return handleCommunity(req, res, url, method);
-  }
-  if (/^\/api\/(?:classmates|classmate-requests)(?:\/|$)/.test(url.pathname)) {
-    return handleClassmates(req, res, url, method);
-  }
-
-  if (method === "POST" && url.pathname === "/api/study/lecture-caption") return lectureCaption(req, res);
-
-  if (url.pathname.startsWith("/api/schedule/") || url.pathname === "/api/study/transcribe") {
-    return handleSchedule(req, res, url, method);
-  }
   return sendError(res, 404, "API route not found.");
 }
 

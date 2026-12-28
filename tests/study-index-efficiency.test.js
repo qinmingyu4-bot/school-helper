@@ -52,7 +52,7 @@ test("different revisions sharing an id must not cross-associate passages in a b
   assert.equal(results.q[0].revision,index.revision(a));
 });
 
-test("short material uses the server rendering fallback with page and line references", async () => {
+test("short material prompt is rendered once, byte-identical and includes page and line references", async () => {
   const documents = [{id:"doc",title:"Proof",text:"line 1\nline 2",sourcePages:[{page:1,start:0,end:13}]}];
   const attachments = [{kind:"text",name:"Evidence",text:"second proof"}];
   const input = { documents, attachments, message:"prove" };
@@ -61,9 +61,7 @@ test("short material uses the server rendering fallback with page and line refer
   assert.match(expected,/source reference: A1/);
   assert.equal(materialContextNeedsRetrieval({...input,budget:expected.length}),false);
   assert.equal(materialContextNeedsRetrieval({...input,budget:expected.length-1}),true);
-  const prepared = await prepareStudyInput(input);
-  assert.equal(prepared.materialContext, undefined);
-  assert.equal(prepared.materialContext ?? buildMaterialContext(input), expected);
+  assert.equal((await prepareStudyInput(input)).materialContext,expected);
 });
 
 test("a crowded first source cannot hide a missing comparison term in the last PDF", async () => {

@@ -25,7 +25,7 @@ for rev in "$previous" "$target"; do
     }
 done
 # Both sides must share the reviewed worker, request index and recovery format.
-git diff --quiet "$previous" "$target" -- lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
+git diff --quiet "$previous" "$target" -- lib/repositories shared lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
   lib/{request-trace,ai-reply-stream,auth-api,private-beta,chat-file-library,chat-delivery,study-chat-writes}.js aws/configure-alipay.js lib/{ai-provider-result,ai-costs,ai-cost-store,ai-usage-store,billing-store,billing-identity,billing-service,coadmin-plus,ai-cost-reconciliation,ai-cost-guard,ai-usage,alipay-service,billing-passes}.js public/billing.js \
   scripts/{study-transition,verify-study-bootstrap,finish-release}.js lib/{problem-set,chat-write-store,community-store,schedule-store,mailbox-store,course-removal,file-cleanup,material-commit,local-store,local-write-group,service-drain,service-health}.js \
   lib/{file-environment,material-files,database,aws-dynamodb,manual-password-reset,learning-loop-store,local-backup,backup-imports,backup-creative,static-assets}.js \

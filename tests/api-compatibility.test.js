@@ -28,7 +28,7 @@ async function start() {
   assert.equal(process.env.PORT, "0");
   assert.equal(dir, process.env.HOME);
   await fs.copyFile(path.join(root, "server.js"), path.join(dir, "server.js"), require("node:fs").constants.COPYFILE_EXCL);
-  for (const name of ["lib", "public", "node_modules"]) await fs.symlink(path.join(root, name), path.join(dir, name), "junction");
+  for (const name of ["lib", "shared", "public", "node_modules"]) await fs.symlink(path.join(root, name), path.join(dir, name), "junction");
   process.chdir(dir);
   process.env.ADMIN_EMAILS = "creator@example.test";
   await serve({}, ({ users, emailIndex, sessions, courses }) => {

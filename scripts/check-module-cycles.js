@@ -9,7 +9,7 @@ function entries(root, dir = "") {
     const file = path.posix.join(dir, item.name);
     if (item.isFile() && source.test(file)) return [file];
     if (!item.isDirectory() || ["vendor", "tests", "node_modules"].includes(item.name)) return [];
-    if (!dir && !["lib", "public", "client", "scripts"].includes(item.name)) return [];
+    if (!dir && !["lib", "shared", "public", "client", "scripts"].includes(item.name)) return [];
     return entries(root, file);
   });
 }
@@ -61,7 +61,7 @@ function checkModuleCycles(root, onModule) {
       visit(target);
       // Feature modules may depend on shared code, never on application
       // bootstrap or operator scripts, even when the graph is acyclic.
-      if (/^(lib|public|client)\//.test(file) &&
+      if (/^(lib|public|client|shared)\//.test(file) &&
           (target === "server.js" || target === "public/app.js" || target.startsWith("scripts/") ||
            (file.startsWith("public/") && target.startsWith("lib/")))) {
         throw new Error("Invalid feature dependency: " + file + " -> " + target);

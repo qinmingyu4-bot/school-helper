@@ -12,7 +12,7 @@ function javascriptFiles(directory) {
 
 const files = [
   path.join(root, "server.js"),
-  ...["lib", "public", "scripts", "tests", "client"].flatMap((directory) => javascriptFiles(path.join(root, directory)))
+  ...["lib", "shared", "public", "scripts", "tests", "client"].flatMap((directory) => javascriptFiles(path.join(root, directory)))
 ];
 for (const file of files) {
   const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });

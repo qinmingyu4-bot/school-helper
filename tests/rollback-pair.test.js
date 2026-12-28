@@ -40,6 +40,10 @@ test("rollback guard requires an older related commit, matching recovery tools a
     "lib/schedule-store.js", "lib/mailbox-store.js", "lib/community-store.js", "lib/ai-usage-store.js", "lib/billing-store.js", "lib/billing-identity.js", "lib/billing-service.js", "lib/coadmin-plus.js", "lib/file-cleanup.js", "lib/course-removal.js"]) {
     assert.match(check(target, snapshot(file, "changed", target)).stderr, /compatibility needs/);
   }
+  for (const file of ["lib/repositories/attachments.js", "shared/upload-limits.js"]) {
+    fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    assert.match(check(target, snapshot(file, "changed", target)).stderr, /compatibility needs/);
+  }
   const status = git("status", "--porcelain");
   assert.equal(check(old, target).status, 0);
   assert.equal(git("status", "--porcelain"), status);

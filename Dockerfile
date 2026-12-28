@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY server.js ./server.js
 COPY lib ./lib
+COPY shared ./shared
 COPY public ./public
 
 ENV NODE_ENV=production

@@ -84,6 +84,34 @@ jobs:
             exit 1
           fi
           ssh-keyscan -H "$LIGHTSAIL_HOST" >> ~/.ssh/known_hosts
+          # A release must never infer permission to change the checkout audience.
+          # Reject malformed instructions before pausing the running writer.
+          payment_action="$(python3 - <<'PAYMENT_POLICY'
+          import json, os, sys
+          raw = os.environ.get("ALIPAY_CONFIG_JSON", "")
+          if not raw:
+              print("absent")
+              sys.exit(0)
+          try:
+              obj = json.loads(raw)
+          except ValueError:
+              sys.exit("Invalid payment configuration JSON")
+          required = {"secretKey", "webhookSecret", "webhookId", "accountId", "ownerEmail", "monthPriceId", "semesterPriceId"}
+          if not isinstance(obj, dict) or not all(isinstance(obj.get(k), str) and obj[k].strip() for k in required):
+              sys.exit("Incomplete payment configuration")
+          if "checkoutAccess" not in obj:
+              if set(obj) != required:
+                  sys.exit("Unrecognized payment configuration without checkoutAccess")
+              print("preserve")
+          elif obj["checkoutAccess"] in ("closed", "owner", "public"):
+              print("configure")
+          else:
+              sys.exit("Invalid explicit checkoutAccess")
+          PAYMENT_POLICY
+          )"
+          if [[ "$payment_action" == preserve ]]; then
+            echo "::warning::Legacy payment settings have no checkoutAccess. No payment changes will be applied. Set an explicit audience before updating payment settings."
+          fi
           activation=0
           ssh -i ~/.ssh/studybridge_deploy_key "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" bash -s -- "$GITHUB_SHA" <<'EOF' || activation=$?
             set -euo pipefail
@@ -109,7 +137,7 @@ jobs:
           json.dump(json.loads(os.environ['SMTP_CONFIG_JSON']), sys.stdout)
           PYSMTP
           fi
-          if [[ -n "${ALIPAY_CONFIG_JSON:-}" ]]; then
+          if [[ "$payment_action" == configure ]]; then
             python3 - <<'PYALIPAY' | ssh -i ~/.ssh/studybridge_deploy_key "$LIGHTSAIL_USER@$LIGHTSAIL_HOST" "cd ~/school-helper && node aws/configure-alipay.js '$GITHUB_SHA'"
           import json, os, sys
           json.dump(json.loads(os.environ['ALIPAY_CONFIG_JSON']), sys.stdout)

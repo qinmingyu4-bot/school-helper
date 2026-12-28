@@ -609,16 +609,15 @@ successful payment. The owner retained draft prices on 2026-11-01. Keep
 `aws/configure-alipay.js` installer enforces both. Never put its private stdin
 payload in source, command arguments or workflow logs.
 
-The prepared workflow accepts an optional repository **Actions secret** named
-`ALIPAY_CONFIG_JSON`. It sends the private JSON payload to the server over the
-existing encrypted SSH connection through stdin, then invokes the installer for
-the exact deployed SHA. With no secret present, the step does nothing. Saving
-Stripe credentials to this additional destination requires the owner's specific
-approval. The installer backs up private configuration and always writes closed
-checkout and unapproved draft prices; it never creates a transaction. This
-preparation step reasserts those closed settings on every deployment while the
-secret exists. Replace/remove this step as part of a later separately authorized
-public charging launch. A GitHub deployment secret is not a committed `.env` file.
+The workflow checks the optional `ALIPAY_CONFIG_JSON` Actions secret before pausing
+the writer. An absent secret leaves the current configuration alone. An original
+seven-field payload also leaves it unchanged and produces a warning. Invalid JSON,
+incomplete fields, or an invalid explicit audience stop the job before activation.
+For payment changes the owner must specify `checkoutAccess` as `closed`, `owner`
+or `public`. The installer receives explicit instructions via encrypted SSH stdin
+and checks the deployed SHA, merchant, prices and channels. See [billing](billing.md).
+Keep private values out of source, command arguments and logs. Storing credentials
+in GitHub requires the owner's specific approval.
 
 On 2026-11-01, the owner explicitly authorized restricted-key creation and storage
 in the encrypted GitHub deployment secret and AWS private configuration. Deployment

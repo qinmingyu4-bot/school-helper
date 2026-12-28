@@ -58,6 +58,34 @@ class WorkflowScopeTests(unittest.TestCase):
         self.assertIn('python3 scripts/check-release-policy.py --manual', jobs)
         self.assertIn('if [ "$(git rev-parse origin/main)" != "$1" ]', jobs)
 
+    def test_payment_changes_require_explicit_audience_before_pausing(self):
+        import json
+        import subprocess
+        import sys
+        import textwrap
+        workflow = (Path(policy.__file__).parents[1] / '.github/workflows/deploy.yml').read_text()
+        source = textwrap.dedent(workflow.split("<<'PAYMENT_POLICY'\n", 1)[1].split('\n          PAYMENT_POLICY', 1)[0])
+        self.assertLess(workflow.index("<<'PAYMENT_POLICY'"), workflow.index('--keep-paused'))
+        self.assertLess(workflow.index('if [[ "$payment_action" == configure ]]'), workflow.index('node aws/configure-alipay.js'))
+        fields = 'secretKey webhookSecret webhookId accountId ownerEmail monthPriceId semesterPriceId'
+        legacy = dict.fromkeys(fields.split(), 'private-test-value')
+
+        def check(raw, action=None):
+            result = subprocess.run([sys.executable, '-c', source], text=True, capture_output=True,
+                                    env={'ALIPAY_CONFIG_JSON': raw})
+            self.assertNotIn('private-test-value', result.stdout + result.stderr)
+            self.assertEqual(result.returncode == 0, action is not None)
+            self.assertEqual(result.stdout.strip(), action or '')
+
+        check('', 'absent')
+        check(json.dumps(legacy), 'preserve')
+        for value in ('closed', 'owner', 'public'):
+            check(json.dumps(dict(legacy, checkoutAccess=value)), 'configure')
+        for value in ('', None, 'PUBLIC', ' public ', [], False):
+            check(json.dumps(dict(legacy, checkoutAccess=value)))
+        for raw in ('{', '{}', 'null', json.dumps(dict(legacy, checkout_access='closed'))):
+            check(raw)
+
     def test_certificate_jobs_are_limited_to_main_and_their_named_maintenance_branch(self):
         for name, branch in [('domain', 'codex/studybridge-domain-https'), ('ip', 'codex/aws-ip-https')]:
             workflow = (Path(policy.__file__).parents[1] / f'.github/workflows/{name}-https.yml').read_text()

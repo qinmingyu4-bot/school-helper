@@ -4,7 +4,7 @@
 
 The plan chooser uses the existing Stripe Checkout integration for cards (including Visa) and Alipay. Checkout offers the payment methods active for the merchant and eligible for the transaction. The historical Alipay endpoint and ledger continue to serve existing orders. A one-time CAD 19.99 payment buys 30 days and CAD 69.99 buys 120 days, plus applicable tax shown in Checkout. The paid Plus tier uses the existing USD 2 weekly AI allowance and 5 GiB base storage. The Standard defaults are USD 0.50 per week and 512 MiB. Refund reconciliation adjusts purchased time while preserving invitation and administrator grants.
 
-The private installer accepts an optional `checkoutAccess` field in its existing JSON payload. The production deployment defaults to public sales at the approved prices. An explicit value of `closed` pauses new checkout. The values `owner` and `public` enable those respective audiences after the merchant, Prices, Tax settings and webhook checks pass. For cards, the installer checks Disputes Read and adds `charge.dispute.closed` to the existing endpoint if its key permits. An active Alipay channel can operate independently while a missing Stripe permission is resolved. If the account capability does not report Alipay as active, the installer checks the approved CAD Price in an Alipay-only live Checkout Session without customer or payment details and immediately expires it. The application uses this verified result only while the account capability is unchanged. A lost card dispute reduces purchased time by the disputed amount. The installer records terms version `plus-cad-pass-v1`. Private beta rejects live credentials for checkout and supports preview or Stripe test mode. Keep live account acceptance separate from development tests.
+The private installer requires an explicit `checkoutAccess` field. A release never selects a checkout audience on behalf of the owner. An explicit value of `closed` pauses new checkout. The values `owner` and `public` enable those respective audiences after the merchant, Prices, Tax settings and webhook checks pass. For cards, the installer checks Disputes Read and adds `charge.dispute.closed` to the existing endpoint if its key permits. An active Alipay channel can operate independently while a missing Stripe permission is resolved. If the account capability does not report Alipay as active, the installer checks the approved CAD Price in an Alipay-only live Checkout Session without customer or payment details and immediately expires it. The application uses this verified result only while the account capability is unchanged. A lost card dispute reduces purchased time by the disputed amount. The installer records terms version `plus-cad-pass-v1`. Private beta rejects live credentials for checkout and supports preview or Stripe test mode. Keep live account acceptance separate from development tests.
 
 ## Historical Alipay-only preparation (1.2.9, 2026-11-01)
 
@@ -65,12 +65,12 @@ secrets. Keep legacy `/api/billing/webhook` for legacy tests only.
 `aws/configure-alipay.js` is an operator-only installer run **on the deployed
 application server**, with the exact deployed Git SHA as its argument and a private
 JSON stdin payload containing `secretKey`, `webhookSecret`, `webhookId`,
-`monthPriceId`, `semesterPriceId`, the expected `accountId` and existing `ownerEmail`.
+`monthPriceId`, `semesterPriceId`, the expected `accountId`, existing `ownerEmail` and `checkoutAccess`.
 It verifies the intended StudyBridge merchant,
 webhook destination/version/events, draft Prices and Tax settings; finds the existing
 owner account; preserves unrelated private configuration; makes a private backup;
 restarts and verifies the app; and rolls back configuration on failed verification.
-The original installer always closed sales. The current optional access setting is documented above. Pass secrets through an encrypted
+The original installer always closed sales. The required access setting is documented above. Pass secrets through an encrypted
 server session, never command arguments, chat, source files, public logs or GitHub
 repository files. An explicitly approved encrypted deployment secret is separate.
 The installer does not create API keys, webhooks, Prices, orders or payments.
@@ -78,8 +78,8 @@ The optional `ALIPAY_CONFIG_JSON` GitHub Actions secret can supply this payload
 through the existing encrypted deployment connection, with explicit owner consent
 to storing the Stripe credentials in GitHub's encrypted repository deployment
 secrets as well as the AWS server's private configuration. An absent secret skips
-installation. This preparation step deliberately re-closes sales on every deploy;
-replace/remove it before a separately authorized public charging launch.
+installation. The seven-field legacy payload leaves current settings unchanged and produces a warning.
+To change payment settings, include the approved audience explicitly.
 For restricted keys, grant only Customer and Checkout Session write access and
 the reads required for Account, Product/Price, PaymentIntent/Charge/Refund,
 Tax settings and webhook endpoint verification. Do not grant payout, transfer,

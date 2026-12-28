@@ -1,3 +1,4 @@
+const workspace = require("./helpers/workspace");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const catalog = require("../releases/beta-updates.json");
@@ -36,11 +37,11 @@ test("read live deployments on subsequent checks and distinguish missing evidenc
 });
 
 test("Co-admin console renders the pending report and rechecks it independently of Plus grants", async () => {
-  const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
-  const section = source.slice(source.indexOf("  let releaseQueueView ="), source.indexOf("  function confirmGift("));
+  const source = workspace.source("admin/releases");
+  const section = source.slice(source.indexOf("  function releaseQueueHtml("), source.indexOf("  function confirmGift("));
   const state = { user: { id: "delegate", role: "co-admin" }, mode: "admin", admin: { quota: { remaining: 0, limit: 3 } } };
   let pending = [catalog[0]];
-  const context = require("node:vm").createContext({
+  const context = workspace.context({
     state, ui: require("../public/i18n"), isAdmin: () => false, canAccessAdminConsole: () => true,
     esc: String, pageHeader: () => "", formatDate: String, $: () => null,
     api: async route => {
@@ -62,8 +63,8 @@ test("Co-admin console renders the pending report and rechecks it independently 
 });
 
 test("open review panels refresh quietly and ignore a read started before a local change", async () => {
-  const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
-  const section = source.slice(source.indexOf("  let releaseQueueView ="), source.indexOf("  function confirmGift("));
+  const source = workspace.source("admin/releases");
+  const section = source.slice(source.indexOf("  function releaseQueueHtml("), source.indexOf("  function confirmGift("));
   const state = { user: { id: "reviewer" }, mode: "admin" };
   const document = { hidden: false, activeElement: null };
   let rendered = "";
@@ -81,7 +82,7 @@ test("open review panels refresh quietly and ignore a read started before a loca
   const report = accepted => ({ version: shipped().version, checkedAt: new Date().toISOString(),
     pending: [{ ...catalog[0], accepted, hidden }], csrfToken: "session-token" });
   const vm = require("node:vm");
-  const context = vm.createContext({
+  const context = workspace.context({
     state, document, ui: require("../public/i18n"), esc: String, formatDate: String,
     canAccessAdminConsole: () => true, canManageInvites: () => true, $: () => panel,
     api: async (_, options) => {

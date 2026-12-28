@@ -172,7 +172,7 @@ test("a deck with many figures cannot crowd out a separate PDF or image", () => 
 });
 
 test("file picker keeps distinct files with matching metadata and leaves the draft intact on overflow", async () => {
-  const source = await fs.readFile(path.join(__dirname, "../public/app.js"), "utf8");
+  const source = await fs.readFile(path.join(__dirname, "../public/study/uploads.js"), "utf8");
   const state = { uploadFiles: [] };
   const add = require("node:vm").runInNewContext("(" + source.slice(source.indexOf("function addChatFiles("), source.indexOf("function syncCourseUploadControls(")).trim() + ")", {
     state, window: { StudyBridgeUploadLimits: require("../public/upload-limits") },

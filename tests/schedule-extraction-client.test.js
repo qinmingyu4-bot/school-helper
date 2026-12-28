@@ -58,16 +58,20 @@ test("calendar recovery preserves edited drafts and selections and releases busy
     { title: "Tutorial", course: "MAT137H1", kind: "TUT", selected: false, selectionTouched: true, weekly: { weekdays: [2], startTime: "14:00", endTime: "15:00" } }
   ], scheduleItems: [], scheduleCalendarMatch: { year: "2027", season: "winter", scopeId: "stgeorge:artsscience" }, scheduleFromDate: "2026-11-06" };
   let renders = 0;
-  const context = vm.createContext({ state, scheduleImport, scheduleDraftDisclosure: new WeakMap(), root: { querySelectorAll: () => [] },
-    ui: { text: (text) => text }, render: () => { renders++; }, api: async (path, { body }) => {
+  const factories = {};
+  vm.runInNewContext(fs.readFileSync(require.resolve("../public/schedule/review"), "utf8"),
+    { window: { StudyBridgeModules: factories } });
+  const review = factories.scheduleReview({
+    state, scheduleImport, scheduleDraftDisclosure: new WeakMap(), root: { querySelectorAll: () => [] },
+    ui: { text: (text) => text }, features: { coreRender: { render: () => { renders++; } } },
+    api: async (path, { body }) => {
       assert.equal(path, "/api/schedule/calendar");
       assert.equal(body.year, 2027);
       assert.equal(body.courseCodes.join(), "MAT137H1");
       return { calendar, notice: "Archived calendar" };
-    } });
-  const match = source.slice(source.indexOf("  async function matchScheduleCalendar("), source.indexOf("  function applyScheduleCalendarDraft("));
-  const review = source.slice(source.indexOf("  function refreshScheduleDuplicateReview("), source.indexOf("  function updateSchedulePreviewCount("));
-  await vm.runInContext(`${review}\n${match}\nmatchScheduleCalendar()`, context);
+    }
+  });
+  await review.matchScheduleCalendar();
   assert.equal(state.scheduleDrafts[0].title, "Edited lecture");
   assert.equal(state.scheduleDrafts[0].weekly.startTime, "12:00");
   assert.equal(state.scheduleDrafts[1].selected, false);

@@ -1,3 +1,4 @@
+const workspace = require("./helpers/workspace");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const schedule = require("../public/schedule-import");
@@ -56,11 +57,11 @@ test("class completion follows the viewer's clock while saving and deduplication
 test("the app loads legacy clocks consistently for the home countdown and calendar", async () => {
   const fs = require("node:fs");
   const vm = require("node:vm");
-  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
+  const source = workspace.source("schedule/calendar");
   const start = source.indexOf("  async function loadScheduleItems(");
   const end = source.indexOf("  async function ensureScheduleCourse(", start);
   const state = { user: { id: "alice" }, scheduleItems: [] };
-  const sandbox = vm.createContext({ state, scheduleReads: require("../public/schedule-reads"), scheduleImport: schedule, api: async () => ({
+  const sandbox = workspace.context({ state, scheduleReads: require("../public/schedule-reads"), scheduleImport: schedule, api: async () => ({
     items: [{ kind: "EVENT", startsAt: "2026-11-09T15:00:00Z", endsAt: "2026-11-09T16:00:00Z", timeZone: "America/Toronto" }], courses: []
   }) });
   vm.runInContext(source.slice(start, end), sandbox);

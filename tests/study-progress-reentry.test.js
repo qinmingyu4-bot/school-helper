@@ -1,9 +1,10 @@
 "use strict";
+const workspace = require("./helpers/workspace");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { test } = require("node:test");
 const vm = require("node:vm");
-const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
+const source = workspace.source("study/replies", "study/send");
 const scope = { userId: "student", courseId: "math", conversationId: "a" };
 const job = { id: "set", messageId: "q", assistantId: "a", conversationId: "a", revision: 1, status: "running", content: "1/20" };
 const savedQuestion = { id: "q", role: "user", content: "Solve", attachments: [{ name: "file" }] };
@@ -23,7 +24,7 @@ function fixture(t, history) {
   });
   t.after(() => tasks.clear());
   const removed = [];
-  const context = vm.createContext({ state, CSS: { escape: String }, studyTasks: tasks, studyReplyKey: () => key, studyHistoryCache: cache,
+  const context = workspace.context({ state, CSS: { escape: String }, studyTasks: tasks, studyReplyKey: () => key, studyHistoryCache: cache,
     root: { querySelector: selector => ({ remove: () => removed.push(selector) }) } });
   vm.runInContext(source.slice(source.indexOf("  function reconcileStudyRows("), source.indexOf("  async function sendStudyChat(")), context);
   state.messages = context.mergeStudyReply(history, reply);

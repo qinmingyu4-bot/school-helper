@@ -1,9 +1,9 @@
+const workspace = require("./helpers/workspace");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
-const action = source.slice(source.indexOf('      if (action === "add-schedule")'), source.indexOf('      if (action === "schedule-voice")'));
+const action = workspace.actions("schedule/actions");
 
 function harness({ saveFails = false, refreshFails = false, invalid = false } = {}) {
   const fields = { scheduleTitle: "Test plan", scheduleDate: "2026-11-03", scheduleClock: invalid ? "" : "09:00",
@@ -12,7 +12,7 @@ function harness({ saveFails = false, refreshFails = false, invalid = false } = 
     scheduleQuickText: "Unrelated quick draft", scheduleDrafts: [{ title: "Pending import" }] };
   const notices = [], renders = [], requests = [];
   const button = { disabled: false };
-  const context = vm.createContext({ ui: require("../public/i18n"), state, Intl, SCHEDULE_PREFIX: "[SCHEDULE_ITEM]",
+  const context = workspace.context({ ui: require("../public/i18n"), state, Intl, SCHEDULE_PREFIX: "[SCHEDULE_ITEM]",
     $: (id) => ({ value: fields[id] }), cancelScheduleVoice() {},
     scheduleImport: require("../public/schedule-import"),
     ensureScheduleCourse: async () => ({ id: "planner" }),
@@ -26,7 +26,7 @@ function harness({ saveFails = false, refreshFails = false, invalid = false } = 
       if (refreshFails) throw new Error("refresh failed");
     }
   });
-  vm.runInContext(`async function run(button) { const action = "add-schedule"; ${action} }`, context);
+  context.run = vm.runInContext(action + '\nhandlers.get("add-schedule")', context);
   return { state, fields, button, notices, renders, requests, run: () => context.run(button) };
 }
 

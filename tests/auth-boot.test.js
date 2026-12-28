@@ -1,13 +1,14 @@
+const workspace = require("./helpers/workspace");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { test } = require("node:test");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+const source = workspace.source("app", "core/boot", "core/events");
 const boot = source.slice(source.indexOf("  async function apiWithTimeout("), source.indexOf('  document.addEventListener("click", async (event) => {'));
 
 function harness(result, error, savedMode) {
   const paths = [], pages = [], requests = [], marks = [], state = {}, root = { innerHTML: "" };
-  const context = vm.createContext({
+  const context = workspace.context({
     state, root, URL, AbortController, window: { setTimeout, clearTimeout, performance: { mark: name => marks.push(name) } },
     location: { href: "https://example.test/app?page=tools", search: "?page=tools" },
     history: { replaceState: (_state, _title, path) => paths.push(path) }, document: {},

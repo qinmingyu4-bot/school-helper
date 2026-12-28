@@ -1,10 +1,11 @@
+const workspace = require("./helpers/workspace");
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const { startGoogleOAuth, verifyGoogleOAuth } = require('../lib/google-oauth');
-const source = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
-const handler = source.slice(source.indexOf('  async function handleAction('), source.indexOf('  function keepLatestAfterFontLoad('));
+const source = workspace.source("core/boot");
+const handler = workspace.actions("account/actions", "account/session-actions");
 const requestWithTimeout = source.slice(source.indexOf('  async function apiWithTimeout('), source.indexOf('  function loadLoginConfig('));
 function harness(action, fail = false, logoutResult) {
   const calls = [], state = { user: { id: 'alice' }, page: 'study', toast: '' };
@@ -22,7 +23,7 @@ function harness(action, fail = false, logoutResult) {
     return original.value;
   };
   let expire;
-  const context = vm.createContext({ action, state, URL, URLSearchParams, AbortController, location, ui: { text: x => x }, esc: String,
+  const context = workspace.context({ action, state, URL, URLSearchParams, AbortController, location, ui: { text: x => x }, esc: String,
     window: { setTimeout: (callback) => { expire = callback; }, clearTimeout() {} },
     api: async (path, options) => {
       calls.push('request');

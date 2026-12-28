@@ -1,15 +1,16 @@
+const workspace = require("./helpers/workspace");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { test } = require("node:test");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+const source = workspace.source("classmates/badges", "classmates/live", "study/uploads");
 const createClassmatesPage = require("../public/classmates-page");
 
 test("reminder suppression requires the selected conversation to actually be visible", () => {
   const state = { page: "classmates", classmateChatOpen: true, classmateProfileOpen: false, activeClassmateId: "chat" };
   const mobile = { active: false, view: "page", panel: null };
   let dialogOpen = false, mounted = true;
-  const context = vm.createContext({ state, mobileNavigation: { snapshot: () => mobile },
+  const context = workspace.context({ state, mobileNavigation: { snapshot: () => mobile },
     document: { querySelector: () => dialogOpen }, root: { querySelector: () => mounted ? { dataset: { chatId: "chat" } } : null } });
   vm.runInContext(source.slice(source.indexOf("  function isClassmateChatVisible("), source.indexOf("  function showClassmateMessageToast(")), context);
   assert.equal(context.isClassmateChatVisible("chat"), true);
@@ -29,7 +30,7 @@ function harness(action = "send-dm") {
   const input = { value: "Hello", focus() {} }, sbInput = { value: "PeerID" };
   const requests = [], loads = [], notices = [];
   let generation = 1;
-  const context = vm.createContext({ ui: require("../public/i18n"), state, JSON,
+  const context = workspace.context({ ui: require("../public/i18n"), state, JSON,
     classmatePendingMessages: new Map(), updateClassmatesLiveView() {},
     dmAttachments: require("../public/direct-message-attachments").createDrafts({ userId: () => state.user?.id, chatId: () => state.activeClassmateId, createId: () => "test-message-id" }),
     $: (id) => id === "dmInput" ? input : id === "classmateSbId" ? sbInput : null,
@@ -157,7 +158,7 @@ test("obsolete live responses stop before fetching another account's chat or clo
   for (const fail of [false, true]) {
     const state = { user: { id: "alice" }, page: "classmates", activeClassmateId: "chat", classmateChatOpen: true };
     const requests = [], updates = [];
-    const context = vm.createContext({ ui: require("../public/i18n"), state, document: { hidden: false }, requestAnimationFrame() {},
+    const context = workspace.context({ ui: require("../public/i18n"), state, document: { hidden: false }, requestAnimationFrame() {},
       api: (path) => new Promise((resolve, reject) => requests.push({ path, resolve, reject })),
       updateClassmatesLiveView: () => updates.push("render"), stopClassmatesLive: () => updates.push("stop") });
     vm.runInContext(`let classmatesSyncing = false, classmatesSyncQueued = false, classmatesGeneration = 1; ${live}`, context);
@@ -178,7 +179,7 @@ test("late read acknowledgements cannot alter a newly signed-in account's unread
   const state = { user: { id: "alice" }, page: "classmates", activeClassmateId: "chat", classmateChatOpen: true,
     directMessageReadIds: ["message"], classmates: { classmates: [{ id: "chat", unreadCount: 5 }] } };
   let complete; const updates = [];
-  const context = vm.createContext({ ui: require("../public/i18n"), state, document: { hidden: false },
+  const context = workspace.context({ ui: require("../public/i18n"), state, document: { hidden: false },
     mobileNavigation: { snapshot: () => ({ active: false }) },
     root: { querySelector: () => ({ dataset: { chatId: "chat" } }) },
     api: () => new Promise((resolve) => { complete = resolve; }), updateClassmatesLiveView: () => updates.push("render") });
@@ -195,7 +196,7 @@ test("the phone main menu never marks its hidden mounted conversation as read", 
   for (const mobile of [{ active: true, view: "menu" }, { active: true, view: "page", panel: true }]) {
     const requests = [];
     const state = { user: { id: "alice" }, page: "classmates", activeClassmateId: "chat", classmateChatOpen: true, directMessageReadIds: ["message"] };
-    const context = vm.createContext({ state, document: { hidden: false }, mobileNavigation: { snapshot: () => mobile }, api: (path) => requests.push(path) });
+    const context = workspace.context({ state, document: { hidden: false }, mobileNavigation: { snapshot: () => mobile }, api: (path) => requests.push(path) });
     vm.runInContext(`const classmateReadPending = new Set(); ${acknowledge}`, context);
     await context.acknowledgeClassmateRead();
     assert.deepEqual(requests, []);

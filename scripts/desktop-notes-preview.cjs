@@ -6,14 +6,11 @@ function buildDesktopPreview(root, comparison) {
   const dir = path.join(root, 'public');
   const read = file => fs.readFileSync(path.join(dir, file), 'utf8');
   const app = read('app.js');
-  // Evaluate the same template functions that render the logged-in tools route.
-  const functions = ['sidebarHtml', 'scheduleSubtitle', 'navButton', 'classmateUnreadDot', 'shellHtml', 'headerDailyEntry', 'pageHeader',
-    'profileAvatarHtml'].map(name => {
-    const begin = app.indexOf('  function ' + name + '(');
-    const end = app.indexOf('\n  }', begin);
-    if (begin < 0 || end < 0) throw new Error('Missing site template: ' + name);
-    return app.slice(begin, end + 4);
-  });
+  // Use the actual workspace factories without booting the networked app.
+  const factories = {};
+  for (const file of ['core/sidebar', 'core/shell', 'account/profile', 'classmates/badges']) {
+    vm.runInNewContext(read(file + '.js'), {window:{StudyBridgeModules:factories}}, {filename:file});
+  }
   const constant = (begin, end) => app.slice(app.indexOf(begin), app.indexOf(end,app.indexOf(begin)) + end.length);
   const ui = require(path.join(dir, 'i18n'));
   const scope = {StudyBridgeI18n:ui};
@@ -21,18 +18,24 @@ function buildDesktopPreview(root, comparison) {
   const state = {page:'tools', mode:'student', tool:'notes', user:{id:'sample', name:'预览用户', email:'demo@example.test', membershipTier:'plus'}};
   const usageView = require(path.join(dir,'ai-usage')).create({doc:{addEventListener(){}}});
   usageView.stop();
-  const shell = vm.runInNewContext([
-    constant('const pageLabels = {', '\n  };'), constant('const navIconPaths =', '\n  });'),
-    constant('const brandMarkHtml =', '</span>`;'), ...functions, 'shellHtml(createToolsPage({state,ui,pageHeader,officeTools,creativeTools}).toolsPage())'
-  ].join('\n'), {
+  const labels = vm.runInNewContext([
+    constant('const pageLabels = {', '\n  };'), constant('const brandMarkHtml =', '</span>`;'),
+    '({pageLabels, brandMarkHtml})'
+  ].join('\n'), {ui});
+  const features = {scheduleItems:{nextDue:()=>null}};
+  const context = {
+    ...labels, features,
     ui, state, esc:value=>String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s])),
     initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true, canAccessAdminConsole:()=>true,
-    nextDue:()=>null, canManageInvites:()=>true, classmateNotifications:{hasUnread:()=>false},
-    createToolsPage:require(path.join(dir,'tools-page')),
+    classmateNotifications:{hasUnread:()=>false},
     officeTools:{supports:()=>false}, creativeTools:{videoEnabled:()=>false},
     usageView, dailyChecklist: require(path.join(dir, 'daily-checklist')),
     storageView:scope.StudyBridgeStorage.create({})
-  }).replace('data-storage-summary>查看','data-storage-summary>0 MiB / 1 GiB').replace('data-usage-summary></span>','data-usage-summary>剩余 75%</span>');
+  };
+  for (const [name, create] of Object.entries(factories)) features[name] = create(context);
+  const { pageHeader, shellHtml } = features.coreShell;
+  const tools = require(path.join(dir,'tools-page'))({ ...context, pageHeader });
+  const shell = shellHtml(tools.toolsPage()).replace('data-storage-summary>查看','data-storage-summary>0 MiB / 1 GiB').replace('data-usage-summary></span>','data-usage-summary>剩余 75%</span>');
 
   const mime = {'.woff2':'font/woff2','.woff':'font/woff','.ttf':'font/ttf','.svg':'image/svg+xml','.png':'image/png'};
   const embed = file => 'data:' + mime[path.extname(file)] + ';base64,' + fs.readFileSync(file).toString('base64');

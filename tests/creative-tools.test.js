@@ -1,3 +1,4 @@
+const workspace = require("./helpers/workspace");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
@@ -144,12 +145,12 @@ test("cheatsheet cannot submit without an available course", async () => {
 });
 
 test("remembered tools course takes priority over study course and falls back after course deletion", () => {
-  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
+  const source = workspace.source("tools/workspace", "admin/dashboard");
   const start = source.indexOf("  function creativeContext() {");
   const end = source.indexOf("  const { adminPage,", start);
   const saved = new Map([["studybridge.cheatsheetCourse.alice", "econ"]]);
   const state = { user: { id: "alice" }, tool: "cheatsheet", activeCourseId: "math", courses: [{ id: "math" }, { id: "econ" }] };
-  const context = vm.createContext({ ui: require("../public/i18n"), state, pageLoadGeneration: 1, localStorage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
+  const context = workspace.context({ ui: require("../public/i18n"), state, pageLoadGeneration: 1, localStorage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
     cheatsheetCourses: new Map(), api() {}, readFiles() {}, esc() {}, render() {} });
   vm.runInContext(source.slice(start, end), context);
   assert.equal(context.creativeContext().courseId, "econ");
@@ -186,18 +187,15 @@ test("video output is rejected and the fixed rule reaches AI creation instructio
 });
 
 test("tool tabs return to Course notes from Docs and Sheets without loading a creative job", async () => {
-  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
-  const start = source.indexOf('      if (action === "tool-mode") {');
-  const end = source.indexOf('      if (["office-view-library"', start);
-  assert.ok(start >= 0 && end > start);
+  const action = workspace.actions("tools/office-actions");
   const state = { tool: "notes", toolView: "edit" }, saved = new Map(), rendered = [];
-  const context = vm.createContext({ state, action: "tool-mode", button: { dataset: {} },
+  const context = workspace.context({ state, action: "tool-mode", button: { dataset: {} },
     localStorage: { setItem: (key, value) => saved.set(key, value) },
     officeTools: { capture() {}, supports: tool => ["docs", "sheets", "slides"].includes(tool) },
     creativeTools: { capture() {}, load() { assert.fail("notes and office tabs must not load creative jobs"); } },
     render: () => assert.fail("tool tabs must not rebuild the outer page"),
     renderToolsWorkspace: () => rendered.push(state.tool) });
-  const choose = vm.runInContext(`(async () => { ${source.slice(start, end)} })`, context);
+  const choose = vm.runInContext(action + '\n() => handlers.get("tool-mode")(button)', context);
   for (const tool of ["docs", "sheets", "notes", "docs", "notes"]) {
     context.button.dataset.tool = tool;
     await choose();
@@ -210,7 +208,7 @@ test("tool tabs return to Course notes from Docs and Sheets without loading a cr
 });
 
 test("switching the tools workspace preserves the shell and tab controls", () => {
-  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
+  const source = workspace.source("tools/workspace", "admin/dashboard");
   const start = source.indexOf("  function renderToolsWorkspace() {");
   const end = source.indexOf("  function creativeContext()", start);
   assert.ok(start >= 0 && end > start);
@@ -226,7 +224,7 @@ test("switching the tools workspace preserves the shell and tab controls", () =>
     querySelectorAll() { return buttons; }
   };
   const state = { page: "tools", tool: "sheets" };
-  const context = vm.createContext({ state,
+  const context = workspace.context({ state,
     root: { querySelector(selector) { assert.equal(selector, ".tools-tabs"); return tabs; },
       set innerHTML(value) { assert.fail("the shell must remain mounted"); } },
     render() { assert.fail("switching tools must not render the full page"); },
@@ -339,11 +337,11 @@ test("creative response cannot show another author's files or leave their genera
 });
 
 test("scheduled creative reads stop offscreen and resume when the generator returns", async t => {
-  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
+  const source = workspace.source("tools/workspace", "admin/dashboard");
   const calls = [], timers = new Set(), events = {}, window = { StudyBridgeCheatsheetPrint: require("../public/cheatsheet-print") };
   const state = { user: { id: "alice" }, page: "tools", tool: "images", courses: [] };
   const document = { hidden: false, addEventListener(type, fn) { events[type] = fn; } };
-  const c = vm.createContext({ window, document, state, StudyBridgeI18n: require("../public/i18n"),
+  const c = workspace.context({ window, document, state, StudyBridgeI18n: require("../public/i18n"),
     pageLoadGeneration: 1, cheatsheetCourses: new Map(), readFiles() {}, esc() {}, render() {},
     officeTools: { supports: tool => ["docs", "slides", "sheets"].includes(tool) },
     setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },

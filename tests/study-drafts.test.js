@@ -1,4 +1,5 @@
 "use strict";
+const workspace = require("./helpers/workspace");
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {create} = require("../public/study-drafts");
@@ -147,7 +148,7 @@ test("reselection never forces a changed attachment or an explicit new draft to 
 
 test("the recovered attachment notice and explicit new-question choice respect owner and language", t => {
   const ui = require("../public/i18n");
-  const source = require("node:fs").readFileSync(require.resolve("../public/app"),"utf8");
+  const source = workspace.source("study/composer", "study/history", "study/send", "account/profile");
   const notice = source.slice(source.indexOf("  function draftNotice("), source.indexOf("  function composerHtml("));
   const {open} = fixture(), first = open();
   first.finish(b, first.begin(b, "same", [{name:"one.txt"}], true), false, true);
@@ -180,7 +181,7 @@ test("malformed and unavailable storage do not block editing or retain stale tex
 // Exercise the actual send, cache and switch paths with controlled file and HTTP failures.
 async function pendingSend(network = false, course = false) {
   const vm = require("node:vm");
-  const source = require("node:fs").readFileSync(require.resolve("../public/app"),"utf8");
+  const source = workspace.source("study/composer", "study/history", "study/send", "account/profile");
   const section = (from, to) => source.slice(source.indexOf("  "+from),source.indexOf("  "+to,source.indexOf("  "+from)));
   const file = {name:"draft.txt",type:"text/plain"};
   const saved = {id:"saved",role:"user",content:"same"};
@@ -194,7 +195,7 @@ async function pendingSend(network = false, course = false) {
   const send = Promise.withResolvers(), posted = Promise.withResolvers();
   const noop = () => {};
   let input = {value:"same",dataset:{draftKey:studyReplyKey()}}, posts = 0, renders = 0;
-  const ctx = vm.createContext({
+  const ctx = workspace.context({
     state, studyReplyKey, studyDrafts:drafts, studyHistoryCache:cache, studyReplies:new Map(), nextStudyReplyId:0,
     chatSpaces:{general:{id:"general"}}, isGeneralChat:()=>state.activeCourseId==="general",
     $:()=>input, root:{querySelector:()=>null,insertAdjacentHTML:noop}, dictation:{cancel:noop},

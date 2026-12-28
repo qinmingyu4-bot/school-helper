@@ -1,21 +1,23 @@
+const workspaceTest = require("./helpers/workspace");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { test } = require("node:test");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
-const loaders = source.slice(source.indexOf("  const studyHistoryCache ="), source.indexOf("  function stopClassmatesLive()"));
+const source = workspaceTest.source("app", "core/sidebar", "account/profile", "core/render", "study/directory", "study/materials", "study/summary", "study/workspace", "schedule/upcoming", "study/composer", "study/history", "study/replies", "study/send", "core/boot", "core/events", "core/scroll", "schedule/drafts", "tools/workspace", "admin/dashboard", "core/text", "schedule/items");
+const loaders = workspaceTest.source("study/history", "schedule/calendar") +
+  workspaceTest.section("app", "  async function loadPage(", "  const handlers =");
 
 test("Study puts the expandable allowance card between Main chat and My courses", () => {
   const directory = source.slice(source.indexOf("  function studySidebarHtml()"), source.indexOf("  function studyCourseDialog("));
   const studyPage = source.slice(source.indexOf("  function studyPage()"), source.indexOf("  function upcomingBanner("));
-  const markup = vm.runInNewContext(`${directory}\nstudySidebarHtml()`, {
+  const markup = vm.runInContext(`${directory}\nstudySidebarHtml()`, workspaceTest.context({
     ui: require("../public/i18n"), state: { mode: "student", courses: [], activeCourseId: "course" },
     courseChats: { visibleCourses: (courses) => courses }, chatSpaces: require("../public/chat-spaces"),
     isGeneralChat: () => false, esc: (value) => String(value ?? ""),
     usageView: { disclosureHtml: () => "<details data-usage-disclosure></details>" },
     learningStyleStatus: () => "", prefBox: () => "", learningStyle: { summary: () => "" },
     getLearningStyleEditor: () => ({ saver: { snapshot: () => ({ draft: {} }) } })
-  });
+  }));
   assert.match(markup, /directory-main-chat[\s\S]*?<\/button>\s*<details data-usage-disclosure><\/details>\s*<div class="directory-section-title"/);
   assert.doesNotMatch(studyPage, /usageView|open-ai-usage|data-usage-summary/);
 });
@@ -28,7 +30,7 @@ test("hidden mobile Study coalesces incoming reply paints and restores the final
   const message = { setAttribute() {}, querySelector: () => body };
   const chat = { scrollHeight: 200, scrollTop: 0, clientHeight: 100 };
   const send = { dataset: { action: "send-chat" }, setAttribute() {} };
-  const context = vm.createContext({
+  const context = workspaceTest.context({
     deferredStudyReply: null, deferredStudyTasks: false, studyTasks: null, dictation: { active: true },
     state: { page: "study", mode: "student", busy: false },
     mobileNavigation: { snapshot: () => ({ active: true, view, panel: false }) },
@@ -64,7 +66,7 @@ function harness(defer = []) {
     conversationCourseId: "general", courseConversations: {}, expandedCourses: {}, courseConversationErrors: {}, scheduleItems: [],
     communityChannel: "all", communityChoices: {}, activeClassmateId: "", classmateChatOpen: false };
   let formDraft = "";
-  const context = vm.createContext({ ui: require("../public/i18n"), scheduleReads: require("../public/schedule-reads"), scheduleImport: require("../public/schedule-import"),
+  const context = workspaceTest.context({ ui: require("../public/i18n"), scheduleReads: require("../public/schedule-reads"), scheduleImport: require("../public/schedule-import"),
     AbortController, window: { setTimeout, clearTimeout },
     state, URLSearchParams, root: { querySelector: () => null }, studyTasks: null, esc: (value) => String(value ?? ""),
     studyDrafts: drafts, studyReplyKey: (user = state.user.id, course = state.activeCourseId, conversation = state.activeConversationId) => JSON.stringify([user, course, conversation]),
@@ -92,7 +94,8 @@ function harness(defer = []) {
   });
   const roles = source.slice(source.indexOf("  const isAdmin ="), source.indexOf("  const profile ="));
   vm.runInContext(source.slice(source.indexOf("  async function apiWithTimeout("),source.indexOf("  async function confirmWorkspaceSession(")),context);
-  vm.runInContext(`let pageLoadGeneration = 0, classmatesGeneration = 0;\n${roles}${loaders}`, context);
+  vm.runInContext(`var pageLoadGeneration = 0, classmatesGeneration = 0;\n${roles}${loaders}`, context);
+  context.courseFolderLoads = vm.runInContext("courseFolderLoads", context);
   vm.runInContext(source.slice(source.indexOf("  function courseFolderHtml("), source.indexOf("  // Patch only the folder:")), context);
   return { state, context, requests, notices, renders, storage, drafts, type: (text) => { formDraft = text; }, draft: () => formDraft };
 }
@@ -104,7 +107,7 @@ test("feature switches keep desktop sidebar scroll, scoped to the account and mo
   const restore = source.slice(source.indexOf('    const sidebar = root.querySelector(".sidebar");', source.indexOf("  function render()")), source.indexOf('    const chat = root.querySelector(".study-workspace .chat-area");', source.indexOf("  function render()")));
   const state = { user: { id: "alice", name: "Alice" }, mode: "student", page: "grades" };
   let sidebar, workspace = { scrollTop: 0 }, mobile = false;
-  const context = vm.createContext({
+  const context = workspaceTest.context({
     state, ui: require("../public/i18n"), esc: (value) => String(value ?? ""),
     dictation: { sync() {} },
     dailyChecklist: require("../public/daily-checklist"), profile: () => ({}), profileSbId: () => "alice", brandMarkHtml: () => "", initials: () => "A",
@@ -753,16 +756,16 @@ test("Study upcoming preview filters before taking three and keeps empty filters
   }));
   const state = { user: { id: "one" }, scheduleItems: items.slice().reverse() };
   const previous = { dataset: { owner: "one" }, open: true, querySelector: () => ({ open: true }) };
-  const render = vm.runInNewContext([
+  const render = vm.runInContext([
     section("  function dueText(", "  function formatInlineText("),
     section("  function upcomingScheduleItems(", "  function parseScheduleDoc("),
     section("  const upcomingTypes =", "  const studyModeStorageKey"),
     "upcomingBanner"
-  ].join("\n"), {
+  ].join("\n"), workspaceTest.context({
     state, ui: require("../public/i18n"), scheduleImport: require("../public/schedule-import"),
     formatDate: String, esc: String, $: () => previous,
     localStorage: { getItem: key => key.endsWith(".one") ? "DDL" : null }
-  });
+  }));
   const filtered = render();
   assert.doesNotMatch(filtered, /EVENT0|LEC2|TUT3/);
   assert.match(filtered, /DDL1[\s\S]*DDL4[\s\S]*DDL5[\s\S]*DDL6[\s\S]*study-upcoming-more[\s\S]*DDL7/);
@@ -967,7 +970,7 @@ function directoryActionHarness(t, hold = "") {
     dataset: { draftKey: c.studyReplyKey() }, focus() { focuses.push(id); }, select() {} });
   c.rememberStudyHistory();
   t.after(() => c.studyTasks.clear());
-  vm.runInContext(source.slice(source.indexOf("  async function handleAction("), source.indexOf("  function keepLatestAfterFontLoad(")), c);
+  vm.runInContext(workspaceTest.actions("study/chat-actions"), c);
   let release;
   c.api = async (path, options = {}) => {
     const method = options.method || "GET";

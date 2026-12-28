@@ -1,8 +1,9 @@
+const workspace = require("./helpers/workspace");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+const source = workspace.source("schedule/review", "schedule/import", "tools/workspace");
 const clearFilePreview = source.slice(source.indexOf("  function clearScheduleFilePreview()"), source.indexOf("  function removeScheduleFile()"));
 const save = source.slice(source.indexOf("  async function confirmScheduleImport()"), source.indexOf("  const { toolsPage, toolsWorkspaceHtml }"));
 
@@ -24,7 +25,7 @@ function harness({ origin = "quick", count = 1, failAt = 0, duplicates = false }
   };
   const notices = [], renders = [];
   let calls = 0, cancelled = 0, focused = 0;
-  const context = vm.createContext({ ui: require("../public/i18n"), state, Intl, Set,
+  const context = workspace.context({ ui: require("../public/i18n"), state, Intl, Set,
     requestAnimationFrame: (fn) => fn(), setTimeout: (fn) => fn(),
     updateSchedulePreviewCount() {}, updateScheduleReviewValidationNotice() {}, focusScheduleDraftIssue() { focused++; },
     updateScheduleSaveProgress() {}, loadScheduleItems: async () => {},

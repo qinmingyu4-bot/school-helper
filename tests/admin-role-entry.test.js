@@ -1,3 +1,4 @@
+const workspace = require("./helpers/workspace");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const ui = require("../public/i18n");
@@ -29,8 +30,7 @@ test("beta user rows link to the authoritative main-site user list", () => {
 
 function actionHarness(action) {
   const fs = require("node:fs"), vm = require("node:vm");
-  const source = fs.readFileSync(require.resolve("../public/app"),"utf8");
-  const handler = source.slice(source.indexOf("  async function handleAction("),source.indexOf("  function keepLatestAfterFontLoad("));
+  const handler = workspace.actions();
   const state = {user:{id:"owner",role:"admin"},mode:"admin",page:"admin",admin:{},status:"original"};
   const requests=[], events=[], pending=Promise.withResolvers();
   const deps = {ui,state,pageLoadGeneration:1,adminMembershipPending:new Set(),
@@ -44,7 +44,7 @@ function actionHarness(action) {
   deps.studyCourseActions = require("../public/study-course-actions")(deps);
   deps.classmateActions = require("../public/classmates-page")(deps).classmateActions;
   Object.assign(deps,createAdminPage(deps));
-  const act = vm.runInNewContext(handler+"\nhandleAction",deps);
+  const act = vm.runInContext(handler+"\nhandleAction",workspace.context(deps));
   const button = {dataset:{action,id:"test",userId:"target",requestId:"r"}};
   return {deps,pending,requests,events,button,act:()=>act(button)};
 }

@@ -1,3 +1,4 @@
+const workspace = require("./helpers/workspace");
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { create } = require("../public/study-composer");
@@ -79,10 +80,10 @@ test("chat actions close on Escape and outside clicks", () => {
 });
 
 test("compact shortcuts retain every mode/general question with Cheatsheet creation confined to Tools", () => {
-  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  const source = workspace.source("study/composer", "study/history", "core/events", "admin/membership");
   const functionSource = source.slice(source.indexOf("  function quickPromptsHtml()"), source.indexOf("  function sendButtonContent("));
   for (const mode of [...Object.keys(modes.modes), "general"]) {
-    const context = vm.createContext({ ui: require("../public/i18n"), state: { studyMode: mode }, isGeneralChat: () => mode === "general", studyModes: modes, chatSpaces: spaces, esc: (s) => String(s).replaceAll('"', "&quot;") });
+    const context = workspace.context({ ui: require("../public/i18n"), state: { studyMode: mode }, isGeneralChat: () => mode === "general", studyModes: modes, chatSpaces: spaces, esc: (s) => String(s).replaceAll('"', "&quot;") });
     vm.runInContext(functionSource, context);
     const html = context.quickPromptsHtml();
     const prompts = mode === "general" ? spaces.prompts : [...modes.modes[mode].prompts, ...modes.globalPrompts];
@@ -99,11 +100,11 @@ test("compact shortcuts retain every mode/general question with Cheatsheet creat
 });
 
 test("Enter never submits during dictation, IME composition or task recovery, and still supports upload-only questions", () => {
-  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  const source = workspace.source("study/composer", "study/history", "core/events", "admin/membership");
   const events = {}, target = { id: "chatInput", value: "draft" }, dictation = { active: true };
   const state = { page: "study", user: { id: "student" }, uploadFiles: [] };
   let clicks = 0;
-  const context = vm.createContext({
+  const context = workspace.context({
     state, dictation, studyTasks: null,
     activeStudyReply: () => null, activeStudyTask: () => null,
     document: { addEventListener: (type, fn) => { events[type] = fn; } },
@@ -144,19 +145,20 @@ test("Enter never submits during dictation, IME composition or task recovery, an
 });
 
 test("thinking level respects account boundaries, legacy defaults and live membership changes", () => {
-  const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+  const source = workspace.source("study/composer", "study/history", "core/events", "admin/membership");
   const studyThinking = require("../public/study-thinking");
   const options = Object.keys(studyThinking.levels).map(value => ({ value }));
   assert.deepEqual(options.map(item => item.value), ["low", "medium", "high", "xhigh", "max"]);
   const select = { options };
   const state = { user: { id: "one", role: "student", membershipTier: "plus" } };
-  const context = vm.createContext({
+  const context = workspace.context({
     studyThinking, state, membershipGeneration: 0, studyThinkingByAccount: new Map(),
     localStorage: { getItem: key => key === "studybridge.studyThinking.one" ? "max" : "auto" },
     $: id => id === "studyThinkingEffort" ? select : null,
     root: { querySelectorAll: () => [] }, appearanceController: { refreshMembership() {} }
   });
   vm.runInContext(source.slice(source.indexOf("  const studyThinkingStorageKey ="), source.indexOf("  function loadStudyMode(")), context);
+  context.canUseAdvancedThinking = vm.runInContext("canUseAdvancedThinking", context);
   vm.runInContext(source.slice(source.indexOf("  function applyMembership("), source.indexOf("  function updateAdminMembershipLabels(")), context);
   assert.equal(context.studyThinkingEffort(), "max");
   context.applyMembership("standard");

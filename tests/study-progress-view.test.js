@@ -1,10 +1,11 @@
 "use strict";
+const workspace = require("./helpers/workspace");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { test } = require("node:test");
 const vm = require("node:vm");
 const courseChats = require("../public/course-conversations");
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+const source = workspace.source("app", "study/directory", "study/workspace", "study/replies");
 
 test("late course replies update the current chat title and history without replacing another workspace", () => {
   const first = courseChats.touch({ id: "one", title: "新对话" }, { role: "user", content: "x < y & z" });
@@ -15,7 +16,7 @@ test("late course replies update the current chat title and history without repl
     courseConversations: { math: [second, first], art: [{ id: "one", title: "Other course" }] }
   };
   const heading = {}, picker = { dataset: { courseHistory: "math" } }, folders = [];
-  const context = vm.createContext({
+  const context = workspace.context({
     state, courseChats, ui: require("../public/i18n"), document: { activeElement: null },
     root: { querySelector: selector => selector.includes("h1") ? heading : selector.includes("data-course-history") ? picker : null }
   });
@@ -56,7 +57,7 @@ test("only changed task content or controls are painted, even without revisions 
   const body = { querySelector: selector => selector === ".study-task-status" ? status : {} };
   const chat = { scrollTop: 42, scrollHeight: 900, clientHeight: 300, querySelector: () => ({ querySelector: () => body }) };
   let view = "menu";
-  const context = vm.createContext({
+  const context = workspace.context({
     state, CSS: { escape: value => value }, ui: require("../public/i18n"),
     root: { querySelector: selector => selector.includes("chat-area") ? chat : send },
     window: { StudyBridgeMarkdown: { render: text => text, renderInto: (_, text) => paints.push(text) } },

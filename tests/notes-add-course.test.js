@@ -1,14 +1,15 @@
+const workspace = require("./helpers/workspace");
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const app = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
+const app = workspace.source("study/history");
 const notes = fs.readFileSync(require.resolve('../public/course-notes.js'), 'utf8');
 const helper = app.slice(app.indexOf('  async function addStudyCourse('), app.indexOf('  async function selectConversation('));
 
 function studyHarness(result = { course: { id: 'new-course' } }) {
   const calls = [];
-  const context = vm.createContext({
+  const context = workspace.context({
     state: { page: 'tools', tool: 'notes', courses: [{ id: 'existing' }], user: { id: 'alice' } }, pageLoadGeneration: 0,
     ui: { text: x => x }, mobileNavigation: { closeStudyPanel() {} },
     async loadPage(page) { context.pageLoadGeneration++; context.state.page = page; calls.push(page); },
@@ -64,7 +65,7 @@ test('empty and populated course pickers always offer localized Add course witho
       nodes[`[data-picker-toggle="${key}"]`] = { previousElementSibling:{}, querySelector: () => ({}), setAttribute() {} };
       nodes[`#note-${key}-menu`] = { hidden: true };
     }
-    const c = vm.createContext({ host: {}, busy: false, $: key => nodes[key], t: (zh, en) => english ? en : zh, esc: x => x });
+    const c = workspace.context({ host: {}, busy: false, $: key => nodes[key], t: (zh, en) => english ? en : zh, esc: x => x });
     vm.runInContext(notes.slice(notes.indexOf('  function syncPickers('), notes.indexOf('  function openPicker(')), c);
     c.syncPickers('course'); c.syncPickers('document');
     const materialMenu=nodes['#note-document-menu'].innerHTML;
@@ -84,7 +85,7 @@ test('empty and populated course pickers always offer localized Add course witho
 test('notes saves before creating, blocks duplicate clicks and preserves the material on cancel or save failure', async () => {
   for (const failure of [false, true]) {
     const calls = []; let click, finish;
-    const c = vm.createContext({
+    const c = workspace.context({
       host: { addEventListener: (_name, fn) => { click = fn; } }, busy: false, epoch: 0,
       items: [], selectedSticky: -1, finishGesture() {}, syncControls() {}, paint() {},
       closePickers: () => calls.push('close'), status: message => calls.push(message),
@@ -104,7 +105,7 @@ test('notes saves before creating, blocks duplicate clicks and preserves the mat
 
 test('successful in-place creation selects the new course for upload without navigation', async () => {
   const calls = [], select = {}; let click;
-  const c = vm.createContext({
+  const c = workspace.context({
     host: { addEventListener: (_name, fn) => { click = fn; } }, busy: false, epoch: 0,
     course: 'old', items: [], selectedSticky: -1, finishGesture() {}, syncControls() {}, paint() {},
     closePickers() {}, save: async () => {}, status: message => { throw Error(message); },

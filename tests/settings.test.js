@@ -128,7 +128,7 @@ function workspaceProfileHarness() {
     writes.push({path,name:options.body.name});
     return {user:{id:"alice",name:options.body.name,profile:{},membershipTier:"standard"}};
   }});
-  vm.runInContext(source.slice(source.indexOf("  let settingsProfileSave ="),source.indexOf("  let membershipGeneration =")),c);
+  vm.runInContext(source.slice(source.indexOf("  let settingsProfileSave ="),source.indexOf("  const adminMembershipPending =")),c);
   return {state,writes,save:c.saveWorkspaceProfile};
 }
 

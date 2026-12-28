@@ -1,11 +1,12 @@
+const workspace = require("./helpers/workspace");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const { test } = require("node:test");
 
-const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
+const source = workspace.source("app", "community/feed");
 const helpers = source.slice(source.indexOf("  function communityValue()"), source.indexOf("  function communityPage()"));
-const loader = source.slice(source.indexOf("  async function loadPage("), source.indexOf("  function stopClassmatesLive()"));
+const loader = source.slice(source.indexOf("  async function loadPage("), source.indexOf("  const handlers ="));
 
 function harness() {
   const state = {
@@ -14,7 +15,7 @@ function harness() {
   };
   const requests = [];
   const notices = [];
-  const context = vm.createContext({ ui: require("../public/i18n"),
+  const context = workspace.context({ ui: require("../public/i18n"),
     state, URLSearchParams, notices,
     profile: () => ({ school: "University of Toronto", major: "Computer Science" }),
     setPage: (page) => { state.page = page; },
@@ -23,7 +24,7 @@ function harness() {
   });
   // Rendering stops classmates polling on non-classmate pages, changing its generation.
   // Community loading must complete independently of that lifecycle.
-  vm.runInContext(`let classmatesGeneration = 0; let pageLoadGeneration = 0;
+  vm.runInContext(`var classmatesGeneration = 0; var pageLoadGeneration = 0;
     function render() { classmatesGeneration += 1; }
     ${helpers}\n${loader}`, context);
   state.user={id:"student"};
@@ -127,7 +128,7 @@ function actions() {
       return {posts:[]};
     }
   });
-  const body=source.slice(source.indexOf("  async function handleAction("),source.indexOf("  function keepLatestAfterFontLoad("));
+  const body = workspace.actions();
   vm.runInContext(body,c);
   const invoke=(name,data={})=>c.handleAction({dataset:{action:"community-"+name,...data},isConnected:true});
   const open=id=>invoke("notification-open",{id:"n-"+id,postId:id});

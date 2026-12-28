@@ -1,7 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const vm = require("node:vm");
+const scheduleStore = require("../lib/schedule-store");
 const importer = require("../public/schedule-import");
 const calendar = require("../public/schedule-calendar");
 // Legacy timestamps without saved zone metadata use the UTC clock fallback.
@@ -85,11 +84,9 @@ test("server AI context uses the shared completion rule without rewriting saved 
   ];
   const documents = items.map((item) => ({ id: item.title, type: "Schedule", title: `[SCHEDULE_ITEM] ${item.title}`, text: JSON.stringify(item) }));
   const before = JSON.stringify(documents);
-  const source = fs.readFileSync(require.resolve("../server"), "utf8");
-  const helpers = source.slice(source.indexOf("function parseScheduleDocument("), source.indexOf("function formatScheduleContext("));
-  const context = vm.createContext({ scheduleItemPrefix: "[SCHEDULE_ITEM]", scheduleCourseName: "Schedule & Deadlines", scheduleImport: importer, db: { listCourses: async () => [{ id: "planner" }], listDocuments: async () => documents } });
-  vm.runInContext(helpers, context);
-  const pending = await context.listUserScheduleItems("student");
+  const context = { ...scheduleStore, listCourses: async () => [{ id: "planner" }],
+    listScheduleDocuments: async () => documents.map(doc => ({ ...doc, courseId: "planner" })) };
+  const pending = await context.listScheduleContext("student");
   assert.deepEqual(Array.from(pending, (item) => item.title), ["DDL", "Future class"]);
   assert.equal(JSON.stringify(documents), before);
 });

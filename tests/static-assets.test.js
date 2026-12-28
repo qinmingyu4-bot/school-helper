@@ -16,6 +16,10 @@ async function serve(t, directory) {
     const url = new URL(req.url, "http://localhost");
     assets.send(req, res, url.pathname, url).catch(() => { res.writeHead(404); res.end(); });
   });
+  return listen(t, server);
+}
+
+async function listen(t, server) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return (url, headers = {}, method = "GET") => new Promise((resolve, reject) => {
@@ -27,6 +31,27 @@ async function serve(t, directory) {
     req.on("error", reject); req.end();
   });
 }
+
+test("local landing preview serves the privacy page styles and keeps non-preview routes closed", async (t) => {
+  const { createPreviewServer } = require("../scripts/landing-preview");
+  const get = await listen(t, createPreviewServer());
+  const page = await get("/privacy.html");
+  assert.equal(page.status, 200);
+  const policy = page.body.toString();
+  assert.match(policy, /测试付款不会产生真实扣款。.*正式收银台完成付款会产生实际费用。.*到期手动续费/);
+  assert.match(policy, /Test payments do not charge you.*Completing a live payment results in a real charge.*manual renewal/);
+  assert.doesNotMatch(policy, /目前仅准备测试流程|不收取真实费用|currently support test flows only|with no real charges/i);
+  assert.equal(policy.split('href="https://stripe.com/privacy"').length - 1, 2);
+  const styles = [...page.body.toString().matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)];
+  assert.ok(styles.some(([, url]) => url.split("?")[0] === "/privacy.css"));
+  for (const [, url] of styles) {
+    const css = await get(url);
+    assert.equal(css.status, 200, url);
+    assert.match(css.headers["content-type"], /^text\/css\b/);
+    assert.ok(css.body.length > 0);
+  }
+  for (const url of ["/app.js", "/api/me"]) assert.equal((await get(url)).status, 404, url);
+});
 
 test("release entries preserve script order, CSS cascade and fonts with two immutable bundles", async (t) => {
   const get = await serve(t, path.resolve(__dirname, "../public"));
@@ -120,4 +145,79 @@ test("workspace entry serves a bilingual loading screen before the bundled scrip
   assert.match(body, /<script[^>]+src="\/assets\/app\.[^"]+\.js" defer>/);
   assert.match(body, /<div id="root">\s*<main class="app-startup">\s*<h1>StudyBridge<\/h1>/);
   assert.match(body, /<p role="status">\s*<span lang="zh-CN">正在打开学习空间…<\/span>\s*<span lang="en">Opening your workspace…<\/span>/);
+});
+
+test("older entry links still return the disabled shims and validate cached copies", async (t) => {
+  const get = await serve(t, path.resolve(__dirname, "../public"));
+  for (const [name, marker, versions] of [
+    ["page-restore-patch", "__studybridgePageRestorePatch", ["20261005-1", "20261006-2", "20261007-3"]],
+    ["student-final-router", "__studybridgeStudentFinalRouterShim", ["20261007-1"]],
+    ["student-navigation-rescue", "__studybridgeStudentNavigationRescue", ["20261007-3"]],
+    ["student-sidebar-force-router", "__studybridgeForceRouter", ["20261007-force-1"]]
+  ]) {
+    const url = "/" + name + ".js";
+    const original = await get(url);
+    assert.equal(original.status, 200, url);
+    assert.ok(original.headers.etag, url);
+    assert.match(original.body.toString(), new RegExp(marker + '\\s*=\\s*"disabled-'), url);
+    for (const version of versions) {
+      const link = url + "?v=" + version;
+      const response = await get(link);
+      assert.equal(response.status, 200, link);
+      assert.deepEqual(response.body, original.body, link);
+      assert.match(response.headers["cache-control"], /must-revalidate/, link);
+      const head = await get(link, {}, "HEAD");
+      assert.equal(head.status, 200, link);
+      assert.equal(head.headers.etag, original.headers.etag, link);
+      assert.equal(Number(head.headers["content-length"]), original.body.length, link);
+      assert.equal(head.body.length, 0, link);
+      const cached = await get(link, { "if-none-match": original.headers.etag });
+      assert.equal(cached.status, 304, link);
+      assert.equal(cached.body.length, 0, link);
+    }
+  }
+});
+
+test("the grade workspace has a single ordered chunk with a revalidating v1 fallback", async t => {
+  const get = await serve(t, path.resolve(__dirname, "../public"));
+  const page = (await get("/index.html")).body.toString();
+  const app = (await get(page.match(/\/assets\/app\.[a-f0-9]{24}\.js/)[0])).body.toString();
+  const chunk = app.match(/\/assets\/grade-planner\.v1\.js\?asset=([a-f0-9]{24})/);
+  assert.ok(chunk);
+  assert.doesNotMatch(app, /\/\* \/grade-(?:locations|planner-model|planner)\.js \*\//);
+  assert.doesNotMatch(page, /grade-planner\.v1\.js/);
+  const response = await get(chunk[0]);
+  assert.equal(response.status, 200);
+  assert.match(response.headers["cache-control"], /immutable/);
+  assert.equal(require("node:crypto").createHash("sha256").update(response.body).digest("hex").slice(0, 24), chunk[1]);
+  const old = await get(chunk[0].split("?")[0] + "?asset=old");
+  assert.match(old.headers["cache-control"], /must-revalidate/);
+  assert.deepEqual(old.body, response.body);
+  const root = { document: { getElementById: () => null } };
+  root.window = root;
+  vm.runInNewContext(response.body.toString(), root);
+  assert.ok(root.StudyBridgeGradeLocations && root.StudyBridgeGrades);
+  assert.equal(typeof root.StudyBridgeGradePlanner.mount, "function");
+});
+
+test("all 54 legacy asset URLs retain their original bytes and validate old cache keys", async t => {
+  const base = path.resolve(__dirname, "../public");
+  const get = await serve(t, base);
+  const inventory = await fs.readFile(path.resolve(__dirname, "../docs/legacy-assets.md"), "utf8");
+  const files = new Set([...inventory.matchAll(/^\| \d+ \| `public\/([^/`]+\.(?:js|css))` \|/gm)].map(m => m[1]));
+  assert.equal(files.size, 54);
+  for (const name of files) {
+    const bytes = await fs.readFile(path.join(base, name));
+    const url = "/" + name, old = url + "?v=20261008";
+    const current = await get(url);
+    assert.equal(current.status, 200, url);
+    assert.deepEqual(current.body, bytes, url);
+    const previous = await get(old);
+    assert.equal(previous.status, 200, old);
+    assert.deepEqual(previous.body, bytes, old);
+    assert.ok(current.headers.etag);
+    assert.equal(previous.headers.etag, current.headers.etag);
+    assert.match(previous.headers["cache-control"], /must-revalidate/, url);
+    assert.equal((await get(old, {"if-none-match":current.headers.etag})).status, 304, old);
+  }
 });

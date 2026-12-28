@@ -9,12 +9,20 @@
   function redirectAllowed(value, action) {
     try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password && !url.port && url.hostname === (["checkout", "pass-checkout"].includes(action) ? "checkout.stripe.com" : "billing.stripe.com"); } catch { return false; }
   }
+  // An older response may omit mode, but never infer a free test from a
+  // missing charge flag or from conflicting mode and charge fields.
+  function chargeModeKnown(data) {
+    return typeof data.realCharges === "boolean" &&
+      (data.mode === undefined || data.mode === (data.realCharges ? "live" : "test"));
+  }
   function createController({ request, getUser, onChange = () => {}, redirect = () => {}, makeId = () => crypto.randomUUID(), channel = "billing" }) {
     const alipay = channel === "alipay", endpoint = alipay ? "/api/billing/alipay" : "/api/billing", responseKey = alipay ? "alipay" : "billing";
     const userId = String(getUser()?.id || "");
     let visible = false, disposed = false, generation = 0, data = null, busy = false, error = "", status = "";
     const active = () => !disposed && visible && userId && getUser()?.id === userId;
     const snapshot = () => ({ data, busy, error, status });
+    const checked = value => alipay && !chargeModeKnown(value)
+      ? { ...value, canCheckout: false, message: "暂时无法读取付款状态。" } : value;
     const notify = () => { if (active()) onChange(snapshot()); };
     async function load() {
       if (!active() || busy) return;
@@ -23,27 +31,27 @@
         const result = await request(endpoint);
         if (!active() || token !== generation) return;
         if (result[responseKey]?.userId !== userId) throw new Error(ui.text("登录账号已变更，请重新打开设置。"));
-        data = result[responseKey]; status = "";
+        data = checked(result[responseKey]); status = "";
       } catch (cause) { if (active() && token === generation) { data = null; error = ui.text(cause.message || "读取失败，请重试。"); status = ""; } }
       finally { if (active() && token === generation) { busy = false; notify(); } }
     }
     async function act(action, consent = false, plan) {
       if (!active() || busy || !data?.configured || !["checkout", "pass-checkout", "pass-cancel", "portal", "refresh", "cancel", "resume"].includes(action)) return;
-      if (alipay && (!["checkout", "refresh", "cancel"].includes(action) || action === "checkout" && (!data.canCheckout || !["month", "semester"].includes(plan)))) return;
+      if (alipay && (!["checkout", "refresh", "cancel"].includes(action) || action === "checkout" && (!data.canCheckout || !chargeModeKnown(data) || !["month", "semester"].includes(plan)))) return;
       if (action === "pass-checkout" && (!data.passes?.configured || !["month", "semester"].includes(plan))) return;
       if (action === "pass-checkout" && !consent) { error = ui.text("请先确认会员卡测试价格和手动续费说明。"); notify(); return; }
       if (action === "checkout" && !consent) { error = ui.text(alipay ? "请先确认价格、有效期和手动续费说明。" : "请先确认测试订阅的价格和按月续订说明。"); notify(); return; }
       const token = ++generation; busy = true; error = ""; status = ui.text(alipay ? "正在打开收银台…" : "正在处理测试订阅…"); notify();
       try {
         const result = await request(`${endpoint}/${action}`, { method: "POST", headers: { "x-csrf-token": data.csrfToken },
-          body: { userId, ...(["checkout", "pass-checkout"].includes(action) ? { consent: true, requestId: makeId(), ...(action === "pass-checkout" || alipay ? { plan } : {}), ...(alipay ? { termsVersion: data.termsVersion } : {}) } : {}) } });
+          body: { userId, ...(["checkout", "pass-checkout"].includes(action) ? { consent: true, requestId: makeId(), ...(action === "pass-checkout" || alipay ? { plan } : {}), ...(alipay ? { termsVersion: data.termsVersion, realCharges: data.realCharges } : {}) } : {}) } });
         if (!active() || token !== generation) return;
         if (result.url) {
           if (!["checkout", "pass-checkout", "portal"].includes(action) || !redirectAllowed(result.url, action)) throw new Error(ui.text("付款页面地址无效，请重试。"));
           redirect(result.url); status = "";
         } else {
           if (result[responseKey]?.userId !== userId) throw new Error(ui.text("登录账号已变更，请重新打开设置。"));
-          data = result[responseKey];
+          data = checked(result[responseKey]);
           status = ui.text(alipay ? "付款状态已更新。" : action === "cancel" ? "已取消测试续订，当前周期结束前仍可查看订阅。" : action === "resume" ? "已恢复测试续订。" : "订阅状态已更新。");
         }
       } catch (cause) { if (active() && token === generation) { error = ui.text(cause.message || "读取失败，请重试。"); status = ""; } }
@@ -60,13 +68,14 @@
   function alipayMarkup({ data, busy, error, status }, consent) {
     if (!data?.visible) return "";
     const pending = data.passes?.pending;
+    const known = chargeModeKnown(data);
     const states = { none: "尚未购买会员卡", active: "会员卡有效", expired: "会员卡已到期" };
     const orderStates = { dispute_lost: "银行卡拒付已结案", creating: "正在建立订单", open: "订单待付款", processing: "付款确认中", failed: "付款失败，可重新购买", expired: "订单已关闭或过期", paid: "已付款", refunded: "已退款", partially_refunded: "已部分退款" };
-    return `<div class="settings-block billing-alipay"><h4>${ui.text("Plus 会员卡")}</h4><p class="billing-test-label">${ui.text(data.realCharges ? "一次性付款" : "测试付款 · 不会真实扣款")}</p><p class="settings-caption">${esc(ui.text(data.message))}</p><p class="settings-caption">${ui.text("一次性购买，到期手动续费，不会自动扣款。续费从剩余有效期结束后接续。")}</p><p>${ui.text(states[data.passes?.status] || states.none)}</p>
+    return `<div class="settings-block billing-alipay"><h4>${ui.text("Plus 会员卡")}</h4><p class="billing-test-label">${ui.text(!known ? "暂时无法读取付款状态。" : data.realCharges ? "一次性付款" : "测试付款 · 不会真实扣款")}</p><p class="settings-caption">${known ? esc(ui.text(data.message)) : ""}</p><p class="settings-caption">${ui.text("一次性购买，到期手动续费，不会自动扣款。续费从剩余有效期结束后接续。")}</p><p>${ui.text(states[data.passes?.status] || states.none)}</p>
       ${data.passes?.expiresAt ? `<p class="settings-caption">${ui.text("会员卡到期时间")}：${esc(new Date(data.passes.expiresAt).toLocaleString(ui.locale()))}</p>` : ""}
       ${data.passes?.latest ? `<p class="settings-caption">${ui.text("最近订单")}：${ui.text(orderStates[data.passes.latest.status] || "付款确认中")}</p>` : ""}
-      <div class="billing-pass-plans">${(data.passes?.plans || []).map((p) => `<div class="billing-pass-plan"><strong>${ui.text(p.id === "month" ? "月卡 · 30 天" : "学期卡 · 120 天")}</strong><p class="billing-pass-price">${esc(new Intl.NumberFormat(ui.locale(), { style: "currency", currency: "CAD" }).format(p.amount / 100))} CAD</p><p class="settings-caption">${ui.text(data.pricesApproved ? "适用税费将在付款页显示。" : "草案价格 · 尚未开放购买")}</p><button type="button" class="settings-primary" data-alipay-action="checkout" data-pass-plan="${esc(p.id)}" ${!data.canCheckout || busy || pending && (pending.plan !== p.id || pending.status === "processing") ? "disabled" : ""}>${ui.text(data.realCharges ? "前往 Stripe 付款" : "前往 Stripe 测试付款")}</button></div>`).join("")}</div>
-      <label class="billing-consent"><input type="checkbox" data-alipay-consent ${consent ? "checked" : ""} ${!data.canCheckout || busy ? "disabled" : ""}><span>${ui.text(data.realCharges ? "我确认所选价格、天数及付款页显示的税费；本次会真实付款，到期手动续费。" : "我确认所选测试价格与天数；本次不会真实扣款，到期手动续费。")}</span></label>
+      ${known ? `<div class="billing-pass-plans">${(data.passes?.plans || []).map((p) => `<div class="billing-pass-plan"><strong>${ui.text(p.id === "month" ? "月卡 · 30 天" : "学期卡 · 120 天")}</strong><p class="billing-pass-price">${esc(new Intl.NumberFormat(ui.locale(), { style: "currency", currency: "CAD" }).format(p.amount / 100))} CAD</p><p class="settings-caption">${ui.text(data.pricesApproved ? "适用税费将在付款页显示。" : "草案价格 · 尚未开放购买")}</p><button type="button" class="settings-primary" data-alipay-action="checkout" data-pass-plan="${esc(p.id)}" ${!data.canCheckout || busy || pending && (pending.plan !== p.id || pending.status === "processing") ? "disabled" : ""}>${ui.text(data.realCharges ? "前往 Stripe 付款" : "前往 Stripe 测试付款")}</button></div>`).join("")}</div>
+      <label class="billing-consent"><input type="checkbox" data-alipay-consent ${consent ? "checked" : ""} ${!data.canCheckout || busy ? "disabled" : ""}><span>${ui.text(data.realCharges ? "我确认所选价格、天数及付款页显示的税费；本次会真实付款，到期手动续费。" : "我确认所选测试价格与天数；本次不会真实扣款，到期手动续费。")}</span></label>` : ""}
       <div class="billing-actions"><button type="button" data-alipay-action="refresh" ${busy ? "disabled" : ""}>${ui.text("刷新付款状态")}</button>${pending ? `<button type="button" data-alipay-action="cancel" ${!pending.canCancel || busy ? "disabled" : ""}>${ui.text("关闭待付款会员卡订单")}</button>` : ""}</div><p role="status" aria-live="polite" class="settings-caption${error ? " is-error" : ""}">${esc(error || status)}</p></div>`;
   }
   function mount({ container, request, getUser }) {
@@ -117,6 +126,7 @@
       const formal = event.target.closest("[data-alipay-action]");
       if (formal) {
         if (formal.disabled) return;
+        if (formal.dataset.alipayAction !== "checkout") alipayConsent = false;
         if (formal.dataset.alipayAction === "refresh" && !alipay.snapshot().data?.canRefresh) return void alipay.load();
         return void alipay.act(formal.dataset.alipayAction, alipayConsent, formal.dataset.passPlan);
       }
@@ -129,7 +139,7 @@
     });
     const unbind = ui.subscribe(() => render(controller.snapshot()));
     render(controller.snapshot());
-    return { activate: async () => { await Promise.all([controller.activate(), alipay.activate()]); if (alipay.snapshot().data?.canRefresh) await alipay.act("refresh"); if (controller.snapshot().data?.configured) await controller.act("refresh"); },
+    return { activate: async () => { alipayConsent = false; await Promise.all([controller.activate(), alipay.activate()]); if (alipay.snapshot().data?.canRefresh) await alipay.act("refresh"); if (controller.snapshot().data?.configured) await controller.act("refresh"); },
       suspend: () => { consent = passConsent = alipayConsent = false; alipay.suspend(); controller.suspend(); }, dispose: () => { alipay.dispose(); controller.dispose(); unbind(); } };
   }
   return { createController, mount, redirectAllowed, alipayMarkup };

@@ -8,7 +8,6 @@
     close: ["关闭", "Close"], send: ["发送", "Send"], placeholder: ["询问 StudyBridge 如何使用…", "Ask how to use StudyBridge…"],
     back: ["回到学习区提问", "Back to Study"], waiting: ["正在查找使用帮助…", "Finding product help…"],
     error: ["暂时无法回答，请稍后重试。", "Unable to answer right now. Please retry."],
-    limited: ["请求较多，请稍后再试。", "Too many requests. Please try again later."],
     materials: ["如何上传课程资料？", "How do I upload course materials?"], notes: ["课程笔记在哪里？", "Where are Course notes?"]
   };
   const t = (key) => words[key][language === "en" ? 1 : 0];
@@ -54,10 +53,8 @@
       const context = history.slice(-10);
       add("user", message); input.value = "";
       try {
-        const response = await fetch("/api/product-help", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ message, history: context, language }), signal: controller.signal });
-        const result = await response.json();
+        const result = await window.StudyBridgeRequestDiagnostics.request(fetch, "/api/product-help", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ message, history: context, language }), signal: controller.signal }, { language, fallback: t("error") });
         if (owner !== requestOwner || dialog !== activeDialog) return;
-        if (!response.ok) throw new Error(response.status === 429 ? t("limited") : t("error"));
         history.push({ role: "user", content: message }, { role: "assistant", content: result.reply });
         history = history.slice(-12);
         add("assistant", result.reply); status.textContent = "";

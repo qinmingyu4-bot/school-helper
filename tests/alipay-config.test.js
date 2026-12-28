@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { prepare, renderEnv, parseEnv, EVENTS, ORIGIN } = require("../aws/configure-alipay");
 const ACCOUNT = "acct_fixture";
 const { API_VERSION } = require("../lib/billing-service");
-const payload = { secretKey: "sk_live_fixture", webhookSecret: "whsec_fixture", webhookId: "we_fixture", monthPriceId: "price_month", semesterPriceId: "price_semester", accountId: ACCOUNT, ownerEmail: "owner@example.test" };
+const payload = { checkoutAccess: "closed", secretKey: "sk_live_fixture", webhookSecret: "whsec_fixture", webhookId: "we_fixture", monthPriceId: "price_month", semesterPriceId: "price_semester", accountId: ACCOUNT, ownerEmail: "owner@example.test" };
 const fixture = () => ({
   accounts: { retrieve: async () => ({ id: ACCOUNT, country: "CA", capabilities: { alipay_payments: "pending" } }) },
   webhookEndpoints: { retrieve: async () => ({ livemode: true, status: "enabled", url: `${ORIGIN}/api/billing/alipay/webhook`, api_version: API_VERSION, enabled_events: EVENTS }) },
@@ -39,6 +39,10 @@ test("unchanged payment configuration skips deploy restarts while file/runtime c
   assert.equal(configurationMatches(source, { ...values, ALIPAY_MODE: "disabled" }, values), false);
   assert.equal(configurationMatches(source.replace("closed", "public"), values, values), false);
   assert.equal(configurationMatches(source + "ALIPAY_MODE=live\n", values, values), false);
+  const conflict = " ALIPAY_MODE = test\n" + source;
+  assert.equal(parseEnv(conflict).ALIPAY_MODE, "test");
+  assert.equal(configurationMatches(conflict, values, values), false);
+  assert.equal(configurationMatches(renderEnv(conflict, values), values, values), true);
 });
 
 test("pass installer opens only the selected audience after provider readiness checks", async () => {
@@ -114,4 +118,92 @@ test("an unpaid and expired live CAD Checkout verifies direct-merchant Alipay", 
   assert.equal(expired, true);
   session.livemode = false;
   await assert.rejects(run(), /No verified Stripe payment method/);
+});
+
+test("checkout access must be explicit, exact and owned before any provider or account lookup", async () => {
+  const { checkoutAccess, ...missing } = payload;
+  const inherited = Object.assign(Object.create({ checkoutAccess }), missing);
+  const calls = [];
+  const blocked = new Proxy({}, {get(_, key) { calls.push(key); throw Error("unexpected lookup"); }});
+  for (const input of [missing, inherited, null, ...[null, "", " public ", "PUBLIC", true, 1, ["public"], {}]
+    .map(value => ({...payload,checkoutAccess:value}))]) {
+    await assert.rejects(prepare(input, blocked, blocked, {activateChannels:true}), {safe:true, message:/checkoutAccess/});
+  }
+  assert.deepEqual(calls,[]);
+});
+
+test("a missing or invalid checkout audience stops the installer before commands, locks and clients", async () => {
+  const source = require("node:fs").readFileSync(require.resolve("../aws/configure-alipay"),"utf8");
+  const script = new (require("node:vm").Script)(source);
+  const { checkoutAccess, ...missing } = payload;
+  for (const input of [missing, {...payload,checkoutAccess:null}, {...payload,checkoutAccess:"invalid"}]) {
+    const calls = [], logs = [];
+    function trap() { calls.push("external operation"); throw Error("unexpected operation"); }
+    const module = {exports:{}};
+    const deps = {
+      "node:fs/promises": {lstat:trap,open:trap}, "node:os": {}, "node:path": require("node:path"),
+      "node:child_process": {execFileSync:trap}, stripe:trap, "../lib/billing-service":{API_VERSION}
+    };
+    const load = Object.assign(name => Object.hasOwn(deps,name) ? deps[name] : trap(), {main:module});
+    const proc = {argv:["node","installer","a".repeat(40)],stdin:[JSON.stringify(input)],env:{ALIPAY_CHECKOUT_ACCESS:"public"}};
+    script.runInNewContext({module,require:load,process:proc,console:{log:trap,error:message=>logs.push(message)}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls,[]);
+    assert.equal(proc.exitCode,1);
+    assert.equal(logs.length,1);
+    assert.match(logs[0],/checkoutAccess/);
+    assert.doesNotMatch(logs[0],/fixture|example\.test|invalid/);
+  }
+});
+
+test("non-string payment fields rejected before merchant or user lookups", async () => {
+  const calls = [];
+  const blocked = new Proxy({}, {get(_, key) { calls.push(key); throw Error("unexpected lookup"); }});
+  for (const [key,value] of Object.entries(payload)) {
+    if (key !== "checkoutAccess") await assert.rejects(prepare({...payload,[key]:[value]},blocked,blocked), /Invalid private Alipay/);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("payment target checked before merchant, webhook, database or configuration changes", async () => {
+  const script = new (require("node:vm").Script)(require("node:fs").readFileSync(require.resolve("../aws/configure-alipay"),"utf8"));
+  const path = require("node:path"), { singleInstance } = require("../scripts/study-transition");
+  const row = {name:"studybridge",pid:10,pm2_env:{pm_cwd:path.resolve("."),status:"online",exec_mode:"fork_mode"}};
+  const bad = "https://other.example";
+  for (const [file,app,env,other,allowed] of [
+    ["BILLING_PUBLIC_BASE_URL="+bad,row], [" BILLING_PUBLIC_BASE_URL = "+bad+"\nBILLING_PUBLIC_BASE_URL="+ORIGIN,row],
+    ["APP_BASE_URL="+bad,row], ["",row,{PUBLIC_BASE_URL:bad}],
+    ["STUDYBRIDGE_PRIVATE_BETA=true",row], ["",row,{STUDYBRIDGE_PRIVATE_BETA:"true"}],
+    ["",row,{BILLING_PUBLIC_BASE_URL:bad}], ["",{...row,pm2_env:{...row.pm2_env,env:{BILLING_PUBLIC_BASE_URL:bad}}}],
+    ["",{...row,pm2_env:{...row.pm2_env,STUDYBRIDGE_PRIVATE_BETA:"true"}}],
+    ["",{...row,pm2_env:{...row.pm2_env,status:"stopped"}}], ["",{...row,pid:0}],
+    ["",{...row,pm2_env:{...row.pm2_env,pm_cwd:path.resolve("wrong")}}], ["",row,{}, {...row,name:"another-writer"}],
+    ["BILLING_PUBLIC_BASE_URL="+ORIGIN+"/",row],
+    ["APP_BASE_URL="+ORIGIN+"\nPUBLIC_BASE_URL="+bad,row],
+    ["",row,{APP_BASE_URL:ORIGIN,PUBLIC_BASE_URL:bad}],
+    ["",{...row,pm2_env:{...row.pm2_env,APP_BASE_URL:ORIGIN,env:{PUBLIC_BASE_URL:bad}}}],
+    ["",row,{}], ["APP_BASE_URL="+ORIGIN,row,{},undefined,true],
+    ["BILLING_PUBLIC_BASE_URL="+ORIGIN,row,{APP_BASE_URL:ORIGIN+"/"},undefined,true]
+  ]) {
+    const calls = [], logs = [], module = {exports:{}};
+    const trap = label => { calls.push(label); throw Error("test ends before external operation"); };
+    const rows = other ? [app, other] : [app];
+    const deps = {
+      "node:fs/promises": {lstat:async()=>({isFile:()=>true}),open:async()=>({close:async()=>{}}),
+        readFile:async()=>Buffer.from(file),rm:async()=>{},writeFile:()=>trap("write")},
+      "node:path":path,"node:os":{},
+      "node:child_process":{execFileSync:(command,args)=>command==="git"?"a".repeat(40):args[0]==="jlist"?JSON.stringify(rows):trap(command)},
+      "../lib/billing-service":{API_VERSION},"../lib/file-environment":require("../lib/file-environment"),
+      "../scripts/study-transition":{instance:root=>singleInstance(root,rows)},
+      "../lib/database":{StudyBridgeDatabase:class { constructor(){trap("database");} }},
+      stripe:class { constructor(){trap("merchant");} }
+    };
+    const load = Object.assign(name=>Object.hasOwn(deps,name)?deps[name]:trap("unexpected module"),{main:module});
+    const proc={argv:["node","installer","a".repeat(40)],stdin:[JSON.stringify({...payload,checkoutAccess:"public"})],env:{...env}};
+    script.runInNewContext({module,require:load,process:proc,console:{log:()=>{},error:message=>logs.push(message)}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(proc.exitCode,1);
+    assert.deepEqual(calls, allowed ? ["merchant"] : []);
+    assert.doesNotMatch(logs.join(" "),/fixture|example\.test|other\.example/);
+  }
 });

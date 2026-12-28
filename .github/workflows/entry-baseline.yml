@@ -1,0 +1,31 @@
+name: Measure study entry on synthetic accounts
+on:
+  push:
+    branches: ['codex/step04-entry-baseline']
+    paths:
+      - '.github/workflows/entry-baseline.yml'
+      - 'tests/browser/entry-baseline.cjs'
+      - 'tests/browser/step03-browser.cjs'
+permissions:
+  contents: read
+jobs:
+  baseline:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --prefix "$RUNNER_TEMP/entry" --no-save --ignore-scripts playwright@1.62.1
+      - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
+      - name: Measure three paths in new and returning browser contexts
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/entry-baseline.cjs ${{ matrix.engine }}

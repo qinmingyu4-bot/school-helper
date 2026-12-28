@@ -19,3 +19,11 @@ env.github*
 Fetcher.cs
 headless-dom.html
 verify-live-*.png
+
+# Private PM2 transition handshake.
+.study-transition/
+.study-transition.lock/
+
+# Locally retained entry bundles. Never commit generated client files.
+/public/assets/
+/.prior-client-*/

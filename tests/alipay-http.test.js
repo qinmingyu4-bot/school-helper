@@ -41,7 +41,7 @@ test("Alipay HTTP enforces closed/owner gates, CSRF and verified payment; paid m
   }
   let config;
   const act = (action, values = {}, user = "alice", headers = {}) => request(`/api/billing/alipay/${action}`, "POST", { userId: user, ...values }, user, { "x-csrf-token": config.data.alipay.csrfToken, ...headers });
-  const buy = { plan: "month", consent: true, termsVersion: "fixture-v1", requestId: "alipay-http-request" };
+  const buy = { plan: "month", consent: true, realCharges: true, termsVersion: "fixture-v1", requestId: "alipay-http-request" };
   const notify = (object, id, type = "checkout.session.completed") => {
     const raw = JSON.stringify({ id, livemode: true, type, data: { object } });
     return request("/api/billing/alipay/webhook", "POST", raw, "", { "stripe-signature": Stripe.webhooks.generateTestHeaderString({ payload: raw, secret: "whsec_alipay" }) });

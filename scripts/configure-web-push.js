@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const webpush = require("web-push");
-const { fileEnvironment } = require("./release-backup");
+const { fileEnvironment } = require("../lib/file-environment");
 const [file, subject, mode] = process.argv.slice(2);
 if (!file || !/^(mailto:|https:\/\/)/.test(subject || "") || mode && mode !== "--ensure") {
   console.error("Usage: node scripts/configure-web-push.js /private/path/.env https://YOUR_SITE [--ensure]"); process.exit(1);

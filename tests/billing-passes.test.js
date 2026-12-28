@@ -32,6 +32,10 @@ test("wallet passes require explicit test configuration and distinct one-time pr
   const f = await fixture(t), disabled = createBillingService({ db: f.db, env: { ...env, BILLING_WALLET_PASSES_ENABLED: "false" }, stripe: f.provider.stripe });
   await assert.rejects(disabled.passCheckout({ id: "alice" }, {}), { statusCode: 503 }); assert.equal(f.provider.calls.length, 0);
   assert.equal((await disabled.status("alice")).configured, true, "The existing card subscription stays available");
+  for (const requestId of [12345678, ["request-00001"]]) {
+    await assert.rejects(f.checkout("month", { requestId }), { statusCode: 400 });
+  }
+  assert.equal(await f.db.getBilling("alice"), null);
   for (const extra of [{ consent: false }, { amount: 1 }, { priceId: "price_fake" }, { plan: "lifetime" }]) await assert.rejects(f.checkout("month", extra), { statusCode: 400 });
   assert.equal(f.provider.calls.length, 0, "Invalid/unconsented requests never send user data to the provider");
   f.provider.passPrices.get(env.STRIPE_MONTH_PASS_PRICE_ID).unit_amount = 1;

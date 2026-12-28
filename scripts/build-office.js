@@ -45,7 +45,7 @@ async function main() {
     if (!license) throw new Error(`Missing license for ${pkg.name}`);
     packages.set(
       pkg.name,
-      `${pkg.name} ${pkg.version}\n${fs.readFileSync(path.join(dir, license), "utf8")}`,
+      `${pkg.name} ${pkg.version}\n${fs.readFileSync(path.join(dir, license), "utf8").replace(/\r\n/g, "\n")}`,
     );
   }
   fs.writeFileSync(

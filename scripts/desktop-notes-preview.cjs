@@ -7,8 +7,8 @@ function buildDesktopPreview(root, comparison) {
   const read = file => fs.readFileSync(path.join(dir, file), 'utf8');
   const app = read('app.js');
   // Evaluate the same template functions that render the logged-in tools route.
-  const functions = ['sidebarHtml', 'navButton', 'classmateUnreadDot', 'shellHtml', 'headerDailyEntry', 'pageHeader',
-    'profileAvatarHtml', 'toolsPage', 'toolsWorkspaceHtml'].map(name => {
+  const functions = ['sidebarHtml', 'scheduleSubtitle', 'navButton', 'classmateUnreadDot', 'shellHtml', 'headerDailyEntry', 'pageHeader',
+    'profileAvatarHtml'].map(name => {
     const begin = app.indexOf('  function ' + name + '(');
     const end = app.indexOf('\n  }', begin);
     if (begin < 0 || end < 0) throw new Error('Missing site template: ' + name);
@@ -23,11 +23,12 @@ function buildDesktopPreview(root, comparison) {
   usageView.stop();
   const shell = vm.runInNewContext([
     constant('const pageLabels = {', '\n  };'), constant('const navIconPaths =', '\n  });'),
-    constant('const brandMarkHtml =', '</span>`;'), ...functions, 'shellHtml(toolsPage())'
+    constant('const brandMarkHtml =', '</span>`;'), ...functions, 'shellHtml(createToolsPage({state,ui,pageHeader,officeTools,creativeTools}).toolsPage())'
   ].join('\n'), {
     ui, state, esc:value=>String(value ?? '').replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s])),
     initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true, canAccessAdminConsole:()=>true,
     nextDue:()=>null, canManageInvites:()=>true, classmateNotifications:{hasUnread:()=>false},
+    createToolsPage:require(path.join(dir,'tools-page')),
     officeTools:{supports:()=>false}, creativeTools:{videoEnabled:()=>false},
     usageView, dailyChecklist: require(path.join(dir, 'daily-checklist')),
     storageView:scope.StudyBridgeStorage.create({})

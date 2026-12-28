@@ -10,7 +10,7 @@
   const areaLabel = (area, action) => [ui.text(pages[area]), ui.text(operations[action])].join(" / ");
 
   function create({ api, getUser, getPage, isAdmin, mount }) {
-    let actor, recent, dialog, banner, admin, generation = 0;
+    let actor, recent, dialog, banner, admin;
     const linkKey = "studybridge.feedback-return";
     const safeId = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z-[a-f0-9]{24}$/;
     const candidate = new URL(location.href).searchParams.get("feedback") || "";
@@ -26,8 +26,14 @@
 
     let dismissed = null, paintedError = null, bannerLanguage = "";
     const active = () => actor && actor === getUser()?.id;
+    const currentInbox = target => target === admin && active() && isAdmin();
     const match = (entry) => entry && Date.now() - Date.parse(entry.occurredAt) < 30 * 60000 && entry.page === getPage();
     const currentError = () => match(recent) ? recent : null;
+
+    function problemLabel(error) {
+      const label = ui.text(codeLabel(error.code));
+      return root.StudyBridgeRequestDiagnostics?.describe({ reason: error.reason, status: error.status }, label, ui.getLanguage()) || label;
+    }
 
     function syncBanner() {
       const error = active() && !document.hidden ? currentError() : null;
@@ -44,18 +50,18 @@
       if (paintedError === error && bannerLanguage === ui.getLanguage() && banner.hasChildNodes()) return;
       paintedError = error;
       bannerLanguage = ui.getLanguage();
-      banner.innerHTML = `<span role="status">${t(codeLabel(error.code))}</span>
+      banner.innerHTML = `<span role="status">${escape(problemLabel(error))}</span>
         <button type="button" data-feedback-open>${t("反馈这次错误")}</button>
         <button type="button" data-feedback-dismiss aria-label="${t("关闭")}">×</button>`;
     }
 
-    function remember({ path, method = "GET", status, requestId, userId, page, stream = false }) {
+    function remember({ path, method = "GET", status, requestId, reason, entryOnly, userId, page, stream = false }) {
       if (!userId || userId !== getUser()?.id || page !== getPage() || document.hidden || isAdmin()) return;
       if (![0, 400, 403, 404, 409, 413, 422, 429, 500, 501, 502, 503, 504].includes(status)) return;
       if (path.startsWith("/api/feedback") || path.startsWith("/api/admin/") || path.startsWith("/api/me/activity")) return;
       const [area, action] = operation(path, method, page);
       if (action === "other") return;
-      recent = { area, action, page, requestId, occurredAt: new Date().toISOString(),
+      recent = { area, action, page, status, reason, requestId, entryOnly, occurredAt: new Date().toISOString(),
         code: status ? `HTTP-${status}` : stream ? "STREAM" : "CONNECTION" };
       syncBanner();
     }
@@ -64,7 +70,7 @@
       if (!active() || dialog) return;
       const error = currentError(), reportingUser = actor;
       const body = error || { area: Object.hasOwn(pages, getPage()) ? getPage() : "other", action: "other", code: "MANUAL" };
-      const clientId = crypto.randomUUID();
+      const clientId = root.StudyBridgeRequestDiagnostics.randomUUID();
       const opener = document.activeElement;
       const element = document.createElement("dialog");
       dialog = element;
@@ -74,8 +80,8 @@
         <form method="dialog"><button type="submit" aria-label="${t("关闭")}">×</button></form></header>
         <form class="feedback-form">
           <div class="dialog-body">
-            ${error ? `<div class="feedback-diagnostic"><b>${escape(areaLabel(body.area, body.action))}</b><p>${t(codeLabel(body.code))} · ${escape(body.code)}</p>
-              ${body.requestId ? `<code>${escape(body.requestId)}</code>` : ""}</div>` : ""}
+            ${error ? `<div class="feedback-diagnostic"><b>${escape(areaLabel(body.area, body.action))}</b><p>${escape(problemLabel(body))} · ${escape(body.code)}</p>
+              ${body.requestId ? `<span>${t(body.entryOnly ? "入口请求号" : "请求号")} </span><code>${escape(body.requestId)}</code>` : ""}</div>` : ""}
             <label for="feedbackNote">${t("当时发生了什么？")}</label>
             <textarea id="feedbackNote" rows="4" maxlength="1000" placeholder="${t("例如：我在上传资料时，页面提示读取失败。")}" ${error ? "" : "required"}></textarea>
             <p class="muted">${t("开发者会收到你的账号和本次诊断信息。请避免填写密码、邮件正文或课程内容。")}</p>
@@ -124,10 +130,17 @@
       queued: "等待发信", sending: "正在发信", sent: "已发送邮件",
       failed: "邮件发送失败", unconfigured: "邮件通知未配置"
     })[state];
-    const kindLabel = (kind) => ({ timeout: "请求超时", quota: "AI 额度或服务限制", storage: "存储写入冲突" })[kind];
+    const kindLabel = (kind) => ({ timeout: "请求超时", quota: "AI 额度或服务限制", provider: "AI 服务商响应异常", connection: "连接中断", storage: "存储写入冲突" })[kind];
     const detail = (name, value) => value !== "" && value != null ? `<div><dt>${t(name)}</dt><dd>${escape(value)}</dd></div>` : "";
 
+    // A refresh and a completed action may arrive in either order.
+    function latest(current, incoming) {
+      return (current?.revision || 0) > (incoming.revision || 0) ? current : incoming;
+    }
+
     function issueHtml(issue) {
+      const action = admin.actions.get(issue.id);
+      const disabled = action === "saving" ? "disabled" : "";
       const { user, diagnostics, mail } = issue;
       const resolved = issue.status === "resolved";
       return `<article class="feedback-issue" id="feedback-${escape(issue.id)}">
@@ -148,9 +161,9 @@
           </dl>
           ${issue.note ? `<div class="feedback-note"><b>${t("用户描述")}</b><p>${escape(issue.note)}</p></div>` : ""}
           <div class="feedback-actions">
-            <button type="button" data-feedback-action="${resolved ? "reopen" : "resolve"}">${t(resolved ? "重新打开" : "标记已处理")}</button>
-            ${["failed", "unconfigured"].includes(mail.state) ? `<button type="button" data-feedback-action="retry-mail">${t("重试邮件")}</button>` : ""}
-            <span role="status"></span>
+            <button type="button" data-feedback-action="${resolved ? "reopen" : "resolve"}" ${disabled}>${t(resolved ? "重新打开" : "标记已处理")}</button>
+            ${["failed", "unconfigured"].includes(mail.state) ? `<button type="button" data-feedback-action="retry-mail" ${disabled}>${t("重试邮件")}</button>` : ""}
+            <span role="status">${action === "failed" ? t("未能更新问题反馈，请重试。") : ""}</span>
           </div>
         </details>
       </article>`;
@@ -173,35 +186,39 @@
 
     async function load({ append = false, focusId = "" } = {}) {
       if (!active() || !admin || admin.loading) return;
-      const target = admin, turn = generation;
+      const target = admin;
       target.loading = true;
       target.error = false;
       paint();
       try {
         const query = append && target.before ? `?before=${encodeURIComponent(target.before)}` : "";
         const results = await api("/api/admin/feedback" + query);
-        if (target !== admin || turn !== generation || !active()) return;
+        if (!currentInbox(target)) return;
         target.before = results.nextBefore;
         const issues = new Map((append ? target.issues : []).map(issue => [issue.id, issue]));
         for (const issue of results.issues) issues.set(issue.id, issue);
         if (focusId && !issues.has(focusId)) {
           try {
             const { issue } = await api("/api/admin/feedback/" + encodeURIComponent(focusId));
-            if (target !== admin || turn !== generation || !active()) return;
+            if (!currentInbox(target)) return;
             issues.set(issue.id, issue);
           } catch (error) {
-            if (target !== admin || turn !== generation || !active()) return;
+            if (!currentInbox(target)) return;
             if (error.status !== 404) throw error;
             target.linkMissing = true;
           }
         }
         if (focusId && issues.has(focusId)) target.expanded.add(focusId);
-        target.issues = [...issues.values()];
+        const current = new Map(target.issues.map(issue => [issue.id, issue]));
+        target.issues = [...issues.values()].map(issue => latest(current.get(issue.id), issue));
+        for (const [id, state] of target.actions) {
+          if (state === "failed" && !issues.has(id)) target.actions.delete(id);
+        }
         target.loaded = true;
       } catch {
-        if (target === admin && turn === generation) target.error = true;
+        if (currentInbox(target)) target.error = true;
       } finally {
-        if (target === admin && turn === generation && active()) {
+        if (currentInbox(target)) {
           target.loading = false;
           paint();
           if (focusId && target.expanded.has(focusId)) document.getElementById("feedback-" + focusId)?.scrollIntoView({ block: "nearest" });
@@ -211,27 +228,31 @@
 
     async function act(button) {
       const target = admin, issueId = button.closest("[data-feedback-issue]")?.dataset.feedbackIssue;
-      if (!active() || !target || !issueId || button.disabled) return;
-      const current = actor;
+      if (!issueId || button.disabled || target.actions.get(issueId) === "saving") return;
       const action = button.dataset.feedbackAction;
-      button.disabled = true;
+      const current = target.issues.find(issue => issue.id === issueId);
+      if (!current || (action === "resolve" && current.status === "resolved") ||
+          (action === "reopen" && current.status !== "resolved")) return;
+      target.actions.set(issueId, "saving");
+      paint();
       try {
-        const { issue } = await api("/api/admin/feedback/" + encodeURIComponent(issueId), { method: "PATCH", body: { actorId: current, action } });
-        if (admin !== target || actor !== current || !active()) return;
-        target.issues = target.issues.map(item => item.id === issue.id ? issue : item);
-        paint();
-        document.getElementById("feedback-" + issue.id)?.querySelector("summary")?.focus({ preventScroll: true });
+        const { issue } = await api("/api/admin/feedback/" + encodeURIComponent(issueId), { method: "PATCH", body: { actorId: actor, action } });
+        if (!currentInbox(target)) return;
+        if (issue?.id !== issueId) throw new Error("Unexpected feedback receipt");
+        target.actions.delete(issueId);
+        target.issues = target.issues.map(item => item.id === issueId ? latest(item, issue) : item);
       } catch {
-        if (button.isConnected && admin === target && active()) {
-          button.disabled = false;
-          button.parentElement.querySelector("[role=status]").textContent = ui.text("未能更新问题反馈，请重试。");
-        }
+        if (!currentInbox(target)) return;
+        target.actions.set(issueId, "failed");
       }
+      paint();
+      document.getElementById("feedback-" + issueId)?.querySelector("summary")?.focus({ preventScroll: true });
     }
 
     function mountInbox(element) {
+      const target = admin;
       element.addEventListener("toggle", (event) => {
-        if (!admin || !event.target.isConnected) return;
+        if (!currentInbox(target) || target.element !== element || !event.target.isConnected) return;
         if (event.target === element) {
           admin.open = element.open;
           if (admin.open && !admin.loaded && !admin.loading && !admin.error) void load();
@@ -244,6 +265,7 @@
         }
       }, true);
       element.onclick = (event) => {
+        if (!currentInbox(target) || target.element !== element) return;
         if (event.target.closest("[data-feedback-refresh]")) void load();
         if (event.target.closest("[data-feedback-next]")) void load({ append: true });
         const button = event.target.closest("[data-feedback-action]");
@@ -255,15 +277,14 @@
       const userId = getUser()?.id;
       if (actor !== userId) {
         actor = userId;
-        generation++;
         admin = null;
         recent = dismissed = null;
         dialog?.close();
       }
       syncBanner();
       const inbox = mount.querySelector("[data-feedback-inbox]");
-      if (!active() || !isAdmin() || !inbox) { if (admin) { admin = null; generation++; } return; }
-      admin ||= { open: Boolean(link || inbox.open), expanded: new Set(), issues: [], before: "" };
+      if (!active() || !isAdmin() || !inbox) { admin = null; return; }
+      admin ||= { open: Boolean(link || inbox.open), expanded: new Set(), actions: new Map(), issues: [], before: "" };
       if (admin.element === inbox) return;
       admin.element = inbox;
       mountInbox(inbox);

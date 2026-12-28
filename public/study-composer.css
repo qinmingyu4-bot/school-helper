@@ -12,6 +12,8 @@
 }
 
 /* Compact Study composer. All surfaces and controls use account theme tokens. */
+.study-workspace .composer { position: relative; bottom: auto; }
+.study-workspace .attach { font-size: 20px; }
 :root .study-workspace .composer-light { --composer-secondary:color-mix(in srgb, var(--muted) 85%, var(--ink)); gap:10px; padding:14px 28px 16px; border-top:0; background:var(--panel); color:var(--ink); }
 :root .study-workspace .composer-light .study-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; }
 :root .study-workspace .composer-light .study-mode-control { display:flex; align-items:center; gap:6px; min-width:0; color:var(--green); }
@@ -345,4 +347,23 @@
   :root .app-shell:not(.admin-shell) .study-workspace .composer-light .compose-row {
     grid-template:"input input input" auto "attach effort send" auto / 44px minmax(0,1fr) 44px;
   }
+}
+/* A second status in the toolbar's auto column can cover the first one's controls. */
+.study-workspace .composer-light > small[role="status"] {
+  grid-column:1 / -1;
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.study-workspace .composer-light [data-study-status],
+.study-workspace .composer-light > small[role="status"]:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px;
+  color:var(--composer-secondary, var(--muted)); line-height:1.5;
+}
+.study-workspace .composer-light [data-study-status] button,
+.study-workspace .composer-light > small[role="status"] button {
+  border:0; padding:5px 0; background:transparent; color:var(--green);
+  font:inherit; text-decoration:underline; cursor:pointer;
+}
+@media (max-width:700px), (pointer:coarse) {
+  .study-workspace .composer-light > small[role="status"] button { min-height:44px; min-width:44px; }
 }

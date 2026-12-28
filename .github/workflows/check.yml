@@ -22,6 +22,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: python3 -m unittest discover -s tests -p 'test_release_policy.py'
+      - run: python3 -m unittest discover -s tests -p 'test_review_archive.py'
       - run: npm ci
       - run: npm run check
       - run: bash -n scripts/deploy-release.sh

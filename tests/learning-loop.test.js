@@ -173,3 +173,37 @@ test("a quiz failing semantic review is not saved and cannot affect learning evi
   const after = await f.read();
   assert.equal(after.version, before.version); assert.deepEqual(after.recent, before.recent); assert.deepEqual(after.topics, before.topics);
 });
+
+for (const cloud of [false, true]) {
+  test((cloud ? "DynamoDB" : "local") + " learning rejects displaced states and quizzes before display or grading", async t => {
+    const { db, user: {id: uid}, course: {id: cid} } = await setup(t, cloud);
+    const foreign = { userId: "other", courseId: cid, topics: [], version: 8 };
+    const wrongQuiz = { userId: uid, courseId: cid, id: "another" };
+    if (cloud) {
+      await db.dynamo.put(`USER#${uid}`, `COURSE#${cid}#LEARNING`, "learningState", foreign);
+      await db.dynamo.put(`USER#${uid}`, `COURSE#${cid}#QUIZ#q`, "learningQuiz", wrongQuiz);
+    } else {
+      await db.local.write(s => {
+        s.learningStates = { [JSON.stringify([uid,cid])]: foreign };
+        s.learningQuizzes = { [JSON.stringify([uid,cid,"q"])]: wrongQuiz };
+      });
+    }
+    const conflict = err => err.statusCode === 409;
+    await assert.rejects(db.getLearningState(uid, cid), conflict);
+    await assert.rejects(db.getLearningQuiz(uid, cid, "q"), conflict);
+    await assert.rejects(db.mutateLearning(uid, cid, "q", () => assert.fail("passed mismatched input")), conflict);
+    await assert.rejects(db.getLearningState(uid, cid), conflict);
+  });
+}
+
+test("a displaced source cannot authorize a learning write even with matching contents", async t => {
+  const { db, user, course, document } = await setup(t);
+  const ref = { documentId: document.id, updatedAt: document.updatedAt };
+  await db.local.write(s => {
+    s.documents[document.id].id = "different";
+    s.documents[document.id].materialStored = true;
+  });
+  await assert.rejects(db.mutateLearning(user.id, course.id, null, () => assert.fail("wrong source"), [ref]),
+    error => error.statusCode === 409);
+  assert.equal((await db.getLearningState(user.id, course.id)).version, 0);
+});

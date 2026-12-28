@@ -17,7 +17,7 @@
         "build:office": "node scripts/build-office.js"
     },
     "engines": {
-        "node": ">=20"
+        "node": "^22 || ^24 || >=26"
     },
     "dependencies": {
         "@tiptap/core": "3.32.0",
@@ -50,6 +50,9 @@
         "exceljs": {
             "uuid": "11.1.1",
             "unzipper": "0.12.5"
+        },
+        "archiver-utils": {
+            "glob": "15.0.9"
         }
     }
 }

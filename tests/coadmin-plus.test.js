@@ -77,9 +77,7 @@ for (const mode of ["local", "dynamodb"]) test(mode + ": shared monthly Plus gra
 
 test("delegated UI shows the shared quota, locks exhausted gifts, and routes hosted beta to the main site", () => {
   const ui = require("../public/i18n");
-  const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
-  const markup = source.slice(source.indexOf("  function giftsHtml("), source.indexOf("  function releaseQueueHtml("));
-  const render = require("node:vm").runInNewContext(markup + "\ngiftsHtml", { ui, esc: String });
+  const render = require("../public/admin-page")({ ui, esc: String }).giftsHtml;
   const overview = { csrfToken: "test", history: [], quota: { remaining: 0, limit: 3, month: "2026-12" } };
   for (const [language, expected] of [["zh-CN", "本月剩余 0 / 3"], ["en", "0 of 3 monthly Plus grants remaining"]]) {
     ui.setLanguage(language);

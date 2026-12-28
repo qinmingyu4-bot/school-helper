@@ -62,7 +62,7 @@
         const offer = data?.passes?.plans?.find(plan => plan.id === selected);
         const available = data?.canCheckout && offer?.amount === Math.round(Number(pass.cad) * 100) &&
           offer.days === pass.days && offer.currency === "cad";
-        const consentLabel = data?.realCharges ? "确认所选价格及有效期，一次性付款，到期手动续费。" : "我确认所选测试价格与天数；本次不会真实扣款，到期手动续费。";
+        const consentLabel = data?.realCharges ? "我确认所选价格、天数及付款页显示的税费；本次会真实付款，到期手动续费。" : "我确认所选测试价格与天数；本次不会真实扣款，到期手动续费。";
         const payForm = available ? '<p>' + text("Stripe 收银台将显示可用付款方式、适用税费及最终总额。") +
           '</p><label><input type="checkbox" data-plan-consent ' + (consent ? 'checked ' : '') + (busy ? 'disabled' : '') + '> ' + text(consentLabel) +
           '</label><button type="button" data-plan-action="checkout" class="plans-primary" ' + (!consent || busy ? 'disabled' : '') + '>' +

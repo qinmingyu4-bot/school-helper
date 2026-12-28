@@ -190,3 +190,86 @@ for (const storage of ["local", "dynamo"]) {
     if (db.dynamo) assert.deepEqual(await db.dynamo.query("MATERIAL#alice#course", "DOC#doc#"), []);
   });
 }
+
+test("different stores for one resolved file retain every write, refresh cached readers and share the drain", async t => {
+  const {local: a} = await localDatabase(t);
+  const b = new (require("../lib/local-store").LocalStore)(path.join(path.dirname(a.file), ".", path.basename(a.file)));
+  await Promise.all([a.load(), b.load()]);
+  await a.write(s => { s.count = 1; });
+  await b.write(s => { s.count = (s.count || 0) + 1; });
+  assert.equal(await a.read(s => s.count), 2);
+  const order = await Promise.all(Array.from({length:36}, (_, i) =>
+    (i % 2 ? a : b).write(async s => {
+      await new Promise(resolve => setImmediate(resolve));
+      return ++s.count;
+    })));
+  assert.deepEqual(order,Array.from({length:36}, (_, i) => i+3));
+  assert.equal(a.pending,b.pending);
+  assert.equal(await b.read(s=>s.count),38);
+  assert.equal(JSON.parse(await fs.readFile(a.file, "utf8")).count,38);
+});
+
+test("a slow open cannot replace another store's newer commit", async t => {
+  const {local: a} = await localDatabase(t);
+  const b = new (require("../lib/local-store").LocalStore)(a.file);
+  const snapshot = Promise.withResolvers(), resume = Promise.withResolvers();
+  const read = b.loadFile.bind(b);
+  b.loadFile = async () => {
+    const state = await read();
+    snapshot.resolve();
+    await resume.promise;
+    return state;
+  };
+  const opening = b.load();
+  await snapshot.promise;
+  await a.write(s => {s.fromA = "kept";});
+  resume.resolve();
+  await opening;
+  await b.write(s => {s.fromB = "kept";});
+  const saved = JSON.parse(await fs.readFile(a.file,"utf8"));
+  assert.deepEqual([saved.fromA,saved.fromB],["kept","kept"]);
+});
+
+test("queued mutations discard failed drafts, preserve literal JSON keys and never publish an unsaved edit", async t => {
+  const {local: store} = await localDatabase(t);
+  const original = JSON.parse('{"__proto__":{"flag":"safe"},"constructor":[{"n":0}]}');
+  await store.write(s => {s.legacy = original;});
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  const save = store.save.bind(store);
+  let attempts = 0;
+  store.save = async draft => {
+    if (++attempts !== 1) return save(draft);
+    started.resolve();
+    await resume.promise;
+    throw Error("full");
+  };
+  const changes = Promise.allSettled([
+    store.write(s => { s.legacy.__proto__.flag = "drop"; }),
+    store.write(s => { s.legacy.constructor[0].n = 10; return false; }, {skipSave: value => !value}),
+    store.write(s => { s.legacy.constructor[0].n++; }),
+  ]);
+  await started.promise;
+  assert.deepEqual(await store.read(s => s.legacy),original);
+  resume.resolve();
+  assert.deepEqual((await changes).map(r => r.status),["rejected","fulfilled","fulfilled"]);
+  assert.equal(store.saveFailures,1);
+  assert.equal(attempts,2);
+  const restored = JSON.parse(await fs.readFile(store.file,"utf8")).legacy;
+  assert.equal(restored.constructor[0].n,1);
+  assert.equal(restored.__proto__.flag,"safe");
+  assert.ok(Object.hasOwn(restored,"__proto__"));
+  assert.equal(await store.read(s=>s.legacy.flag),undefined);
+});
+
+test("initialized AI cost windows avoid the write queue even at the same timestamp", async t => {
+  const db = await localDatabase(t);
+  const save = t.mock.method(db.local, "save");
+  const write = t.mock.method(db.local, "write");
+  const starts = await Promise.all([100,100,101].map(at => db.aiCostSince(at)));
+  assert.deepEqual(starts,[100,100,100]);
+  assert.equal(save.mock.callCount(),1);
+  const initialized = write.mock.callCount();
+  assert.equal(await db.aiCostSince(100),100);
+  assert.equal(await db.aiCostSince(200),100);
+  assert.equal(write.mock.callCount(),initialized);
+});

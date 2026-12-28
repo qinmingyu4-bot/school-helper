@@ -402,3 +402,94 @@ test("chat file numbers remain stable across concurrent library reads, removal a
   assert.equal(remaining.c, 4);
   assert.equal((await db.chatFileNumbers("user", "course", "other", [groups[1]])).b, 1);
 });
+
+test("one source read hydrates only its own revision and rejects a mismatched record before body access", async () => {
+  const db = new StudyBridgeDatabase();
+  let doc = {id:"selected",userId:"alice",courseId:"math",title:"Book",sourcePages:[1],figureCount:3,materialStored:true};
+  let reads = 0;
+  db.dynamo = {get:async (pk,sk) => {
+    assert.deepEqual([pk,sk],["USER#alice","COURSE#math#DOC#selected"]);
+    return doc;
+  }};
+  db.readMaterial = async (user,course,key) => {
+    assert.equal(key,"DOC#selected");
+    reads++;
+    return {text:"content"};
+  };
+  const get = () => db.getDocument("alice","math","selected");
+  const sources = require("../lib/study-sources").createStudySources(db);
+  const select = () => sources.studySources({userId:"alice",courseId:"math"},"doc:selected");
+  assert.deepEqual(await get(),{...doc,text:"content"});
+  const [source] = await select();
+  assert.deepEqual([source.text,source.sourcePages,source.figureCount],["content",[1],3]);
+  assert.equal(reads,2);
+  doc = {...doc,id:"different"};
+  assert.equal(await get(), null);
+  assert.deepEqual(await select(), []);
+  assert.equal(await db.readDocumentContent("alice","math","selected"), null);
+  assert.equal(reads,2);
+});
+
+test("login saves once and competing heartbeats, repeated logout and a failed login never publish stale state", async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-login-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const db = new StudyBridgeDatabase();
+  db.dynamo = null;
+  db.local.file = path.join(directory, "database.json");
+  const persist = db.local.save.bind(db.local);
+  let saves = 0;
+  db.local.save = draft => { saves++; return persist(draft); };
+  const first = await db.createSession({ tokenHash: "one", userId: "a" });
+  assert.equal(saves, 1);
+  assert.equal((await db.getUserActivity("a")).lastSeenAt, first.createdAt);
+  const time = Date.parse(first.createdAt) + 60000;
+  const results = await Promise.all(Array.from({ length: 20 }, () => db.recordUserActivity("a", time)));
+  assert.equal(saves, 2);
+  for (const r of results) assert.equal(Date.parse(r.lastSeenAt), time);
+  await db.createSession({ tokenHash: "two", userId: "a" });
+  assert.equal(Date.parse((await db.getUserActivity("a")).lastSeenAt), time);
+  await Promise.all([db.deleteSession("one"), db.deleteSession("one")]);
+  assert.equal(saves, 4);
+  db.local.save = async () => { throw Error("disk full"); };
+  await assert.rejects(db.createSession({ tokenHash: "three", userId: "b" }), /disk full/);
+  assert.equal(await db.getUserActivity("b"), null);
+  const disk = JSON.parse(await fs.readFile(db.local.file, "utf8"));
+  assert.deepEqual(Object.keys(disk.sessions), ["two"]);
+  assert.deepEqual(Object.keys(disk.userActivity), ["a"]);
+});
+
+test("narrow drafts preserve other handles' changes and isolate aborted mutations", async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "studybridge-table-"));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const { LocalStore } = require("../lib/local-store");
+  const [a,b] = [1,2].map(() => new LocalStore(path.join(directory, "db.json")));
+  const options = { tables: ["users"] };
+  await a.write(s => { s.users.a = { name: "original" }; s.extension = { nested: true }; });
+  await Promise.all([
+    b.write(s => { s.messages.m = { content: "retained" }; }),
+    a.write(s => { assert.deepEqual(Object.keys(s), ["users"]); s.users.a.name = "kept"; }, options)
+  ]);
+  await assert.rejects(a.write(s => { s.users.a.name = "lost"; s.messages = {}; }, options), /Unexpected table/);
+  await a.write(s => { s.users.a.name = "discarded"; }, { ...options, skipSave: () => true });
+  await assert.rejects(a.write(s => { s.users.a.name = "aborted"; throw Error("abort"); }, options), /abort/);
+  await b.write(s => { delete s.extension; }, { tables: ["extension"] });
+  for (const snapshot of [await a.load(), JSON.parse(await fs.readFile(a.file, "utf8"))]) {
+    assert.equal(snapshot.users.a.name, "kept");
+    assert.equal(snapshot.messages.m.content, "retained");
+    assert.equal(Object.hasOwn(snapshot, "extension"), false);
+  }
+});
+
+test("schedule reads check owner, course and legacy header before fetching external text", async () => {
+  const db = new StudyBridgeDatabase();
+  const reads = [];
+  const base = { userId: "alice", courseId: "math", materialStored: true, type: "Schedule" };
+  db.dynamo = { query: async () => [
+    { ...base, id: "a" }, { ...base, id: "b", type: "Note", title: "[SCHEDULE_ITEM] Legacy" },
+    { ...base, id: "c", userId: "bob" }, { ...base, id: "d", courseId: "arts" }, { ...base, id: "e", type: "PDF" }
+  ] };
+  db.readMaterial = async (user, course, key) => { reads.push(key); return { text: key }; };
+  const rows = await db.listDocuments("alice", "math", { scheduleOnly: true });
+  assert.deepEqual(rows.map(row => row.text), ["DOC#a", "DOC#b"]);
+  assert.deepEqual(reads, ["DOC#a", "DOC#b"]);
+});

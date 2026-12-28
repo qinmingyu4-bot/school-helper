@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.0 — 2026-12-28 — Service and storage architecture
+
+Major release from 1.44.0. Split API handlers and page controllers, group local writes, and coordinate task receipts, usage accounting, material commits and shutdown. Keep existing public account access and the production feature catalog. Preserve drafts and prevent duplicate submissions after an interruption. Require verified restore and compatible writer protocols for future rollbacks. See [the module map](docs/module-map.md) and [handover procedure](docs/study-rollback.md).
+
 ## 1.44.0 — 2026-12-28 — Classroom recording, ZIP uploads and daily planning
 
 - MINOR from AWS 1.43.0 (`06819ff`). Promote eight accepted updates from B `af6e934`. Keep file reference chips, WeChat sign-in and revised interruption messages in beta.

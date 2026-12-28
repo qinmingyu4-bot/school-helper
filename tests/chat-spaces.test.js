@@ -34,3 +34,20 @@ test("DynamoDB general messages isolate users without counting a virtual course"
   assert.deepEqual(await db.listCourses("alice"), []);
   assert.deepEqual(await db.getUserStats("alice"), { courses: 0, documents: 0, messages: 1 });
 });
+
+test("DynamoDB admin stats count the whole history without changing display windows", async () => {
+  const db = new StudyBridgeDatabase();
+  const rows = ["general", "math"].flatMap(courseId =>
+    Array.from({length:1001}, (_,i)=>({userId:"alice",courseId,id:courseId+i,kind:"message"})));
+  db.dynamo = {
+    query: async (pk,prefix) => {
+      assert.equal(pk,"USER#alice");
+      if (prefix === "COURSE#") return [{id:"math",userId:"alice"}];
+      if (prefix.endsWith("#DOC#")) return [];
+      return [...rows.filter(m => prefix === "COURSE#"+m.courseId+"#MSG#"),
+        {userId:"bob",courseId:"math"}, {userId:"alice",courseId:"other"}];
+    }
+  };
+  assert.deepEqual(await db.getUserStats("alice"), {courses:1,documents:0,messages:2002});
+  assert.equal((await db.listMessages("alice","math")).length,80);
+});

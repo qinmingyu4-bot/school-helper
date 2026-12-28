@@ -9,16 +9,41 @@ const EVENTS = ["checkout.session.completed", "checkout.session.expired", "check
   "payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.canceled", "refund.created", "refund.updated", "refund.failed", "charge.refunded"];
 const fail = (message) => Object.assign(Error(message), { safe: true });
 function parseEnv(source) {
-  return Object.fromEntries(source.split(/\r?\n/).filter((line) => /^[A-Z][A-Z0-9_]*=/.test(line)).map((line) => {
-    const at = line.indexOf("="); return [line.slice(0, at), line.slice(at + 1).replace(/^(["'])(.*)\1$/, "$2")];
-  }));
+  // Match the application, including whitespace, quotes and the first assignment.
+  return require("../lib/file-environment").fileEnvironment(source);
+}
+function productionRuntime(fileValues) {
+  let identified = false;
+  const check = env => {
+    if (!env) return;
+    // A fallback URL can become active on the next restart. Check both names.
+    for (const key of ["APP_BASE_URL", "PUBLIC_BASE_URL", "BILLING_PUBLIC_BASE_URL"]) {
+      const base = env[key];
+      if (!base) continue;
+      if (base !== ORIGIN && (key === "BILLING_PUBLIC_BASE_URL" || base !== ORIGIN + "/")) {
+        throw fail("Payment target differs from production. Owner review is required.");
+      }
+      identified = true;
+    }
+    if (env.STUDYBRIDGE_PRIVATE_BETA === "true") throw fail("Private beta cannot configure live payment.");
+  };
+  check(fileValues);
+  check(process.env);
+  const app = require("../scripts/study-transition").instance(path.resolve("."));
+  if (!Number.isSafeInteger(app.pid) || app.pid <= 0 || app.pm2_env.status !== "online") {
+    throw fail("The production application process is not online.");
+  }
+  check(app.pm2_env);
+  check(app.pm2_env.env);
+  if (!identified) throw fail("A verified production origin is required before configuring payment.");
+  return app.pm2_env;
 }
 function renderEnv(source, values) {
-  return source.split(/\r?\n/).filter((line) => !Object.hasOwn(values, line.split("=", 1)[0])).join("\n").trimEnd() + "\n" + Object.entries(values).map(([key, value]) => `${key}=${value}`).join("\n") + "\n";
+  return source.split(/\r?\n/).filter((line) => !Object.hasOwn(values, line.split("=", 1)[0].trim())).join("\n").trimEnd() + "\n" + Object.entries(values).map(([key, value]) => `${key}=${value}`).join("\n") + "\n";
 }
 function configurationMatches(source, runtime, values) {
   const fileValues = parseEnv(source);
-  const keys = source.split(/\r?\n/).filter((line) => /^[A-Z][A-Z0-9_]*=/.test(line)).map((line) => line.split("=", 1)[0]);
+  const keys = source.split(/\r?\n/).filter(line => line.includes("=")).map(line => line.split("=", 1)[0].trim());
   return Object.entries(values).every(([key, value]) => keys.filter((name) => name === key).length === 1 && fileValues[key] === value &&
     String(runtime[key] ?? runtime.env?.[key] ?? fileValues[key] ?? "") === value);
 }
@@ -54,12 +79,19 @@ async function checkoutSupportsAlipay(stripe, priceId) {
     session.currency === "cad" && session.payment_method_types?.includes("alipay") &&
     closed.id === session.id && closed.status === "expired";
 }
-async function prepare(payload, stripe, db, { activateChannels = false } = {}) {
-  if (!/^(?:sk|rk)_live_[A-Za-z0-9_]+$/.test(payload.secretKey || "") || !/^whsec_[A-Za-z0-9_]+$/.test(payload.webhookSecret || "") || !/^we_[A-Za-z0-9_]+$/.test(payload.webhookId || "") ||
+function validatePayload(payload) {
+  if (!payload || !Object.hasOwn(payload, "checkoutAccess") || !["closed", "owner", "public"].includes(payload.checkoutAccess)) {
+    throw fail("Set checkoutAccess explicitly to closed, owner or public. Configuration was not changed.");
+  }
+  const fields = ["secretKey", "webhookSecret", "webhookId", "accountId", "ownerEmail", "monthPriceId", "semesterPriceId"];
+  if (!fields.every(key => Object.hasOwn(payload, key) && typeof payload[key] === "string") ||
+      !/^(?:sk|rk)_live_[A-Za-z0-9_]+$/.test(payload.secretKey || "") || !/^whsec_[A-Za-z0-9_]+$/.test(payload.webhookSecret || "") || !/^we_[A-Za-z0-9_]+$/.test(payload.webhookId || "") ||
       !/^acct_[A-Za-z0-9]+$/.test(payload.accountId || "") || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.ownerEmail || "") ||
       ![payload.monthPriceId, payload.semesterPriceId].every((id) => /^price_[A-Za-z0-9_]+$/.test(id || "")) || payload.monthPriceId === payload.semesterPriceId) throw fail("Invalid private Alipay configuration.");
-  const access = payload.checkoutAccess ?? "closed";
-  if (!["closed", "owner", "public"].includes(access)) throw fail("Unrecognized checkout access.");
+}
+async function prepare(payload, stripe, db, { activateChannels = false } = {}) {
+  validatePayload(payload);
+  const access = payload.checkoutAccess;
   const account = await checked("Stripe merchant account", () => stripe.accounts.retrieve());
   if (account.id !== payload.accountId || account.country !== "CA") throw fail("The key belongs to a different Stripe account. Configuration was not changed.");
   if (access !== "closed" && (!account.charges_enabled || !account.payouts_enabled)) {
@@ -118,6 +150,14 @@ async function replacePrivate(file, bytes) {
 }
 function restart(values) { execFileSync("pm2", ["restart", "studybridge", "--update-env"], { env: { ...process.env, ...values }, stdio: "pipe" }); }
 async function main() {
+  // Require a deliberate audience before running commands or touching the environment.
+  let input = "";
+  for await (const chunk of process.stdin) {
+    input += chunk;
+    if (input.length > 16384) throw fail("Private configuration payload is too large.");
+  }
+  const payload = JSON.parse(input);
+  validatePayload(payload);
   const expected = process.argv[2], revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   if (!/^[a-f0-9]{40}$/.test(expected || "") || expected !== revision) throw fail("Expected deployment revision does not match. Configuration was not changed.");
   const envFile = path.resolve(".env");
@@ -128,21 +168,16 @@ async function main() {
   });
   try {
     const original = await fs.readFile(envFile), fileValues = parseEnv(original.toString());
+    // Channel checks may create an unpaid session or update a webhook.
+    const runtime = productionRuntime(fileValues);
     for (const [key, value] of Object.entries(fileValues)) if (process.env[key] === undefined) process.env[key] = value;
-    let input = ""; for await (const chunk of process.stdin) { input += chunk; if (input.length > 16384) throw fail("Private configuration payload is too large."); }
-    const payload = JSON.parse(input), stripe = new Stripe(payload.secretKey, { apiVersion: API_VERSION, timeout: 15000, maxNetworkRetries: 1 });
+    const stripe = new Stripe(payload.secretKey, { apiVersion: API_VERSION, timeout: 15000, maxNetworkRetries: 1 });
     const { StudyBridgeDatabase } = require("../lib/database");
-    // The production rollout opens the approved CAD passes to all accounts.
-    // A deployment payload may explicitly narrow or close the audience.
-    payload.checkoutAccess ??= "public";
     console.log("Checking production payment settings.");
     const values = await prepare(payload, stripe, new StudyBridgeDatabase(), { activateChannels: true });
     console.log("Stripe merchant, prices, webhook, and tax checks passed.");
     const channelStatus = "Checkout access=" + values.ALIPAY_CHECKOUT_ACCESS + ", cards=" + values.STRIPE_PLUS_CARD_ENABLED + ", Alipay Checkout probe=" + (values.STRIPE_PLUS_ALIPAY_VERIFIED_CAPABILITY ? "verified" : "not used");
 
-    if (fileValues.BILLING_PUBLIC_BASE_URL && fileValues.BILLING_PUBLIC_BASE_URL !== ORIGIN) throw fail("Existing billing origin differs; owner review is required.");
-    const runtime = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).find((row) => row.name === "studybridge")?.pm2_env;
-    if (!runtime) throw fail("The production application process was not found.");
     const previous = Object.fromEntries(Object.keys(values).map((key) => [key, runtime[key] ?? runtime.env?.[key] ?? fileValues[key] ?? ""]));
     if (configurationMatches(original.toString(), runtime, values)) {
       console.log("Provider and runtime verified. " + channelStatus);
@@ -161,8 +196,8 @@ async function main() {
         if (ready) break; await new Promise((resolve) => setTimeout(resolve, 1000));
       }
       if (!ready) throw fail("Application health verification failed.");
-      const currentRuntime = JSON.parse(execFileSync("pm2", ["jlist"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).find((row) => row.name === "studybridge")?.pm2_env;
-      if (!currentRuntime || !Object.entries(values).every(([key, value]) => String(currentRuntime[key] ?? currentRuntime.env?.[key] ?? "") === value)) throw fail("Private runtime configuration verification failed.");
+      const currentRuntime = productionRuntime(values);
+      if (!Object.entries(values).every(([key, value]) => String(currentRuntime[key] ?? currentRuntime.env?.[key] ?? "") === value)) throw fail("Private runtime configuration verification failed.");
       const result = await fetch("http://127.0.0.1:3000/api/billing/alipay/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       if (result.status !== 401) throw fail("Payment endpoint authentication check failed.");
       execFileSync("pm2", ["save"], { stdio: "pipe" });

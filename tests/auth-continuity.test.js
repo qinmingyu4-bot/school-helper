@@ -6,10 +6,21 @@ const { startGoogleOAuth, verifyGoogleOAuth } = require('../lib/google-oauth');
 const source = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
 const handler = source.slice(source.indexOf('  async function handleAction('), source.indexOf('  function keepLatestAfterFontLoad('));
 const requestWithTimeout = source.slice(source.indexOf('  async function apiWithTimeout('), source.indexOf('  function loadLoginConfig('));
-function harness(action, fail = false) {
+function harness(action, fail = false, logoutResult) {
   const calls = [], state = { user: { id: 'alice' }, page: 'study', toast: '' };
   const cleanup = new Proxy({}, { get: (_, key) => () => calls.push(key) });
   const location = { href: 'https://example.test/login?page=classmates&classmateChat=chat_123', replace: p => calls.push(p) };
+  const original = { value: 'draft' };
+  const mailboxView = require('../public/mailbox-assistant').create({
+    getUser: () => state.user, field: id => id === 'emailOriginal' ? original : null
+  });
+  mailboxView.html();
+  mailboxView.reply.capture();
+  const savedReply = () => {
+    original.value = '';
+    mailboxView.reply.restore();
+    return original.value;
+  };
   let expire;
   const context = vm.createContext({ action, state, URL, URLSearchParams, AbortController, location, ui: { text: x => x }, esc: String,
     window: { setTimeout: (callback) => { expire = callback; }, clearTimeout() {} },
@@ -20,27 +31,32 @@ function harness(action, fail = false) {
         if (fail === 'timeout') await new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
       }
       if (fail) throw Error('offline');
+      if (path === '/api/auth/logout') return logoutResult;
       return { user: state.user };
     },
     $: () => ({ value: '' }), isAdmin: () => false,
-    officeTools: { takeSharedLink: () => null },
-    loadPage: async page => { calls.push(page); location.href = 'https://example.test/app?page=' + page; },
-    openPushLink: async url => calls.push(url.searchParams.get('classmateChat') || url.searchParams.get('scheduleItem')),
+    officeTools: { takeSharedLink: () => null }, creativeTools: {reset() {}},
+    loadPage: async (page, options = {}) => {
+      calls.push(page);
+      if (options.classmateChat || options.scheduleItem) calls.push(options.classmateChat || options.scheduleItem);
+      location.href = 'https://example.test/app?page=' + page;
+    },
     classmatePendingMessages: new Map([["chat", { content: "pending" }]]),
-    learningLoop: cleanup, classmateNotifications: cleanup, dmAttachments: cleanup, mailboxView: cleanup,
-    appearanceController: cleanup, studyHistoryCache: new Map([["kept", "history"]]), emailDraft: { kept: 'draft' }, scheduleQuickRequest: null, scheduleExtractionRequest: null,
+    studyDrafts: {clear:()=>calls.push("clearStudyDrafts")}, learningLoop: cleanup, classmateNotifications: cleanup, dmAttachments: cleanup, mailboxView,
+    appearanceController: cleanup, studyHistoryCache: new Map([["kept", "history"]]), scheduleQuickRequest: null, scheduleExtractionRequest: null,
     cancelScheduleVoice() {}, uploadPreviewUrls: new Map(), clearTimeout, learningStyleTimer: null,
-    learningStyleEditor: null, studyReplies: new Map(), deferredStudyReply: {}, deferredStudyTasks: true, studyTasks: null, localStorage: cleanup,
+    learningStyleEditor: null, studyReplies: new Map(), deferredStudyReply: {}, deferredStudyTasks: true, pageLoadGeneration: 1, studyTasks: {clear:()=>calls.push("clearTasks")}, releaseStudyView:()=>calls.push("releaseStudyView"), localStorage: cleanup,
     setToast: message => { state.toast = message; }, render: () => calls.push('render'),
     root: { querySelector: () => null, insertAdjacentHTML: () => calls.push('notice') }
   });
-  const entry = source.slice(source.indexOf('  function focusAdminUsersEntry('), source.indexOf('  async function boot('));
+  const entry = source.slice(source.indexOf('  function loadEntryPage('), source.indexOf('  async function boot('));
   context.canAccessAdminConsole = () => context.isAdmin();
   context.feedbackView = { hasLink: () => false };
   context.STUDENT_PAGES = ['study', 'schedule', 'classmates'];
-  vm.runInContext(handler + requestWithTimeout + entry, context);
+  const push = source.slice(source.indexOf('  function openPushLink('), source.indexOf('  if ("serviceWorker" in navigator)'));
+  vm.runInContext(handler + requestWithTimeout + entry + push, context);
   const button = { dataset: { action }, isConnected: true };
-  return { calls, state, context, button, run: () => context.handleAction(button), expire: () => expire() };
+  return { calls, state, context, button, savedReply, run: () => context.handleAction(button), expire: () => expire() };
 }
 for (const problem of ['network error', 'timeout']) {
   test(`sign-out ${problem} keeps workspace and drafts and lets Settings offer retry`, async () => {
@@ -49,18 +65,30 @@ for (const problem of ['network error', 'timeout']) {
     if (problem === 'timeout') h.expire();
     assert.equal(await result, false);
     assert.deepEqual(h.calls, ['request']);
+    assert.equal(h.context.pageLoadGeneration, 1);
     assert.equal(h.context.studyHistoryCache.get('kept'), 'history');
-    assert.equal(h.context.emailDraft.kept, 'draft');
+    assert.equal(h.savedReply(), 'draft'); assert.ok(!h.calls.includes('clearStudyDrafts'));
     assert.equal(h.context.classmatePendingMessages.size, 1);
     assert.equal(h.state.user.id, 'alice');
     assert.equal(h.button.disabled, false);
   });
 }
+test('only confirmed hosted beta sign-out stays on the signed-out page', async () => {
+  for (const flag of [true, false, 'true']) {
+    const h = harness('logout', false, { ok: true, betaSignedOut: flag });
+    assert.equal(await h.run(), true);
+    assert.equal(h.calls[0], 'request');
+    assert.ok(h.calls.includes('clearStudyDrafts'));
+    assert.equal(h.calls.at(-1), flag === true ? '/beta/signed-out' : '/login');
+  }
+});
 test('successful sign-out confirms invalidation before clearing private client state', async () => {
   const h = harness('logout'); assert.equal(await h.run(), true);
+  assert.equal(h.context.pageLoadGeneration, 2);
+  assert.ok(h.calls.includes('clearTasks') && h.calls.includes('releaseStudyView'));
   assert.equal(h.context.classmatePendingMessages.size, 0);
-  assert.equal(h.calls[0], 'request'); assert.equal(h.calls.at(-1), '/login');
-  assert.equal(h.context.emailDraft.kept, undefined); assert.equal(h.context.studyHistoryCache.size, 0);
+  assert.equal(h.calls[0], 'request'); assert.equal(h.calls.at(-1), '/login'); assert.ok(h.calls.includes('clearStudyDrafts'));
+  assert.equal(h.savedReply(), ''); assert.equal(h.context.studyHistoryCache.size, 0);
   assert.equal(h.context.deferredStudyReply, null); assert.equal(h.context.deferredStudyTasks, false);
 });
 for (const [page, key, id] of [['classmates', 'classmateChat', 'chat_123'], ['schedule', 'scheduleItem', 'event_123']]) {

@@ -6,6 +6,19 @@
   background: var(--panel); color: var(--ink); box-shadow: var(--shadow);
   font-size: 13px; overflow-wrap: anywhere;
 }
+.toast { max-width: calc(100vw - 36px); overflow-wrap: anywhere; }
+/* Keep the notice selectable above the Study composer, including after a
+   rejected send. Older browsers use viewport spacing without anchor support. */
+.study-workspace > .composer { anchor-name: --study-composer; }
+#root:has(.study-workspace) > .toast {
+  position-anchor: --study-composer;
+  bottom: clamp(120px, 32dvh, 230px);
+  bottom: clamp(120px, anchor(top, 32dvh), 48dvh);
+  max-height: 24dvh;
+  overflow-y: auto;
+  z-index: 35;
+}
+.feedback-diagnostic code { -webkit-user-select: all; user-select: all; }
 .feedback-banner button { min-height: 38px; white-space: nowrap; padding: 5px 9px; }
 .feedback-banner [data-feedback-dismiss] { min-width: 36px; }
 .feedback-dialog {

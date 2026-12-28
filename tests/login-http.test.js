@@ -16,6 +16,11 @@ test("HTTP sign-in failure protection preserves valid sessions and independent u
     users[id] = { id, email, name: id, passwordHash: id === "google" ? "" : passwordHash, role: "student", profile: { sbId: id } };
     emailIndex[email] = id;
   }
+  for (const size of [129, 1024]) {
+    const id = "past" + size, email = id + "@example.test";
+    users[id] = { id, email, name: id, role: "student", profile: { sbId: id }, passwordHash: await hashPassword("X".repeat(size)) };
+    emailIndex[email] = id;
+  }
   users.legacy = { id: "legacy", email: "legacy@example.test", name: "Legacy", passwordHash, role: "student", profile: { school: "Kept school" } };
   emailIndex[users.legacy.email] = "legacy";
   await fs.writeFile(file, JSON.stringify({ users, emailIndex, sessions: {}, courses: {}, documents: {}, messages: {} }));
@@ -79,6 +84,26 @@ test("HTTP sign-in failure protection preserves valid sessions and independent u
     assert.equal(signedIn.status, 200);
     assert.equal((await signedIn.json()).user.id, user.id);
     assert.equal(JSON.parse(await fs.readFile(file, "utf8")).users.legacy.profile.sbId, "Custom01");
+  });
+
+  await t.test("old passwords over 128 still work in full for email, SB ID and password changes", async () => {
+    for (const size of [129, 1024]) {
+      const id = "past" + size, email = users[id].email, currentPassword = "X".repeat(size);
+      assert.equal((await login(email, currentPassword)).status, 200);
+      assert.equal((await login(id, currentPassword.slice(0, 128))).status, 401);
+      const response = await login(id, currentPassword);
+      assert.equal(response.status, 200);
+      const cookie = response.headers.getSetCookie().find(v => v.startsWith("sb_session=")).split(";")[0];
+      const { security } = await (await fetch(base + "/api/me/security", { headers: { cookie } })).json();
+      const password = "Changed!";
+      const saved = await fetch(base + "/api/me/password", {
+        method: "POST", headers: { cookie, "content-type": "application/json", "x-csrf-token": security.csrfToken },
+        body: JSON.stringify({ userId: id, currentPassword, password, passwordConfirm: password })
+      });
+      assert.equal(saved.status, 200);
+      assert.equal((await login(email, currentPassword)).status, 401);
+      assert.equal((await login(email, password)).status, 200);
+    }
   });
 
   await t.test("ten wrong credentials throttle only that pair, with no cookie or cacheable response", async () => {

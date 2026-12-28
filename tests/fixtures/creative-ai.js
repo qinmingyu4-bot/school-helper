@@ -29,7 +29,12 @@ globalThis.fetch = async (url, options) => {
   }
   if (String(url).includes("/containers/")) return new Response(String(url).includes("cfile_png") ? png : printable ? fs.readFileSync(path.join(__dirname, "cheatsheet-a4.pdf")) : Buffer.from("%PDF-1.7\n%%EOF"));
   if (String(url).includes("/images/")) {
-    if (JSON.parse(options.body).prompt.includes("SLOW")) await new Promise((resolve, reject) => options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true }));
+    if (JSON.parse(options.body).prompt.includes("SLOW")) {
+      options.signal.throwIfAborted();
+      await new Promise((resolve, reject) => {
+        options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+      });
+    }
     return Response.json({ data: [{ b64_json: png.toString("base64") }] });
   }
   throw new Error("Unexpected creative provider route");

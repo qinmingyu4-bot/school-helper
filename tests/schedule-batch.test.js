@@ -102,3 +102,38 @@ test("Dynamo batches transact together and retry a concurrent duplicate check us
   assert.equal(transactions, 1);
   assert.equal((await db.listCourses("alice")).length, 1);
 });
+
+test("a full import normalizes the course directory once and preserves all 80 assignments and sources", () => {
+  const { prepareBatch } = require("../lib/schedule-batch");
+  let reads = 0;
+  const courses = Array.from({ length: 100 }, (_, i) => ({
+    userId: "alice", id: "course" + i, get name() { reads++; return "MAT" + (100 + i); }
+  }));
+  const items = normalize(Array.from({ length: 80 }, (_, i) => ({
+    ...meeting, kind: "DDL", course: "MAT" + (100 + i), title: "Quiz " + i, evidence: "Page " + (1 + i)
+  })));
+  const result = prepareBatch("alice", items, courses, []);
+  assert.equal(result.saved, 80);
+  assert.equal(result.newCourse, false);
+  assert.deepEqual(result.records.map(row => row.courseId), courses.slice(0, 80).map(row => row.id));
+  assert.deepEqual(result.records.map(row => JSON.parse(row.text)), items);
+  // One planner scan, one course classification, one name normalization.
+  assert.ok(reads <= courses.length * 3, String(reads));
+  assert.equal(prepareBatch("alice", items, courses, result.records).duplicates, 80);
+});
+
+test("schedule matching refreshes on retry and keeps ambiguous aliases, explicit targets and owners separate", () => {
+  const { prepareBatch } = require("../lib/schedule-batch");
+  const course = (id, name, fields) => ({ id, userId: "alice", name, ...fields });
+  const courses = [course("first", "MAT135H1"), course("other", "MAT135", { userId: "bob" }),
+    course("archived", "MAT135", { archivedAt: "2026" }), course("sample", "MAT135", { sampleDocumentIds: [] }),
+    course("main", "MAT135", { chatType: "general" }), course("planner", "Schedule & Deadlines")];
+  const items = normalize(["MAT135", "MAT135H1F", "MAT135"].map((label, i) => ({
+    ...meeting, kind: "DDL", title: "Test " + i, course: label, ...(i === 2 && { courseId: "sample" })
+  })));
+  const destinations = () => prepareBatch("alice", items, courses, []).records.map(doc => doc.courseId);
+  assert.deepEqual(destinations(), ["first", "first", "sample"]);
+  courses.push(course("second", "MAT135H5"));
+  assert.deepEqual(destinations(), ["planner", "first", "sample"]);
+  assert.throws(() => prepareBatch("alice", [{ ...items[0], courseId: "other" }], courses, []), { statusCode: 404 });
+});

@@ -3,8 +3,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const { test } = require("node:test");
 const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
-const helpers = source.slice(source.indexOf("  function classmateMutationKey("), source.indexOf("  async function readFiles("));
-const actions = source.slice(source.indexOf('      if (action === "add-classmate")'), source.indexOf('      if (action === "draft-email")'));
+const createClassmatesPage = require("../public/classmates-page");
 
 test("reminder suppression requires the selected conversation to actually be visible", () => {
   const state = { page: "classmates", classmateChatOpen: true, classmateProfileOpen: false, activeClassmateId: "chat" };
@@ -39,11 +38,12 @@ function harness(action = "send-dm") {
     api: (path, options) => new Promise((resolve, reject) => requests.push({ path, options, resolve, reject })),
     loadPage: async (page) => { state.page = page; loads.push(page); generation++; },
     setToast: (text) => notices.push(text), render() {},
-    get pageLoadGeneration() { return generation; }
+    get generation() { return generation; }
   });
-  vm.runInContext(`const classmateMutations = new Set(); let classmateListDraft = "PeerID"; ${helpers}
-    async function run(button) { const action = button.dataset.action; ${actions} }`, context);
-  return { state, button, buttons, input, sbInput, requests, loads, notices, context, run: (target = button) => context.run(target),
+  const controller = createClassmatesPage(context);
+  controller.captureClassmateList();
+  context.updateClassmateMutationButtons = controller.updateClassmateMutationButtons;
+  return { state, button, buttons, input, sbInput, requests, loads, notices, context, run: (target = button) => controller.classmateActions[target.dataset.action](target),
     navigate: (page = "study") => { state.page = page; generation++; } };
 }
 
@@ -174,7 +174,7 @@ test("obsolete live responses stop before fetching another account's chat or clo
 });
 
 test("late read acknowledgements cannot alter a newly signed-in account's unread count", async () => {
-  const acknowledge = source.slice(source.indexOf("  async function acknowledgeClassmateRead("), source.indexOf("  function classmateMutationKey("));
+  const acknowledge = source.slice(source.indexOf("  async function acknowledgeClassmateRead("), source.indexOf("  async function readFiles("));
   const state = { user: { id: "alice" }, page: "classmates", activeClassmateId: "chat", classmateChatOpen: true,
     directMessageReadIds: ["message"], classmates: { classmates: [{ id: "chat", unreadCount: 5 }] } };
   let complete; const updates = [];
@@ -191,7 +191,7 @@ test("late read acknowledgements cannot alter a newly signed-in account's unread
 });
 
 test("the phone main menu never marks its hidden mounted conversation as read", async () => {
-  const acknowledge = source.slice(source.indexOf("  async function acknowledgeClassmateRead("), source.indexOf("  function classmateMutationKey("));
+  const acknowledge = source.slice(source.indexOf("  async function acknowledgeClassmateRead("), source.indexOf("  async function readFiles("));
   for (const mobile of [{ active: true, view: "menu" }, { active: true, view: "page", panel: true }]) {
     const requests = [];
     const state = { user: { id: "alice" }, page: "classmates", activeClassmateId: "chat", classmateChatOpen: true, directMessageReadIds: ["message"] };

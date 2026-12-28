@@ -446,32 +446,6 @@ section.page-header { height: auto; min-height: 54px; }
   background: #fff;
   scrollbar-gutter: stable;
 }
-.study-workspace .composer {
-  position: relative;
-  bottom: auto;
-  gap: 6px;
-  padding: 8px 28px 10px;
-}
-.study-workspace .compose-row {
-  gap: 8px;
-}
-.study-workspace .compose-row textarea {
-  height: 44px;
-  min-height: 44px;
-  max-height: 120px;
-  padding: 10px 12px;
-  line-height: 22px;
-}
-.study-workspace .attach {
-  width: 44px;
-  height: 44px;
-  font-size: 20px;
-}
-.study-workspace .send {
-  min-width: 72px;
-  height: 44px;
-  padding: 8px 12px;
-}
 .study-workspace .study-toolbar {
   display: grid;
   grid-template-columns: 148px minmax(0, 1fr);
@@ -701,19 +675,13 @@ section.page-header { height: auto; min-height: 54px; }
   gap: 12px;
   padding: 18px 28px 32px;
 }
-.tabs, .tools-tabs {
+.tabs {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
 }
-.tabs .active, .tools-tabs .active {
+.tabs .active {
   border-color: var(--green);
-}
-.tools-tabs {
-  margin: 16px 28px 0;
-}
-.tools-tabs button {
-  flex: 0 0 auto;
 }
 .inline-fields {
   display: grid;
@@ -763,21 +731,6 @@ section.page-header { height: auto; min-height: 54px; }
   border-radius: 50%;
   background: var(--danger);
 }
-.classmates-layout {
-  grid-template-columns: minmax(300px, 410px) minmax(0, 1fr);
-}
-.friend-row {
-  width: 100%;
-  display: grid;
-  gap: 4px;
-  text-align: left;
-  margin-top: 8px;
-}
-.chat-panel {
-  display: grid;
-  grid-template-rows: auto auto minmax(260px, 1fr) auto;
-  gap: 12px;
-}
 .peer-card {
   position: relative;
   border: 1px solid var(--line);
@@ -807,46 +760,6 @@ section.page-header { height: auto; min-height: 54px; }
 .peer-card h3, .peer-card p, .peer-card span {
   margin-left: 84px;
 }
-.dm-list {
-  display: grid;
-  gap: 10px;
-  overflow-y: auto;
-  min-height: 260px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--soft);
-}
-.dm {
-  width: min(420px, 75%);
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-}
-.dm.mine {
-  justify-self: end;
-  background: #edf4ff;
-  border-color: #b9cdf8;
-}
-.schedule-item {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 12px;
-  align-items: center;
-  padding: 12px;
-  margin-top: 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-}
-.schedule-item > span {
-  padding: 6px 10px;
-  border-radius: 99px;
-  background: #edf6f2;
-  color: var(--green);
-  font-weight: 600;
-}
 .done { opacity: .68; }
 .output-box, .doc-editor, .slide-preview {
   min-height: 260px;
@@ -870,43 +783,10 @@ section.page-header { height: auto; min-height: 54px; }
   padding: 8px;
 }
 .slide-body { min-height: 170px; margin-top: 10px; }
-.status-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-}
-.status-grid div {
-  display: grid;
-  gap: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px;
-  background: #fff;
-}
-.status-grid span {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-}
 .green { background: var(--green); }
 .orange { background: var(--warn); }
 .red { background: var(--danger); }
-.invite-row, .user-row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 8px;
-  align-items: center;
-  padding: 12px;
-  margin-top: 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-}
-.user-row {
-  grid-template-columns: 1fr auto auto auto;
-}
-.card, .user-row > *, .invite-row > * { min-width: 0; }
-.user-row, .invite-row { overflow-wrap: anywhere; }
+.card { min-width: 0; }
 .busy, .toast {
   position: fixed;
   right: 18px;
@@ -923,10 +803,8 @@ section.page-header { height: auto; min-height: 54px; }
 @media (max-width: 900px) {
   .app-shell { grid-template-columns: 1fr; }
   .sidebar { position: relative; height: auto; }
-  .two-col, .classmates-layout { grid-template-columns: 1fr; }
-  .status-grid { grid-template-columns: 1fr; }
+  .two-col { grid-template-columns: 1fr; }
   .composer { position: static; }
-  .user-row, .invite-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .study-workspace .chat-area { padding: 16px 16px 0; }
   .message.user > div { max-width: calc(100% - 38px); }
 }

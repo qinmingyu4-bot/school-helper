@@ -618,6 +618,15 @@ test("account, course, upload, and persistence health check", { timeout: 150000 
       method: "PATCH", cookie: bob.cookie, body: { action: "accept" }
     });
     assert.equal(accepted.status, 200);
+    const workspace = "/api/classmates?view=workspace";
+    assert.equal((await request(workspace)).status, 401);
+    const roster = await request(workspace, { cookie: bob.cookie });
+    assert.equal(roster.status, 200);
+    assert.equal(Object.hasOwn(roster.data, "candidates"), false);
+    assert.ok(roster.data.classmates.some(mate => mate.id === accepted.data.classmate.id));
+    const { candidates, ...legacy } = (await request("/api/classmates", { cookie: bob.cookie })).data;
+    assert.ok(Array.isArray(candidates));
+    assert.deepEqual(roster.data, legacy);
     const route = `/api/classmates/${accepted.data.classmate.id}/messages`;
     assert.equal((await request(route, { cookie: admin.cookie })).status, 404);
     assert.equal((await request("/api/classmates/events")).status, 401);

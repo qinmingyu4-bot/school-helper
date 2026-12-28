@@ -45,6 +45,10 @@ test("backup snapshots retain file bytes even after source deletion and corrupte
   const state = await db.local.load(), backup = path.join(directory, "snapshot");
   const entries = await files.snapshot(db.local.file, state, backup);
   assert.equal(entries.length, 1);
+  const saved = path.join(backup, entries[0].name);
+  assert.equal((await fs.stat(saved)).nlink, 1);
+  await assert.rejects(files.snapshot(db.local.file, state, backup), {code:"EEXIST"});
+  await fs.writeFile(path.join(files.root(db.local.file), entries[0].name), "changed");
   await db.deleteMaterials("alice", "math", "CHAT#date#msg#");
   assert.ok((await fs.readFile(path.join(backup, entries[0].name), "utf8")).includes("Private original"));
   const bad = { version: 1, digest: "../bad", bytes: 4 };
@@ -84,4 +88,31 @@ test("release backup includes immutable private-file snapshots alongside the JSO
   assert.equal(manifest.materialFiles.length, 1);
   await db.deleteMaterials("alice", "math");
   assert.match(await fs.readFile(path.join(backup, "material-files", manifest.materialFiles[0].name), "utf8"), /Private release backup/);
+});
+
+test("opening a saved citation after reopening storage ignores unrelated files and preserves the selected original", async t => {
+  const { db } = await setup(t);
+  const scope = { userId: "alice", courseId: "math", conversationId: "default" };
+  await db.createCourse({ id: "math", userId: "alice" });
+  const refs = [];
+  for (const id of ["first", "second"]) {
+    const file = { kind: "pdf", name: id, text: "Extract " + id, dataUrl: "data:application/pdf;base64,QQ==" };
+    const attachmentRef = await db.saveChatAttachments("alice", "math", id, [file]);
+    await db.createMessage({ ...scope, id, role: "user", attachmentRef, attachments: [{ name: id }] });
+    refs.push(attachmentRef);
+  }
+  const reopened = new StudyBridgeDatabase();
+  reopened.dynamo = null;
+  reopened.local.file = db.local.file;
+  const keys = [], read = reopened.readMaterial.bind(reopened);
+  reopened.readMaterial = (...args) => { keys.push(args[2]); return read(...args); };
+  const { studySources, studyVisual } = require("../lib/study-sources").createStudySources(reopened);
+  const [source] = await studySources(scope, "attachment:" + refs[1] + ":0");
+  assert.deepEqual(keys, ["STUDYSOURCE#" + refs[1]]);
+  assert.equal(source.text, "Extract second");
+  assert.equal(source.dataUrl, undefined);
+  assert.equal((await studyVisual(scope, source)).name, "second");
+  assert.deepEqual(keys, ["STUDYSOURCE#" + refs[1], refs[1]]);
+  await reopened.deleteConversation("alice", "math", "default");
+  assert.deepEqual(await studySources(scope, source.id), []);
 });

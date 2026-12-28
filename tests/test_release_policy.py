@@ -47,6 +47,38 @@ class ReleasePolicyTests(unittest.TestCase):
         for paths in [[], ['public/app.js'], ['README.md', 'server.js'], ['release-plan.json'], ['docs/code.js'], ['scripts/deploy-release.sh']]:
             self.assertFalse(policy.documentation_only(paths))
 
+class WorkflowScopeTests(unittest.TestCase):
+    def test_production_credentials_require_main_including_manual_runs(self):
+        workflow = (Path(policy.__file__).parents[1] / '.github/workflows/deploy.yml').read_text()
+        jobs = workflow.split('\njobs:\n', 1)[1]
+        entry = jobs.split('  release-policy:\n', 1)[1].split('    steps:', 1)[0]
+        deploy = jobs.split('  deploy:\n', 1)[1].split('    steps:', 1)[0]
+        self.assertIn("    if: github.ref == 'refs/heads/main'\n", entry)
+        self.assertIn("    if: github.ref == 'refs/heads/main' && needs.release-policy.outputs.deploy == 'true'\n", deploy)
+        self.assertIn('python3 scripts/check-release-policy.py --manual', jobs)
+        self.assertIn('if [ "$(git rev-parse origin/main)" != "$1" ]', jobs)
+
+    def test_certificate_jobs_are_limited_to_main_and_their_named_maintenance_branch(self):
+        for name, branch in [('domain', 'codex/studybridge-domain-https'), ('ip', 'codex/aws-ip-https')]:
+            workflow = (Path(policy.__file__).parents[1] / f'.github/workflows/{name}-https.yml').read_text()
+            self.assertIn(f'    branches: [{branch}]', workflow)
+            job = workflow.split('  https:\n', 1)[1].split('    steps:', 1)[0]
+            self.assertIn(f"    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/{branch}'\n", job)
+            self.assertIn('  group: studybridge-production\n  cancel-in-progress: false', workflow)
+
+    def test_continuation_runs_offline_release_checks_without_deployment(self):
+        workflow = (Path(policy.__file__).parents[1] / '.github/workflows/verify-study-release.yml').read_text()
+        branch = "codex/32i-plan-continuation"
+        self.assertIn("'" + branch + "'", workflow.split('permissions:', 1)[0])
+        for label in ['Check version against current production', 'Drive the previous public client',
+                      'Rehearse the guarded Step 32 pair']:
+            step = workflow.split('- name: ' + label, 1)[1].split('\n      - ', 1)[0]
+            self.assertIn("github.ref_name == '" + branch + "'", step.split('run:', 1)[0])
+        self.assertNotIn('secrets.', workflow)
+        self.assertNotIn('workflow_dispatch:', workflow)
+        self.assertIn('bash scripts/check-rollback-pair.sh "$old" "$new"', workflow)
+
+
 class DeploymentGateIntegrationTests(unittest.TestCase):
     def setUp(self):
         import tempfile

@@ -9,6 +9,7 @@
   const number = (value) => Number(value).toLocaleString(ui.locale());
   const date = (value, options = { dateStyle: "medium", timeStyle: "short" }) =>
     value ? new Date(value).toLocaleString(ui.locale(), options) : ui.text("暂无记录");
+  const shortUtcDay = (value) => date(value, { month: "short", day: "numeric", timeZone: "UTC" });
   const percent = (numerator, denominator) => denominator
     ? (numerator / denominator).toLocaleString(ui.locale(), { style: "percent", maximumFractionDigits: 1 }) : "—";
   const features = { study: "学习", schedule: "日程", grades: "成绩规划", mailbox: "邮箱助手",
@@ -41,7 +42,6 @@
     if (!todaySynced) notes.push("今日账单待同步");
     if (available && official.stale) notes.push("上次成功同步，当前同步暂缓");
 
-    const dayLabel = (value) => date(value, { month: "short", day: "numeric", timeZone: "UTC" });
     const first = Date.parse(day) - 6 * 86400000;
     const recent = daily.filter((row) => row.day < day && Date.parse(row.day) >= first && Number.isFinite(row.amountUsd))
       .sort((a, b) => b.day.localeCompare(a.day));
@@ -49,9 +49,9 @@
     const readTime = fetchedAt ? `<time datetime="${esc(fetchedAt)}">${esc(date(fetchedAt, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }))}</time>` : "";
     return `<div class="admin-daily-cost-headline">
       <strong>${esc(money(todaySynced ? today : 0))}</strong>
-      <small>${[...(day ? [esc(dayLabel(day))] : []), ...notes.map(label), ...(readTime ? [`${label("读取时间")} ${readTime}`] : [])].join(" · ")}</small>
+      <small>${[...(day ? [esc(shortUtcDay(day))] : []), ...notes.map(label), ...(readTime ? [`${label("读取时间")} ${readTime}`] : [])].join(" · ")}</small>
     </div>${recent.length ? `<dl class="admin-daily-cost-days" aria-label="${label("近 7 天每日成本")}">${recent.map((row) =>
-      `<div><dt><time datetime="${esc(row.day)}">${esc(dayLabel(row.day))}</time></dt><dd>${esc(money(row.amountUsd))}</dd></div>`).join("")}</dl>` : ""}`;
+      `<div><dt><time datetime="${esc(row.day)}">${esc(shortUtcDay(row.day))}</time></dt><dd>${esc(money(row.amountUsd))}</dd></div>`).join("")}</dl>` : ""}`;
   }
 
   function costRow(data) {
@@ -75,12 +75,18 @@
     ];
     const recovery = c.studyRecovery;
     const en = ui.locale().startsWith("en");
+    const retryBreakdown = recovery?.retries && recovery.manualRetries != null ? [
+      (en ? "Automatic " : "自动重试 ") + number(recovery.automaticRetries),
+      (en ? "Manual " : "手动重试 ") + number(recovery.manualRetries),
+      recovery.unclassifiedRetries ? (en ? "Unclassified " : "未分类 ") + number(recovery.unclassifiedRetries) : ""
+    ].filter(Boolean).join(" · ") : "";
     const recoveryDetails = recovery && (recovery.interrupted || recovery.retries) ? `
       <h3>${en ? "Problem set recovery" : "题集恢复"}</h3>
       <ul class="admin-usage-list">
         <li><span>${en ? "Interrupted requests" : "中断调用"} · ${esc(number(recovery.interrupted))}</span><small>${esc(money(recovery.interruptedUsd))} · ${label("待核对请求")} ${esc(number(recovery.unknownInterrupted))}</small></li>
         <li><span>${en ? "Requests on retried batches" : "重试批次调用"} · ${esc(number(recovery.retries))}</span><small>${esc(money(recovery.retryUsd))} · ${label("待核对请求")} ${esc(number(recovery.unknownRetries))}</small></li>
       </ul>
+      ${retryBreakdown ? `<p class="admin-usage-note">${esc(retryBreakdown)}</p>` : ""}
       <p class="admin-usage-note">${en ? "Recorded costs only. Groups can overlap and are already included in the total." : "仅显示已记录费用。两类调用可能重叠，费用已计入总额。"}</p>` : "";
     const list = c.sources.map((r) => `<li><span>${label(sourceNames[r.source] || "调用来源未标记")} · ${esc(r.model)}</span><small>${esc(money(r.calculatedUsd))} · ${esc(number(r.requests))} ${label("次请求")}${r.failedUsd ? ` · ${label("失败调用成本")} ${esc(money(r.failedUsd))}` : ""}${r.unknownRequests ? ` · ${label("待核对请求")} ${esc(number(r.unknownRequests))}` : ""}</small></li>`).join("");
     const officialItems = official?.status === "available" ? `<p class="admin-usage-note">${label("官方账单范围")}: ${esc(official.projectId)} · ${label(official.keyFiltered ? "已限定 API 密钥" : "项目全部密钥")} · ${label("读取时间")}: ${esc(date(official.fetchedAt))}</p>
@@ -133,12 +139,11 @@
 
   function chart(data) {
     const peak = Math.max(1, ...data.trend.map((point) => point.activeUsers));
-    const shortDate = (day) => date(day, { month: "short", day: "numeric", timeZone: "UTC" });
-    const bars = data.trend.map(({ day, activeUsers }) => `<div class="admin-usage-track" title="${esc(ui.message`${shortDate(day)} · ${number(activeUsers)} 人`)}"><span style="--bar-height:${activeUsers / peak * 100}%"></span></div>`).join("");
-    const dates = data.trend.map(({ day, activeUsers }) => `<li><span>${esc(shortDate(day))}</span><small>${number(activeUsers)}</small></li>`).join("");
+    const bars = data.trend.map(({ day, activeUsers }) => `<div class="admin-usage-track" title="${esc(ui.message`${shortUtcDay(day)} · ${number(activeUsers)} 人`)}"><span style="--bar-height:${activeUsers / peak * 100}%"></span></div>`).join("");
+    const dates = data.trend.map(({ day, activeUsers }) => `<li><span>${esc(shortUtcDay(day))}</span><small>${number(activeUsers)}</small></li>`).join("");
     const first = data.trend[0]?.day, last = data.trend.at(-1)?.day;
     return `<h3>${label("每日活跃人数")}</h3><div class="admin-usage-chart" aria-hidden="true">${bars}</div>
-      <div class="admin-usage-chart-axis" aria-hidden="true"><span>${esc(first ? shortDate(first) : "")}</span><span>${first !== last ? esc(shortDate(last)) : ""}</span></div>
+      <div class="admin-usage-chart-axis" aria-hidden="true"><span>${esc(first ? shortUtcDay(first) : "")}</span><span>${first !== last ? esc(shortUtcDay(last)) : ""}</span></div>
       <details class="admin-usage-days"><summary>${label("查看每日人数")}</summary><ul class="admin-usage-list">${dates}</ul></details>`;
   }
 
@@ -195,6 +200,9 @@
     let actor, panel, costPanel, detail, period = 7, costPeriod = 7;
     const view = (userId) => ({ days: period, userId, pending: false, request: 0 });
     function active() { return Boolean(actor && actor === getAdmin()); }
+    function currentView(target) {
+      return active() && (target === panel || target === costPanel || target === detail);
+    }
 
     function render(target) {
       const element = target.userId ? document.getElementById(summaryId(target.userId)) : root.querySelector(target.costsOnly ? "[data-admin-costs]" : "[data-admin-usage]");
@@ -218,21 +226,21 @@
     }
 
     async function load(target, refreshDaily = false) {
-      const updateDaily = target.costsOnly && (refreshDaily || !target.dailyReport);
+      target.updateDaily = target.costsOnly && (refreshDaily || !target.dailyReport);
       target.controller?.abort();
       const controller = new AbortController();
       target.controller = controller;
       target.pending = true;
       target.error = false;
-      if (updateDaily) target.dailyError = false;
+      if (target.updateDaily) target.dailyError = false;
       const request = ++target.request;
       render(target);
       try {
         const path = target.costsOnly ? "/api/admin/ai-costs" : target.userId ? `/api/admin/users/${encodeURIComponent(target.userId)}/usage` : "/api/admin/usage";
         const data = await api(`${path}?${target.costsOnly ? "period" : "days"}=${target.days}`, { signal: controller.signal });
-        if (active() && request === target.request && (target === panel || target === costPanel || target === detail)) {
+        if (currentView(target) && request === target.request) {
           target.data = data;
-          if (updateDaily || (target.costsOnly && data.through > target.dailyReport.through)) {
+          if (target.updateDaily || (target.costsOnly && data.through > target.dailyReport.through)) {
             target.dailyReport = data;
             target.dailyError = false;
           }
@@ -240,10 +248,10 @@
       } catch {
         if (!controller.signal.aborted) {
           target.error = true;
-          if (updateDaily) target.dailyError = true;
+          if (target.updateDaily) target.dailyError = true;
         }
       } finally {
-        if (active() && request === target.request && (target === panel || target === costPanel || target === detail)) {
+        if (currentView(target) && request === target.request) {
           target.pending = false;
           render(target);
         }
@@ -252,8 +260,13 @@
 
     function onControl(event, target) {
       const button = event.target.closest("[data-admin-usage-days], [data-admin-usage-refresh]");
-      if (!button || !active()) return;
+      if (!button || !currentView(target)) return;
       const selection = button.dataset.adminUsageDays;
+      // Refresh during a range request can use the same response for today.
+      if (!selection && target.pending) {
+        if (target.costsOnly) target.updateDaily = true;
+        return;
+      }
       if (selection) {
         const days = selection === "all" ? "all" : Number(selection);
         if (days === target.days && !target.error) return;

@@ -8,12 +8,12 @@ const apiSource = source.slice(source.indexOf("  async function api("), source.i
 function client(fetch) {
   let refreshes = 0;
   const reports = [];
-  const context = vm.createContext({ fetch, FormData, window: { StudyBridgeChatStream: require("../public/chat-stream") },
+  const context = vm.createContext({ fetch, FormData, scheduleReads: require("../public/schedule-reads"), window: { StudyBridgeRequestDiagnostics: require('../public/request-diagnostics'), StudyBridgeChatStream: require("../public/chat-stream") },
     ui: { text: (value) => value, message: (strings, ...values) => String.raw({ raw: strings }, ...values) },
     usageView: { refresh: () => { refreshes++; } }, state: { user: { id: "student" }, page: "schedule" },
     feedbackView: { remember: (report) => reports.push(report) } });
   const api = vm.runInContext(`${apiSource}; api`, context);
-  return { api, reports, refreshes: () => refreshes };
+  return { api, reports, state: context.state, refreshes: () => refreshes };
 }
 const packet = (event, data) => new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
@@ -76,4 +76,23 @@ test("calendar recovery preserves edited drafts and selections and releases busy
   assert.equal(state.scheduleCalendarOpen, false);
   assert.equal(state.scheduleCalendarDraft.endDate, "2027-04-09");
   assert.equal(renders, 2);
+});
+
+test("a calendar mutation invalidates a menu read after success only for the account that wrote it", async () => {
+  const response = (ok = true) => new Response("{}", { status: ok ? 200 : 409 });
+  let next = response(false);
+  const caller = client(async () => next);
+  const preview = caller.state.menuSchedule = { userId: "student" };
+  const write = () => caller.api("/api/schedule/manage", { method: "POST", body: {} });
+  await assert.rejects(write(), { status: 409 });
+  assert.equal(caller.state.menuSchedule, preview);
+  next = response();
+  const late = write();
+  caller.state.user = { id: "other" };
+  await late;
+  assert.equal(caller.state.menuSchedule, preview);
+  next = response();
+  await write();
+  assert.equal(caller.state.menuSchedule, null);
+  assert.equal(caller.state.dailyWriteRevision, 1);
 });

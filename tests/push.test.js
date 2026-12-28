@@ -59,13 +59,17 @@ test("server-wired at-time reminders include classes without end times but skip 
     { id: "too-late", kind: "TUT", startsAt: new Date(setup.time() - 6 * 60000).toISOString() }
   ];
   const documents = items.map((item) => ({ id: item.id, type: "Schedule", text: JSON.stringify({ title: item.id, ...item }) }));
+  // Exercise the real read path, including ownership, filtering and ordering.
+  await setup.db.local.write(state => {
+    state.courses.planner = { id: "planner", userId: "alice", name: "Schedule & Deadlines" };
+    for (const doc of documents) state.documents[doc.id] = { ...doc, courseId: "planner", userId: "alice" };
+    state.documents.foreign = { ...documents[0], id: "foreign", courseId: "planner", userId: "bob" };
+  });
   const source = await fs.readFile(path.join(__dirname, "../server.js"), "utf8");
-  const helpers = source.slice(source.indexOf("function parseScheduleDocument("), source.indexOf("function formatScheduleContext("));
+  const helpers = source.match(/^const listUserScheduleItems = .+;$/m)[0];
   const wiring = source.match(/^const schedulePush = .+;$/m)[0];
   const sandbox = vm.createContext({
-    db: Object.assign(Object.create(setup.db), { listCourses: async () => [{ id: "planner" }], listDocuments: async () => documents }),
-    scheduleItemPrefix: "[SCHEDULE_ITEM]", scheduleCourseName: "Schedule & Deadlines",
-    scheduleImport: { ...importer, completion: (item) => importer.completion(item, setup.time()) },
+    db: setup.db,
     createPushService: (options) => createPushService({ ...setup.options, ...options })
   });
   const service = vm.runInContext(`${helpers}\n${wiring}\nschedulePush;`, sandbox);

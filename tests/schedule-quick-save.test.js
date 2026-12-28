@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
 const clearFilePreview = source.slice(source.indexOf("  function clearScheduleFilePreview()"), source.indexOf("  function removeScheduleFile()"));
-const save = source.slice(source.indexOf("  async function confirmScheduleImport()"), source.indexOf("  function toolsPage()"));
+const save = source.slice(source.indexOf("  async function confirmScheduleImport()"), source.indexOf("  const { toolsPage, toolsWorkspaceHtml }"));
 
 function harness({ origin = "quick", count = 1, failAt = 0, duplicates = false } = {}) {
   const text = "十一月三日早上九点从多伦多飞香港";

@@ -27,11 +27,37 @@ test('Office routes enforce login, actor identity and sharing ownership without 
       setHeader(name, value) { result.headers[name.toLowerCase()] = value; },
       getHeader(name) { return result.headers[name.toLowerCase()]; },
       writeHead(status, headers) { result.status = status; Object.assign(result.headers, headers); },
-      end(body) { result.body = body ? JSON.parse(body) : null; },
+      end(body) { result.body = Buffer.isBuffer(body) && result.headers["content-type"]?.includes("spreadsheetml")
+        ? body : body ? JSON.parse(body) : null; },
     };
     try{await routeApi(req,res);}catch(error){result.status=error.statusCode||500;result.body={error:error.message};}
     return result;
   };
+  await t.test("spreadsheet exports and imports keep identities, formulas, styles and literal codes", async () => {
+    async function asOwner(action, values) {
+      const url = "/api/office/" + action;
+      const body = { kind: "sheets", ownerId: "alice", name: "验证.xlsx", ...values };
+      assert.equal((await request(url, { body })).status, 401);
+      assert.equal((await request(url, { who: "bob", body })).status, 403);
+      const result = await request(url, { who: "alice", body });
+      assert.equal(result.status, 200, result.body?.error);
+      return result;
+    }
+    const model = M.fresh("sheets");
+    model.sheets[0].cells = {
+      A1: { value: "0.25", style: { bold: true, format: "percent" } },
+      A2: { value: "=A1*2" }, B1: { value: "'00123" }
+    };
+    const out = await asOwner("export", { model });
+    const xml = new (require("adm-zip"))(out.body).readAsText("xl/worksheets/sheet1.xml");
+    assert.ok(xml.includes("<f>A1*2</f><v>0.5</v>"));
+    const input = await asOwner("import", { data: "data:" + out.headers["content-type"] + ";base64," + out.body.toString("base64") });
+    const { A1, A2, B1 } = input.body.model.sheets[0].cells;
+    assert.equal(A1.style.bold, true);
+    assert.equal(A1.style.format, "percent");
+    assert.equal(A2.value, "=A1*2");
+    assert.equal(B1.value, "'00123");
+  });
   const unsigned = await request('/api/office/office_route/sync',{body:{}});
   assert.equal(unsigned.status, 401, unsigned.body?.error);
   const {createOfficeService}=require('../lib/office-service');await createOfficeService(db).save('alice','office_route',{kind:'docs',version:0,model:M.fresh('docs')});
@@ -68,4 +94,22 @@ test('Office routes enforce login, actor identity and sharing ownership without 
     const state = JSON.parse(await fs.readFile(path.join(directory, "db.json"), "utf8"));
     assert(!Object.values(state.materials).some(item => item.courseId === "_office" && item.id.startsWith(id + "#")));
   }
+});
+
+test("streaming workbook archive reopens with formulas, cached answers and styles", async () => {
+  const Excel = require("exceljs");
+  const book = new Excel.stream.xlsx.WorkbookWriter({ useStyles: true, useSharedStrings: true });
+  const sheet = book.addWorksheet("练习");
+  const row = sheet.addRow(["00123", 0.25, { formula: "B1*2", result: 0.5 }]);
+  row.getCell(2).numFmt = "0.00%";
+  row.getCell(2).font = { bold: true };
+  row.commit();
+  await book.commit();
+  const copy = new Excel.Workbook();
+  await copy.xlsx.load(book.stream.read());
+  const data = copy.getWorksheet("练习");
+  assert.equal(data.getCell("A1").value, "00123");
+  assert.equal(data.getCell("B1").numFmt, "0.00%");
+  assert.equal(data.getCell("B1").font.bold, true);
+  assert.deepEqual(data.getCell("C1").value, { formula: "B1*2", result: 0.5 });
 });

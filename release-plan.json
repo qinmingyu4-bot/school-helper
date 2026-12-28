@@ -1,17 +1,8 @@
 {
-  "previousCommit": "06819ffe48d9af9b2524f9508d3d9a9e19ef318d",
-  "previousVersion": "1.43.0",
-  "version": "1.44.0",
-  "level": "minor",
-  "reason": "Introduce classroom recording and bilingual captions, course and chat ZIP imports, the daily timeline and direct Plus gifts.",
-  "features": [
-    "membership-gifts",
-    "pointer-focus",
-    "profile-avatar-crop",
-    "study-chat-zip",
-    "ai-allowance-session",
-    "classroom-recordings",
-    "daily-checklist-header-ddl",
-    "study-daily-checklist-timeline"
-  ]
+  "previousCommit": "25daae4c57293546d4ec02c145a22951422cd34d",
+  "previousVersion": "1.44.0",
+  "version": "2.0.0",
+  "level": "major",
+  "reason": "Replace the monolithic request and persistence paths with modular services, grouped local commits, durable task receipts and verified writer handover.",
+  "features": ["modular-service-boundaries", "grouped-local-writes", "durable-study-recovery", "verified-release-handover"]
 }

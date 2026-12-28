@@ -98,17 +98,18 @@ test("compact shortcuts retain every mode/general question with Cheatsheet creat
   }
 });
 
-test("Enter never submits during dictation or IME composition, and still supports upload-only questions", () => {
+test("Enter never submits during dictation, IME composition or task recovery, and still supports upload-only questions", () => {
   const source = fs.readFileSync(require.resolve("../public/app.js"), "utf8");
   const events = {}, target = { id: "chatInput", value: "draft" }, dictation = { active: true };
   const state = { page: "study", user: { id: "student" }, uploadFiles: [] };
   let clicks = 0;
   const context = vm.createContext({
-    state, dictation,
+    state, dictation, studyTasks: null,
     activeStudyReply: () => null, activeStudyTask: () => null,
     document: { addEventListener: (type, fn) => { events[type] = fn; } },
     root: { querySelector: () => ({ click: () => clicks++ }) }
   });
+  vm.runInContext(source.slice(source.indexOf("  function studySendBlocked()"), source.indexOf("  async function confirmStudyStatus(")), context);
   const start = source.indexOf("  const composingChatInputs =");
   vm.runInContext(source.slice(start, source.indexOf('  document.addEventListener("toggle",', start)), context);
   const enter = () => events.keydown({ key: "Enter", target, preventDefault() {} });
@@ -117,6 +118,20 @@ test("Enter never submits during dictation or IME composition, and still support
   events.compositionstart({ target });
   enter();
   events.compositionend({ target });
+  for (const status of ["checking", "retry", "unavailable"]) {
+    state.studyStatus = status;
+    enter();
+  }
+  state.studyStatus = "";
+  for (const current of ["activeStudyReply", "activeStudyTask"]) {
+    context[current] = () => ({ id: "running" });
+    enter();
+    assert.equal(context.studySendBlocked(), false, "a running task must still be stoppable");
+    context[current] = () => null;
+  }
+  context.studyTasks = { retrying: () => true };
+  enter();
+  context.studyTasks = null;
   assert.equal(clicks, 0);
   enter();
   assert.equal(clicks, 1);
@@ -147,9 +162,13 @@ test("thinking level respects account boundaries, legacy defaults and live membe
   context.applyMembership("standard");
   assert.equal(select.value, "high");
   assert.deepEqual(options.filter(item => item.disabled).map(item => item.value), ["xhigh", "max"]);
+  const synced = [];
+  context.StudyBridgeDocsStudy = { syncLevel() { synced.push(context.studyThinkingEffort()); } };
   context.applyMembership("pro");
   assert.equal(select.value, "max");
   assert.ok(options.every(item => !item.disabled));
+  context.applyMembership("standard");
+  assert.deepEqual(synced, ["max", "high"]);
   state.user.id = "two";
   assert.equal(context.studyThinkingEffort(), "medium");
 });

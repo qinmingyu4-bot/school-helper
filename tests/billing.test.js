@@ -34,6 +34,11 @@ test("billing defaults closed and never accepts live keys, live mode, missing we
   assert.equal((await disabled.status("alice")).livePaymentsEnabled, false);
   await assert.rejects(disabled.checkout({ id: "alice" }, {}), { statusCode: 503 });
   assert.equal(f.provider.calls.length, 0);
+  for (const requestId of [12345678, ["request-00001"]]) {
+    await assert.rejects(f.service.checkout({ id: "alice" }, { userId: "alice", consent: true, requestId }), { statusCode: 400 });
+  }
+  assert.equal(await f.db.getBilling("alice"), null);
+  assert.equal(f.provider.calls.length, 0);
   assert.equal(API_VERSION, require("stripe").API_VERSION);
   for (const url of ["https://checkout.stripe.com.evil.test/a", "http://checkout.stripe.com/a", "https://user@checkout.stripe.com/a", "https://checkout.stripe.com:8443/a", "javascript:alert(1)"]) assert.throws(() => stripeRedirect(url, "checkout.stripe.com"));
 });

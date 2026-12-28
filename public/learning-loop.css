@@ -123,11 +123,11 @@
 .learning-privacy svg{width:12px;height:12px}
 .learning-busy{color:var(--learning-muted);font-size:10px}
 .learning-busy:empty{display:none}
-.learning-prompt{position:fixed;z-index:120;right:24px;bottom:24px;width:min(340px,calc(100vw - 32px));box-sizing:border-box;padding:20px 22px 10px;border:1px solid var(--learning-line);border-radius:12px;background:var(--learning-paper);box-shadow:0 8px 28px #00000014}
+.learning-prompt{position:relative;width:min(360px,100%);margin:0 max(0px,50% - 430px) 16px auto;box-sizing:border-box;padding:14px 18px 8px;border:1px solid var(--learning-line);border-radius:12px;background:var(--learning-paper);overflow-wrap:anywhere}
 .learning-prompt b{display:block;padding-right:22px;font-size:13px;font-weight:500}
 .learning-prompt p{margin:8px 0;color:var(--learning-muted);font-size:12px;line-height:1.8}
 .learning-prompt small{color:var(--learning-muted);font-size:11px}
-.learning-prompt .learning-actions{gap:12px;margin-top:14px}
+.learning-prompt .learning-actions{gap:4px 12px;margin-top:8px}
 .learning-prompt .learning-actions button{min-height:32px;padding:4px 0;border:0;background:transparent;color:var(--learning-muted);font-size:11px}
 .learning-prompt .learning-actions button:first-child{color:var(--learning-accent);font-weight:550}
 .learning-prompt .learning-prompt-close{position:absolute;top:10px;right:10px;min-height:28px;padding:2px 7px;border:0;background:transparent;color:var(--learning-muted)}
@@ -153,7 +153,7 @@
 .learning-dialog{width:calc(100vw - 24px);max-height:calc(100dvh - 24px);border-radius:12px}
 .learning-dialog>header{padding:22px 24px 18px}.learning-dialog h2{font-size:22px;margin-top:10px}
 .learning-dialog>nav{gap:24px;padding-inline:24px}.learning-body{padding:20px 24px 16px}
-.learning-dialog>footer{padding:10px 24px}.learning-prompt{right:16px;bottom:16px}.learning-topic{column-gap:16px}.learning-topic-practice{min-width:108px}
+.learning-dialog>footer{padding:10px 24px}.learning-topic{column-gap:16px}.learning-topic-practice{min-width:108px}
 .learning-dialog .learning-auto{min-height:36px}.learning-dialog .learning-topic-practice button{min-height:40px}
 .learning-dialog :is(input:not([type="checkbox"]):not([type="radio"]),textarea,select){font-size:16px}
 }

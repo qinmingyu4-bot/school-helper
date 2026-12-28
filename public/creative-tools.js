@@ -8,14 +8,26 @@
   const previewKeys = ["paper", "orientation", "columns", "fontSize", "marginMm", "monochrome"];
   let previewInputMode = "keyboard";
   let userId = "", jobs = [], capabilities = { video: false, configured: true }, selectedId = "", timer = 0, focus = null;
-  let accountVersion = 0, deletedIds = new Set(), deletingIds = new Set();
+  let accountVersion = 0, jobRevision = 0;
+  const deletedIds = new Set(), deletingIds = new Set();
   let context, loading = false, submitting = false, error = "", drafts = {}, skipCapture = false;
   const icon = (id) => `<svg aria-hidden="true"><use href="/classmates-icons.svg#${id}"></use></svg>`;
+  function reset(owner = "") {
+    clearTimeout(timer);
+    ++accountVersion;
+    deletedIds.clear();
+    deletingIds.clear();
+    userId = owner;
+    context = null;
+    jobs = [];
+    selectedId = error = "";
+    drafts = {};
+    loading = submitting = skipCapture = false;
+    focus = null;
+  }
   function use(ctx) {
+    if (userId !== ctx.userId) reset(ctx.userId);
     context = ctx;
-    if (userId !== ctx.userId) {
-      clearTimeout(timer); accountVersion++; deletedIds = new Set(); deletingIds = new Set(); userId = ctx.userId; jobs = []; selectedId = ""; drafts = {}; error = ""; loading = false;
-    }
     const key = ctx.tool === "cheatsheet" ? `cheatsheet:${ctx.courseId}` : ctx.tool;
     return drafts[key] ||= { prompt: "", courseId: ctx.tool === "cheatsheet" ? ctx.courseId : "", format: ctx.tool === "cheatsheet" ? "pdf" : ctx.tool === "sheets" ? "xlsx" : ctx.tool === "slides" ? "pptx" : "docx", size: "1024x1024", quality: "medium", parentId: "", files: [], print: { ...printSettings.defaults } };
   }
@@ -49,16 +61,22 @@
     }
     return complex ? ui.text("预计共需 1–3 分钟，多页可能更久。") : ui.text("预计共需 30–90 秒。");
   }
+  function canPoll() {
+    return context?.visible() && !document.hidden && jobs.some(active);
+  }
   function schedule() {
     clearTimeout(timer);
-    if (!context?.visible() || document.hidden || !jobs.some(active)) return;
-    timer = setTimeout(() => void load(context, true), 2500);
+    if (!canPoll()) return;
+    const version = accountVersion;
+    timer = setTimeout(() => {
+      if (version === accountVersion && canPoll()) void load(context, true);
+    }, 2500);
   }
   async function load(ctx, quiet = false) {
     use(ctx);
     if (loading) return;
     loading = true;
-    const owner = ctx.userId, version = accountVersion;
+    const owner = ctx.userId, version = accountVersion, revision = jobRevision;
     try {
       const pending = quiet && ctx.tool === "cheatsheet" && jobs.find(active);
       if (pending) {
@@ -84,7 +102,7 @@
         return;
       }
       const [result, config] = await Promise.all([ctx.api("/api/creative"), ctx.api("/api/creative/capabilities")]);
-      if (owner !== userId || version !== accountVersion) return;
+      if (owner !== userId || version !== accountVersion || revision !== jobRevision) return;
       const changed = JSON.stringify(jobs) !== JSON.stringify(result.jobs || []) || JSON.stringify(capabilities) !== JSON.stringify(config);
       jobs = (result.jobs || []).filter(job => !deletedIds.has(job.id)); capabilities = config;
       if (changed && quiet && ctx.visible()) ctx.render();
@@ -136,9 +154,11 @@
     </section>`;
   }
   async function handle(button, ctx) {
-    if (ctx.tool === "video") return true;
+    if (ctx.tool === "video" || ctx.isCurrent?.() === false) return true;
     capture();
     const draft = use(ctx), action = button.dataset.action, id = button.dataset.id;
+    const version = accountVersion;
+    const current = () => version === accountVersion && ctx.isCurrent?.() !== false;
     error = "";
     try {
       if (action === "creative-generate") {
@@ -146,31 +166,39 @@
         if (ctx.tool === "cheatsheet" && !ctx.courses.some((course) => course.id === draft.courseId)) throw new Error(ui.text("请先选择课程。"));
         submitting = draft; refresh(ctx);
         try {
-          const submitted = { ...draft, files: [...draft.files], print: { ...draft.print } };
+          const submitted = { ...draft, print: { ...draft.print } };
           await ctx.beforeGenerate?.();
+          if (!current()) return;
           const attachments = await ctx.readFiles(submitted.files);
+          if (!current()) return;
           const { job } = await ctx.api("/api/creative", { method: "POST", body: { kind: ctx.tool === "images" ? "image" : "document", format: submitted.format, prompt: submitted.prompt, parentId: submitted.parentId, courseId: ctx.tool === "images" ? "" : submitted.courseId, size: submitted.size, quality: submitted.quality, ...(ctx.tool === "cheatsheet" ? { cheatsheet: printSettings.normalize(submitted.print) } : {}), attachments } });
-          jobs.unshift(job); selectedId = job.id; draft.files = []; draft.parentId = "";
-        } finally { submitting = false; }
+          if (!current()) return;
+          ++jobRevision;
+          jobs = [job, ...jobs.filter(row => row.id !== job.id)];
+          selectedId = job.id;
+          // File selection replaces the array. Do not clear files picked for the next job.
+          if (draft.files === submitted.files) draft.files = [];
+          if (draft.parentId === submitted.parentId) draft.parentId = "";
+        } finally { if (version === accountVersion) submitting = false; }
       } else if (action === "creative-select") selectedId = id;
       else if (action === "creative-cancel") await ctx.api(`/api/creative/${id}/cancel`, { method: "POST" });
       else if (action === "creative-delete") {
-        const job = jobs.find(job => job.id === id), owner = userId, version = accountVersion;
+        const job = jobs.find(job => job.id === id);
         if (!job || active(job) || deletingIds.has(id)) return;
         deletingIds.add(id);
         try {
           const removed = await ctx.confirmDelete(job, async () => {
-            if (owner !== userId || version !== accountVersion || ctx.isCurrent?.() === false) throw new Error(ui.text("登录账号已改变，请重新打开作品记录。"));
+            if (!current()) throw new Error(ui.text("登录账号已改变，请重新打开作品记录。"));
             await ctx.api(`/api/creative/${encodeURIComponent(id)}`, { method: "DELETE" });
-            if (owner !== userId || version !== accountVersion || ctx.isCurrent?.() === false) return null;
+            if (!current()) return null;
             deletedIds.add(id);
             jobs = jobs.filter(job => job.id !== id);
             if (selectedId === id) selectedId = "";
             for (const saved of Object.values(drafts)) if (saved.parentId === id) saved.parentId = "";
             return true;
           });
-          if (!removed || owner !== userId || version !== accountVersion) return;
-        } finally { if (owner === userId && version === accountVersion) deletingIds.delete(id); }
+          if (!removed || !current()) return;
+        } finally { if (version === accountVersion) deletingIds.delete(id); }
       } else if (action === "creative-revise") {
         const parent = jobs.find((job) => job.id === id);
         draft.parentId = id; draft.prompt = ""; draft.files = [];
@@ -181,8 +209,17 @@
       else if (action === "creative-new") { draft.parentId = ""; draft.prompt = ""; }
       else if (action === "creative-clear-files") draft.files = [];
       else if (action === "creative-refresh") await load(ctx);
-    } catch (failure) { error = failure.message; }
-    if (ctx.visible()) { refresh(ctx); if (action === "creative-delete") document.querySelector?.(".creative-history-item.selected, .creative-history-heading button")?.focus({ preventScroll: true }); }
+    } catch (failure) {
+      if (!current()) return;
+      error = failure.message;
+    }
+    if (!current()) return;
+    if (ctx.visible()) {
+      // Only these synchronous commands deliberately replace the existing controls.
+      if (action === "creative-new" || action === "creative-revise") refresh(ctx);
+      else ctx.render();
+      if (action === "creative-delete") document.querySelector?.(".creative-history-item.selected, .creative-history-heading button")?.focus({ preventScroll: true });
+    }
     schedule();
   }
   function printSampleStyle(settings) {
@@ -300,5 +337,5 @@
       <label class="cheatsheet-monochrome" data-print-preview><input id="print-monochrome" type="checkbox" ${settings.monochrome ? "checked" : ""}>黑白版</label>
     </div>`;
   }
-  window.StudyBridgeCreativeTools = { html, load, handle, capture, restoreFocus, select: id => { selectedId = id; }, stop: () => clearTimeout(timer), videoEnabled: () => false };
+  window.StudyBridgeCreativeTools = { html, load, handle, capture, reset, restoreFocus, select: id => { selectedId = id; }, stop: () => clearTimeout(timer), videoEnabled: () => false };
 })();

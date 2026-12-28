@@ -84,3 +84,106 @@ test("learning-view sync targets only linked mailboxes and reports partial failu
   assert.match(view.html(), /部分邮箱已开始同步/);
   assert.match(view.html(), /Learning notice/);
 });
+
+test("a poll started before a dismissal cannot restore the unresolved notice", async () => {
+  let reads = 0;
+  const stale = Promise.withResolvers();
+  const view = create({ getUser: () => ({ id: "alice" }), onChange() {}, notice() {},
+    api: async (_path, options) => options
+      ? { draft: { ...draft, status:"dismissed" } }
+      : ++reads === 1 ? value() : reads === 2 ? stale.promise : { ...value(), drafts:[] } });
+  await view.load();
+  const pending = view.poll();
+  await view.action({ dataset:{action:"mailbox-dismiss",id:draft.id} });
+  assert.doesNotMatch(view.html(),/data-action="mailbox-confirm"/);
+  await view.poll();
+  assert.equal(reads,3, "a pending stale poll does not block new updates");
+  stale.resolve(value()); await pending;
+  assert.doesNotMatch(view.html(),/data-action="mailbox-confirm"/);
+});
+
+test("mailbox polling skips overlapping reads and stops a stale redraw after disconnect", async () => {
+  const stale = Promise.withResolvers();
+  let reads = 0, redraws = 0;
+  const view = create({ getUser: () => ({ id:"alice" }), onChange() { redraws++; }, notice() {},
+    api: async () => ++reads === 1 ? value() : stale.promise });
+  await view.load();
+  const calls = [view.poll(),view.poll()];
+  view.disconnected("gmail");
+  stale.resolve(value());
+  await Promise.all(calls);
+  assert.equal(reads,2);
+  assert.equal(redraws,1);
+  assert.doesNotMatch(view.html(),/mail@example.test/);
+});
+
+function replyHarness() {
+  let user = { id: "alice" };
+  const pending = Promise.withResolvers(), sent = [];
+  const fields = Object.fromEntries(Object.entries({
+    emailOriginal: "letter", emailGoal: "request", emailTone: "formal", emailOutput: "reply"
+  }).map(([id, value]) => [id, { value }]));
+  const view = create({
+    getUser: () => user, field: id => fields[id], formatText: text => "formatted " + text,
+    generalCourseId: "general", onChange: () => {}, notice() {},
+    api: (path, options) => { sent.push({path, options}); return pending.promise; }
+  });
+  view.html();
+  return { view, fields, sent, pending, switchUser: id => { user = {id}; } };
+}
+
+test("reply form sends the existing email mode once and preserves fields during generation", async () => {
+  const { view, fields, sent, pending } = replyHarness();
+  const first = view.reply.generate(), second = view.reply.generate();
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].path,"/api/courses/general/chat");
+  assert.equal(sent[0].options.method,"POST");
+  const { mode, message, conversationId } = sent[0].options.body;
+  assert.equal(mode,"email"); assert.equal(conversationId,"default");
+  assert.match(message,/letter[\s\S]*request[\s\S]*formal[\s\S]*reply/);
+  assert.equal(view.reply.generating,true);
+  fields.emailGoal.value = "next request";
+  view.reply.capture();
+  pending.resolve({ messages:[{ content:"answer" }] });
+  await Promise.all([first,second]);
+  assert.equal(view.reply.generating,false);
+  assert.match(view.html(),/formatted answer/);
+  fields.emailGoal.value = "";
+  view.reply.restore();
+  assert.equal(fields.emailGoal.value,"next request");
+});
+
+for (const reset of [false,true]) {
+  test("no stale email reply or captured form after " + (reset ? "sign-out and re-entry" : "account change"), async () => {
+    const { view, fields, pending, switchUser } = replyHarness();
+    const generating = view.reply.generate();
+    if (reset) view.reset();
+    else switchUser("bob");
+    view.reply.capture();
+    view.html();
+    fields.emailOriginal.value = "";
+    view.reply.restore();
+    assert.equal(fields.emailOriginal.value,"");
+    pending.resolve({ messages:[{content:"private response"}] });
+    await generating;
+    assert.equal(view.reply.generating,false);
+    assert.doesNotMatch(view.html(),/private response/);
+  });
+}
+
+test("invalid or already-resolved mailbox operations cannot generate a dismissal", async () => {
+  let writes = 0;
+  const view = create({ getUser: () => ({ id:"alice" }), onChange() {}, notice() {},
+    api: async (_url, options) => {
+      if (!options) return value();
+      writes++;
+      return { draft:{ ...draft, status:"dismissed" } };
+    } });
+  await view.load();
+  const button = action => ({dataset:{action,id:draft.id}});
+  await view.action(button("mailbox-unknown"));
+  assert.equal(writes,0);
+  await view.action(button("mailbox-dismiss"));
+  await view.action(button("mailbox-dismiss"));
+  assert.equal(writes,1);
+});

@@ -39,9 +39,14 @@ function memoryDynamo() {
     put: async (pk, sk, type, data) => { assert.ok(Buffer.byteLength(JSON.stringify(data)) < 400000); rows.set(`${pk}|${sk}`, structuredClone(data)); return data; },
     transactPut: async records => {
       for (const record of records) {
+        if (record.createOnly) assert.equal(rows.has(`${record.pk}|${record.sk}`), false);
         if (record.expectedData) assert.deepEqual(rows.get(`${record.pk}|${record.sk}`), record.expectedData);
       }
-      for (const record of records) rows.set(`${record.pk}|${record.sk}`, structuredClone(record.data));
+      for (const record of records) {
+        const key = `${record.pk}|${record.sk}`;
+        if (record.deleteOnly) rows.delete(key);
+        else if (!record.checkOnly) rows.set(key, structuredClone(record.data));
+      }
     },
     get: async (pk, sk) => rows.get(`${pk}|${sk}`) || null,
     query: async (pk, prefix) => [...rows.entries()].filter(([key]) => key.startsWith(`${pk}|${prefix}`)).map(([, value]) => structuredClone(value)),

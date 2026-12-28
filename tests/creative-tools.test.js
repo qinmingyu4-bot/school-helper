@@ -32,7 +32,9 @@ function harness(courses = [{ id: "math", name: "Math" }, { id: "econ", name: "E
       return { job: { ...options.body, id: `job-${requests.length}`, status: "ready", files: [{ id: "pdf", name: "sheet.pdf", extension: "pdf", size: 100 }] } };
     } };
   render();
-  return { tools, fields, requests, html: () => output, dispatch: (type, event) => listeners[type](event),
+  return { tools, fields, requests, context: ctx,
+    switchUser: userId => { ctx = { ...ctx, userId }; render(); },
+    html: () => output, dispatch: (type, event) => listeners[type](event),
     changeCourse: (value) => { fields.creativeCourse.value = value; listeners.change({ target: { id: "creativeCourse", value } }); },
     upload: (name) => listeners.change({ target: { id: "creativeFiles", files: [{ name }] } }),
     action: (action, id) => tools.handle({ dataset: { action, id } }, ctx) };
@@ -144,10 +146,10 @@ test("cheatsheet cannot submit without an available course", async () => {
 test("remembered tools course takes priority over study course and falls back after course deletion", () => {
   const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
   const start = source.indexOf("  function creativeContext() {");
-  const end = source.indexOf("  function adminPage()", start);
+  const end = source.indexOf("  const { adminPage,", start);
   const saved = new Map([["studybridge.cheatsheetCourse.alice", "econ"]]);
   const state = { user: { id: "alice" }, tool: "cheatsheet", activeCourseId: "math", courses: [{ id: "math" }, { id: "econ" }] };
-  const context = vm.createContext({ ui: require("../public/i18n"), state, localStorage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
+  const context = vm.createContext({ ui: require("../public/i18n"), state, pageLoadGeneration: 1, localStorage: { getItem: (key) => saved.get(key), setItem: (key, value) => saved.set(key, value) },
     cheatsheetCourses: new Map(), api() {}, readFiles() {}, esc() {}, render() {} });
   vm.runInContext(source.slice(start, end), context);
   assert.equal(context.creativeContext().courseId, "econ");
@@ -283,4 +285,98 @@ test('running image jobs cannot be deleted from the history handler',async t=>{
   const h=imageHistoryHarness(t); h.records[0].status='generating'; await h.load(); await h.action('one');
   assert.doesNotMatch(h.html(),/data-action="creative-delete" data-id="one"/);
   assert.equal(h.calls.filter(c=>c.method==='DELETE').length,0);
+});
+
+test("creative submission stops before posting when the author changes while preparing files",async t=>{
+  const h = harness(), pending = Promise.withResolvers(), reading = Promise.withResolvers();
+  t.after(()=>h.tools.stop());
+  h.fields.creativePrompt.value = "Private formulas";
+  h.context.readFiles = async () => { reading.resolve(); return pending.promise; };
+  const action = h.action("creative-generate");
+  await reading.promise;
+  h.switchUser("bob");
+  pending.resolve([]);
+  await action;
+  assert.equal(h.requests.length,0);
+  assert.doesNotMatch(h.html(),/Private formulas/);
+});
+
+test("creative generation retains newer files, prompt and print settings during the request",async t=>{
+  const h = harness(), response = Promise.withResolvers(), posted = Promise.withResolvers();
+  t.after(()=>h.tools.stop());
+  h.fields.creativePrompt.value = "First prompt";
+  h.upload("first.txt");
+  const api = h.context.api;
+  h.context.api = async (...args)=>{ const result = await api(...args); posted.resolve(); await response.promise; return result; };
+  const first = h.action("creative-generate");
+  await posted.promise;
+  h.upload("next.txt");
+  h.fields.creativePrompt.value = "Next prompt";
+  h.fields["print-columns"].value = "3";
+  await h.action("creative-generate");
+  response.resolve();
+  await first;
+  assert.equal(h.requests.length,1);
+  assert.equal(h.requests[0].prompt,"First prompt");
+  assert.equal(h.requests[0].attachments[0].fileName,"first.txt");
+  assert.match(h.html(),/next.txt/);
+  assert.equal(h.fields.creativePrompt.value,"Next prompt");
+  assert.equal(h.fields["print-columns"].value,"3");
+});
+
+test("creative response cannot show another author's files or leave their generate button locked",async t=>{
+  const h = harness(), response = Promise.withResolvers(), posted = Promise.withResolvers();
+  t.after(()=>h.tools.stop());
+  h.context.api = async ()=>{posted.resolve(); return response.promise;};
+  const first = h.action("creative-generate");
+  await posted.promise;
+  h.switchUser("bob");
+  const disabled = /data-action="creative-generate" disabled/.test(h.html());
+  response.resolve({job:{id:"foreign",format:"pdf",prompt:"Private image",courseId:"math",cheatsheet:{},status:"ready",files:[]}});
+  await first;
+  assert.doesNotMatch(h.html(),/Private image|data-id="foreign"/);
+  assert.equal(disabled,false);
+});
+
+test("scheduled creative reads stop offscreen and resume when the generator returns", async t => {
+  const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
+  const calls = [], timers = new Set(), events = {}, window = { StudyBridgeCheatsheetPrint: require("../public/cheatsheet-print") };
+  const state = { user: { id: "alice" }, page: "tools", tool: "images", courses: [] };
+  const document = { hidden: false, addEventListener(type, fn) { events[type] = fn; } };
+  const c = vm.createContext({ window, document, state, StudyBridgeI18n: require("../public/i18n"),
+    pageLoadGeneration: 1, cheatsheetCourses: new Map(), readFiles() {}, esc() {}, render() {},
+    officeTools: { supports: tool => ["docs", "slides", "sheets"].includes(tool) },
+    setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+    async api(path) {
+      calls.push(path);
+      return path.endsWith("capabilities") ? {} : { jobs: [{ id: "photo", status: "generating" }] };
+    }
+  });
+  vm.runInContext(source.slice(source.indexOf("  function creativeContext()"), source.indexOf("  const { adminPage,")), c);
+  vm.runInContext(fs.readFileSync(require.resolve("../public/creative-tools"), "utf8"), c);
+  const next = async () => {
+    assert.equal(timers.size, 1);
+    const [fire] = timers;
+    timers.delete(fire);
+    calls.length = 0;
+    fire();
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await window.StudyBridgeCreativeTools.load(c.creativeContext());
+  state.tool = "notes";
+  await next();
+  t.diagnostic("Queued creative reads after opening notes: " + calls.length);
+  assert.deepEqual(calls, []);
+  events.visibilitychange();
+  assert.equal(timers.size, 0);
+  state.tool = "images"; events.visibilitychange();
+  document.hidden = true;
+  await next();
+  assert.deepEqual(calls, []);
+  document.hidden = false; events.visibilitychange();
+  await next();
+  assert.deepEqual(calls, ["/api/creative", "/api/creative/capabilities"]);
+  state.user = { id: "bob" };
+  await next();
+  assert.deepEqual(calls, []);
 });

@@ -177,3 +177,81 @@ test("legacy upgrade is bounded, resumable, preserves data and cannot resurrect 
   assert.equal(calls.filter((call) => call.target === "Scan").length, scans);
   assert.equal(await restarted.getCommunityPost(migrated.id), null);
 });
+
+test("community notice pages use one local snapshot and cannot join displaced replies or owners", async t => {
+  const { db } = await database(t, "local");
+  await db.createCommunityPost({ id: "p", userId: "u", topic: "topic" });
+  for (let i = 0; i < 33; i++) {
+    await db.createCommunityReply({ id: "r" + i, userId: "other", postId: "p",
+      createdAt: new Date(1730000000000 + i).toISOString(), content: "message " + i });
+  }
+  await db.local.write(s => {
+    s.communityReplies.r31.postId = "another";
+    s.communityReplies.r30.id = "another";
+    s.communityNotifications.r29.id = "wrong-key";
+    s.communityNotifications.r28.userId = "stranger";
+    s.communityReplies.r27.deleted = true;
+  });
+  const read = t.mock.method(db.local, "read");
+  const page = await db.listCommunityNotifications("u");
+  assert.equal(read.mock.callCount(), 1);
+  assert.ok(page.nextBefore);
+  const more = await db.listCommunityNotifications("u", page.nextBefore);
+  assert.deepEqual([...page.notifications, ...more.notifications].map(n => n.id),
+    ["r32", ...Array.from({length: 27}, (_, i) => "r" + (26 - i))]);
+  assert.deepEqual((await db.listCommunityNotifications("stranger")).notifications, []);
+  await assert.rejects(db.readCommunityNotification("u", "r29"), {statusCode:404});
+  await assert.rejects(db.deleteCommunityReply("p", "r30", "other"), {statusCode:404});
+  await db.local.write(s => { s.communityPosts.p.id = "bad"; });
+  assert.equal(await db.getCommunityPost("p"), null);
+  assert.deepEqual((await db.listCommunityPage("all")).posts, []);
+  assert.equal(await db.toggleCommunityPostLike("all", "p", "other", true), null);
+  await assert.rejects(db.createCommunityReply({ id: "x", userId: "other", postId: "p" }), {statusCode:404});
+});
+
+test("grouped community changes preserve tombstones, acknowledgements and reply ownership across save failures", async t => {
+  const {db} = await database(t, "local");
+  const post = { id: "p", userId: "u", topic: "hello" };
+  const reply = {id:"r", postId:"p", userId:"v", content:"hello"};
+  const save = t.mock.method(db.local, "save");
+  const create = () => Promise.allSettled([db.createCommunityPost(post), db.createCommunityReply(reply),
+    db.toggleCommunityPostLike("all", "p", "v", true), db.readCommunityNotification("u", "r")]);
+  save.mock.mockImplementationOnce(async () => { throw Error("write failed"); });
+  assert.deepEqual((await create()).map(x => x.reason?.message), Array(4).fill("write failed"));
+  assert.equal(await db.getCommunityPost("p"), null);
+  assert.ok((await create()).every(x => x.status === "fulfilled"));
+  assert.equal(save.mock.callCount(), 2);
+  await db.readCommunityNotification("u", "r");
+  await db.toggleCommunityPostLike("all", "p", "v", true);
+  assert.equal(await db.deleteCommunityPost("missing", "u"), null);
+  assert.equal(save.mock.callCount(), 2);
+  await assert.rejects(db.createCommunityReply({...reply, userId:"u"}), {statusCode:409});
+  db.local.state = null;
+  assert.equal((await db.listCommunityNotifications("u")).notifications[0].read, true);
+  await db.deleteCommunityPost("p", "u");
+  await assert.rejects(db.createCommunityPost(post), {statusCode:409});
+  assert.equal(await db.getCommunityPost("p"), null);
+});
+
+test("community Dynamo retries stale prechecks without replacing another edit or a deletion", async t => {
+  const {db, calls} = await database(t, "dynamodb");
+  const post = await db.createCommunityPost({ id:"p", userId:"u", topic:"original", channels:[all] });
+  calls.length = 0;
+  await db.editCommunityPost("p", "u", {topic:"updated"}, 0, post);
+  assert.equal(calls.filter(c => c.target === "GetItem").length, 0);
+  await assert.rejects(db.editCommunityPost("p","u",{topic:"stale"},0,post), {statusCode:409});
+  const updated = await db.getCommunityPost("p");
+  await db.deleteCommunityPost("p", "u");
+  await assert.rejects(db.createCommunityReply({id:"r",postId:"p",userId:"v"}, updated), {statusCode:404});
+  assert.deepEqual((await db.listCommunityReplies("p")).replies, []);
+});
+
+test("community Dynamo filters replies and notifications displaced inside an otherwise valid partition", async t => {
+  const {db} = await database(t, "dynamodb");
+  await db.createCommunityPost({ id:"p", userId:"u", topic:"home", channels:[all] });
+  const createdAt = "2026-03-04T12:00:00.000Z", id = createdAt + "~reply";
+  const reply = await db.createCommunityReply({id, postId:"p", userId:"v", content:"hello", createdAt});
+  await db.dynamo.put("COMMUNITY_POST#p", "REPLY#" + createdAt + "#" + id, "communityReply", {...reply, postId:"other"});
+  assert.deepEqual((await db.listCommunityNotifications("u")).notifications, []);
+  assert.deepEqual((await db.listCommunityReplies("p")).replies, []);
+});

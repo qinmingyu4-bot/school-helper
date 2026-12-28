@@ -350,3 +350,214 @@ for (const dynamo of [false, true]) test(`Gmail MCP cutover preserves the same m
   assert.equal((await db.getMailbox("alice", "gmail")).nextSyncAt, time + 30 * 60000);
   assert.equal((await mcp.status("alice")).drafts.length, 3);
 });
+
+test("mailbox status only reads one schedule for visible pending changes in this binding", async () => {
+  const db = new StudyBridgeDatabase();
+  db.dynamo = null;
+  const owner = { userId: "a", provider: "gmail", generation: "current" };
+  const draft = { ...owner, status: "pending", items: [{ title: "Exam", changeAction: "update" }] };
+  const drafts = [{ ...draft, provider: "outlook" }, { ...draft, generation: "old" },
+    { ...draft, userId: "other" }, { ...draft, status: "confirmed" }];
+  db.getMailbox = async (user, provider) => provider === "gmail" ? { ...owner, active: true } : null;
+  db.listMailboxDrafts = async () => ({ drafts, nextBefore: "cursor" });
+  const courses = {}, documents = {};
+  for (let i = 0; i < 40; i++) {
+    const id = "c" + i;
+    courses[id] = { id, userId: "a", name: id };
+    documents[id] = { id, courseId: id, userId: "a", type: "Schedule",
+      text: JSON.stringify({ title: "Exam", startsAt: "2027-01-01" }) };
+  }
+  let scans = 0;
+  db.local.read = async select => { scans++; return select({ courses, documents }); };
+  const service = createMailboxService({ db, env });
+  const first = await service.status("a");
+  assert.equal(scans, 0);
+  assert.deepEqual(first.drafts.map(row => row.status), ["confirmed"]);
+  assert.equal(first.nextBefore, "cursor");
+  for (let i = 0; i < 16; i++) drafts.push({ ...draft, items: [{ ...draft.items[0], course: "c" + i }] });
+  const page = await service.status("a");
+  assert.equal(scans, 1);
+  assert.equal(page.drafts.length, 17);
+  for (const [i, row] of page.drafts.slice(1).entries()) {
+    assert.equal(row.items[0].candidates.length, 40);
+    assert.equal(row.items[0].candidates[0].docId, "c" + i);
+  }
+  assert.equal(drafts.at(-1).items[0].candidates, undefined);
+});
+
+test("a shared schedule ID across courses cannot silently select the wrong target", () => {
+  const { candidateLookup, prepare, version } = require("../lib/mailbox-changes");
+  const courses = ["one","two"].map(id => ({ id, userId: "a", name: id }));
+  const doc = { id: "shared", userId: "a", courseId: "one", type: "Schedule",
+    text: JSON.stringify({ title: "Exam", startsAt: "2027-01-01" }) };
+  const item = { changeAction: "cancel", targetId: doc.id, targetVersion: version(doc) };
+  const docs = [doc, { ...doc, courseId: "two" }];
+  assert.deepEqual(candidateLookup(courses, docs, "a")(item), []);
+  assert.throws(() => prepare("a", [item], courses, docs), { statusCode: 409 });
+  docs[1].userId = "b";
+  assert.deepEqual(candidateLookup(courses, docs, "a")(item).map(row => row.version), [version(doc)]);
+  assert.equal(prepare("a", [item], courses, docs).deleted[0], doc);
+});
+
+for (const dynamo of [false, true]) {
+  const mode = dynamo ? "DynamoDB" : "local";
+  test(mode + " mailbox binding rejects a mismatched owner or provider before exposing or changing data", async t => {
+    const db = await setup(t, dynamo);
+    const service = createMailboxService({ db, env });
+    const connection = { userId:"alice", provider:"gmail", active:true, generation:"g" };
+    const draft = { ...connection, id:"draft", status:"pending", items:[] };
+    await db.changeMailbox("alice", "gmail", () => connection, { draft });
+    for (const invalid of [{ userId:"bob" }, { provider:"outlook" }]) {
+      const row = { ...connection, ...invalid, email:"unrelated@example.test" };
+      if (dynamo) await db.dynamo.put("USER#alice", "MAILBOX#gmail", "mailbox", row);
+      else await db.local.write(state => { state.mailboxes["alice:gmail"] = row; });
+      await assert.rejects(service.status("alice"), { statusCode:409 });
+      await assert.rejects(service.disconnect("alice", "gmail"), { statusCode:409 });
+      await assert.rejects(service.resolve("alice", "draft", { action:"dismiss", generation:"g" }), { statusCode:409 });
+      assert.equal((await db.getMailboxDraft("alice", "draft")).status, "pending");
+      const stored = dynamo ? await db.dynamo.get("USER#alice", "MAILBOX#gmail")
+        : await db.local.read(state => state.mailboxes["alice:gmail"]);
+      assert.deepEqual(stored, row);
+    }
+  });
+
+  test(mode + " dismiss and retries do not fetch the schedule, duplicate writes or skip the binding guard", async t => {
+    const db = await setup(t, dynamo);
+    const service = createMailboxService({ db, env });
+    const connection = { userId:"alice", provider:"gmail", active:true, generation:"g" };
+    const draft = { ...connection, id:"draft", status:"pending", items:[] };
+    await db.changeMailbox("alice", "gmail", () => connection, { draft });
+    const writes = dynamo ? t.mock.method(db.dynamo, "transactPut") : t.mock.method(db.local, "save");
+    const docs = t.mock.method(db, "listScheduleDocuments");
+    const courses = t.mock.method(db, "listCourses");
+    const lookups = t.mock.method(db, "getMailboxDraft");
+    const dismiss = () => service.resolve("alice", "draft", { action:"dismiss", generation:"g" });
+    await assert.rejects(service.resolve("alice", "draft", { action:"dismiss", generation:"old" }), { statusCode:409 });
+    assert.equal((await dismiss()).draft.status, "dismissed");
+    assert.equal((await dismiss()).draft.status, "dismissed");
+    assert.equal((await db.resolveMailboxDraft("alice", "draft", [], "confirm", "g")).done, true);
+    assert.equal(writes.mock.callCount(), 1);
+    assert.equal(lookups.mock.callCount(), dynamo ? 4 : 0);
+    assert.equal(docs.mock.callCount(), 0);
+    assert.equal(courses.mock.callCount(), 0);
+  });
+}
+
+for (const dynamo of [false, true]) {
+  const mode = dynamo ? "DynamoDB" : "local";
+
+  test(mode + " rejects a mismatched draft or analysis without advancing the mailbox", async t => {
+    const db = await setup(t, dynamo);
+    const connection = { userId:"alice", provider:"gmail", active:true, generation:"g" };
+    await db.changeMailbox("alice", "gmail", () => connection);
+    for (const field of ["analysis", "draft"]) {
+      const row = { ...connection, id:"x", userId:"bob" };
+      await assert.rejects(db.changeMailbox("alice", "gmail", before => ({ ...before, queue:[] }), { [field]:row }), { statusCode:409 });
+      assert.deepEqual(await db.getMailbox("alice", "gmail"), connection);
+    }
+  });
+
+  test(mode + " purge keeps misplaced rows and other generations, and retries perform no empty writes", async t => {
+    const db = await setup(t, dynamo);
+    const connection = { userId:"alice", provider:"gmail", active:true, generation:"g" };
+    const stale = { ...connection, id:"first" };
+    const current = { ...connection, id:"second", generation:"g2" };
+    await db.changeMailbox("alice", "gmail", () => connection, { draft:stale, analysis:stale });
+    await db.changeMailbox("alice", "gmail", () => current, { draft:current, analysis:current });
+    const misplaced = { ...connection, id:"other", userId:"bob" };
+    if (dynamo) await db.dynamo.put("MAILBOX#alice", "DRAFT#other", "mailboxDraft", misplaced);
+    else await db.local.write(state => { state.mailboxDrafts["alice:other"] = misplaced; });
+    const writes = dynamo ? t.mock.method(db.dynamo, "transactPut") : t.mock.method(db.local, "save");
+    const purge = () => db.purgeMailboxDrafts("alice", "gmail", "g");
+    await purge();
+    await purge();
+    assert.equal(writes.mock.callCount(), dynamo ? 2 : 1);
+    assert.equal(await db.getMailboxDraft("alice", "first"), null);
+    assert.equal(await db.getMailboxAnalysis("alice", "first"), null);
+    assert.deepEqual(await db.getMailboxDraft("alice", "second"), current);
+    assert.deepEqual(await db.getMailboxAnalysis("alice", "second"), current);
+    const row = dynamo ? await db.dynamo.get("MAILBOX#alice", "DRAFT#other")
+      : await db.local.read(state => state.mailboxDrafts["alice:other"]);
+    assert.deepEqual(row, misplaced);
+    assert.deepEqual((await db.listMailboxDrafts("alice")).drafts, [current]);
+    if (!dynamo) assert.deepEqual((await db.listMailboxDrafts("bob")).drafts, []);
+  });
+}
+
+test("DynamoDB purge rechecks the generation if a page changed before deletion", async t => {
+  const db = await setup(t, true);
+  const draft = { id:"example", userId:"alice", provider:"gmail", generation:"old" };
+  const fresh = { ...draft, generation:"new" };
+  const put = data => db.dynamo.put("MAILBOX#alice", "DRAFT#example", "mailboxDraft", data);
+  await put(draft);
+  const transact = db.dynamo.transactPut.bind(db.dynamo);
+  const attempt = t.mock.method(db.dynamo, "transactPut", async records => {
+    await put(fresh);
+    return transact(records);
+  }, { times:1 });
+  await db.purgeMailboxDrafts("alice", "gmail", "old");
+  assert.equal(attempt.mock.callCount(), 1);
+  assert.deepEqual(await db.getMailboxDraft("alice", "example"), fresh);
+});
+
+test("DynamoDB draft pagination still reaches owned rows after a misplaced page boundary", async t => {
+  const db = await setup(t, true);
+  for (let id = 10; id < 32; id++) {
+    const draft = { id:String(id), userId:id === 12 ? "bob" : "alice", provider:"gmail", generation:"g" };
+    await db.dynamo.put("MAILBOX#alice", "DRAFT#" + id, "mailboxDraft", draft);
+  }
+  const page = await db.listMailboxDrafts("alice");
+  assert.equal(page.drafts.length, 19);
+  assert.equal(page.nextBefore, "12");
+  const next = await db.listMailboxDrafts("alice", page.nextBefore);
+  assert.deepEqual(next.drafts.map(row => row.id), ["11", "10"]);
+  assert.equal(next.nextBefore, null);
+});
+
+test("DynamoDB purge bounds conflicts, reports write failures, and can resume cleanup", async t => {
+  const db = await setup(t, true);
+  const draft = { id:"example", userId:"alice", provider:"gmail", generation:"old" };
+  await db.dynamo.put("MAILBOX#alice", "DRAFT#example", "mailboxDraft", draft);
+  const purge = () => db.purgeMailboxDrafts("alice", "gmail", "old");
+  const writes = t.mock.method(db.dynamo, "transactPut", async () => {
+    throw Object.assign(new Error("busy"), { code:"TransactionCanceledException" });
+  });
+  await assert.rejects(purge(), { statusCode:409 });
+  assert.equal(writes.mock.callCount(), 6);
+  writes.mock.mockImplementation(async () => { throw new Error("write failed"); });
+  await assert.rejects(purge(), /write failed/);
+  assert.equal(writes.mock.callCount(), 7);
+  assert.deepEqual(await db.getMailboxDraft("alice", "example"), draft);
+  writes.mock.restore();
+  await purge();
+  assert.equal(await db.getMailboxDraft("alice", "example"), null);
+});
+
+for (const writeMode of ["grouped", "serial"]) {
+  test("mailbox " + writeMode + ": simultaneous decisions survive restart and never acknowledge a failed group", async t => {
+    const db = await setup(t, false);
+    const { LocalStore } = require("../lib/local-store");
+    const file = db.local.file;
+    db.local = new LocalStore(file, { writeMode });
+    const binding = { userId: "alice", provider: "gmail", active: true, generation: "g" };
+    const ids = Array.from({ length: 8 }, (_, i) => "review-" + i);
+    for (const id of ids) {
+      const draft = { ...binding, id, status: "pending", items: [] };
+      await db.changeMailbox("alice", "gmail", () => binding, { draft });
+    }
+    const save = t.mock.method(db.local, "save");
+    const dismiss = id => db.resolveMailboxDraft("alice", id, [], "dismiss", "g");
+    save.mock.mockImplementationOnce(async () => { throw Error("disk full"); });
+    const failed = await Promise.allSettled(ids.map(dismiss));
+    const count = writeMode === "grouped" ? 8 : 1;
+    assert.equal(failed.filter(row => row.status === "rejected" && /disk full/.test(row.reason)).length, count);
+    const inspect = () => new LocalStore(file, { writeMode }).read(s => ids.map(id => s.mailboxDrafts["alice:" + id].status));
+    assert.deepEqual(await inspect(), ids.map((_, i) => i < count ? "pending" : "dismissed"));
+    const results = await Promise.all(ids.map(dismiss));
+    assert.equal(results.filter(row => !row.done).length, count);
+    assert.equal(save.mock.callCount(), writeMode === "grouped" ? 2 : 9);
+    assert.deepEqual(await inspect(), ids.map(() => "dismissed"));
+    await db.changeMailbox("alice", "gmail", before => ({ ...before, generation: "other" }));
+    await assert.rejects(dismiss(ids[0]), error => error.statusCode === 409);
+  });
+}

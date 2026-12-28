@@ -53,3 +53,40 @@ test("Dynamo seeds both courses and all documents in one conditional transaction
   assert.equal(write.filter(item=>item.Put.Item.type.S==="course").length,2);
   assert.equal(write.filter(item=>item.Put.Item.type.S==="document").length,6);
 });
+
+test("either private beta seed marker prevents re-creation, including after a failed repair and restart", async t => {
+  const betaSamples = (database, id) => ensureSampleCourses(database, id, { legacyLocalMarker: true });
+  const db = new StudyBridgeDatabase();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sb-sample-compat-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  db.dynamo = null;
+  db.local.file = path.join(dir, "db.json");
+  await db.local.write(state => {
+    state.users = { old: { id: "old", betaSampleCoursesAdded: true }, recent: { id: "recent" }, fresh: { id: "fresh" } };
+    state.sampleCourseSeeds = { recent: true };
+  });
+  const persist = t.mock.method(db.local, "save");
+  persist.mock.mockImplementationOnce(async () => { throw Error("disk full"); });
+  await assert.rejects(betaSamples(db, "recent"), /disk full/);
+  assert.equal((await db.getUser("recent")).betaSampleCoursesAdded, undefined);
+  for (const id of ["old", "recent", "fresh"]) {
+    await Promise.all([betaSamples(db, id), betaSamples(db, id)]);
+  }
+  const saves = persist.mock.callCount();
+  await betaSamples(db, "unknown");
+  await betaSamples(db, "fresh");
+  assert.equal(persist.mock.callCount(), saves);
+  const snapshot = JSON.parse(await fs.readFile(db.local.file, "utf8"));
+  for (const id of ["old", "recent", "fresh"]) {
+    assert.equal(snapshot.users[id].betaSampleCoursesAdded, true);
+    assert.equal(snapshot.sampleCourseSeeds[id], true);
+  }
+  assert.deepEqual(Object.values(snapshot.courses).map(c => c.userId), ["fresh","fresh"]);
+  assert.equal(Object.keys(snapshot.documents).length, 6);
+  assert.equal(snapshot.users.unknown, undefined);
+  const reopened = new StudyBridgeDatabase();
+  reopened.dynamo = null;
+  reopened.local.file = db.local.file;
+  await Promise.all(["old", "recent", "fresh"].map(id => betaSamples(reopened, id)));
+  assert.deepEqual(await reopened.local.load(), snapshot);
+});

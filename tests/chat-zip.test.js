@@ -90,14 +90,14 @@ test("a failed archive commit leaves existing course data intact and publishes n
   const materials = [{ id: "DOCFILE#a#PDF", value: { name: "file.pdf" } }];
   const save = db.local.save;
   db.local.save = async () => { throw Error("disk full"); };
-  await assert.rejects(db.createArchiveDocuments(records, { courseGuard, materials }), /disk full/);
+  await assert.rejects(db.createDocuments(records, { courseGuard, materials }), /disk full/);
   db.local.save = save;
   const stored = JSON.parse(await fs.readFile(db.local.file, "utf8"));
   assert.deepEqual(Object.keys(stored.documents), ["original"]);
   assert.equal(stored.materials, undefined);
   assert.equal(await db.readMaterial("user","course",materials[0].id), null);
-  await assert.rejects(db.createArchiveDocuments(records, { courseGuard: { ...courseGuard, userId: "other" }, materials }), { statusCode: 404 });
-  await db.createArchiveDocuments(records, { courseGuard, materials });
+  await assert.rejects(db.createDocuments(records, { courseGuard: { ...courseGuard, userId: "other" }, materials }), { statusCode: 404 });
+  await db.createDocuments(records, { courseGuard, materials });
   assert.deepEqual(await db.readMaterial("user","course",materials[0].id), materials[0].value);
   assert.deepEqual(await db.local.read(state => Object.keys(state.documents)), ["original","a","b"]);
 });

@@ -1,7 +1,7 @@
 name: Verify Study release in Chromium and WebKit
 on:
   push:
-    branches: ['codex/release-*', 'codex/studybridge-remediation-1-41-*']
+    branches: ['codex/32i-plan-continuation', 'codex/step11a-rc-20261215', 'codex/release-*', 'codex/studybridge-remediation-20261214', 'codex/steps19-21-remediation-20261216', 'codex/step32-review-20261220', 'codex/step32g-safety-20261220', 'codex/step32h-preflight-20261220']
 permissions:
   contents: read
 jobs:
@@ -11,14 +11,14 @@ jobs:
       matrix:
         engine: [chromium, webkit]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Check version against current production
-        if: startsWith(github.ref_name, 'codex/release-')
+        if: startsWith(github.ref_name, 'codex/release-') || github.ref_name == 'codex/step32h-preflight-20261220' || github.ref_name == 'codex/32i-plan-continuation' || github.ref_name == 'codex/steps19-21-remediation-20261216'
         run: python3 scripts/check-release-policy.py --base "$(git rev-parse origin/main)"
       - uses: actions/setup-node@v4
         with:
@@ -29,3 +29,130 @@ jobs:
       - run: node "$RUNNER_TEMP/entry/node_modules/playwright/cli.js" install --with-deps ${{ matrix.engine }}
       - name: Test approved features using a disposable local account
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/entry/node_modules/playwright" node tests/browser/promotion-141.cjs ${{ matrix.engine }}
+
+      - name: Keep upload, recovery and tracing checks in the release suite
+        if: matrix.engine == 'chromium'
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/study-regressions.tap"
+          node --test --test-reporter=tap tests/module-map.test.js tests/study-upload-integrity.test.js \
+            tests/study-upload-continuity.test.js tests/study-upload-rollback.test.js tests/office-study.test.js \
+            tests/study-job-partial-resume.test.js tests/request-trace.test.js | tee "$results"
+          grep -E '^ok [0-9]+ - 20 completed questions: both request IDs survive code rollback without new work' "$results"
+          grep -E '^ok [0-9]+ - 23F exam mode ' "$results"
+          grep -E '^ok [0-9]+ - 23G Docs ' "$results"
+          grep -E '^ok [0-9]+ - 29/30: concurrent uploads ' "$results"
+          for db in local memoryDynamo; do
+            grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$results"
+          done
+          for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$results"; done
+      - name: Retain drafts on upload overflow and reuse unconfirmed submission IDs
+        env:
+          OFFICE_PLAYWRIGHT_MODULE: ${{ runner.temp }}/entry/node_modules/playwright
+        run: |
+          set -euo pipefail
+          engine=${{ matrix.engine }}
+          node tests/browser/study-drafts.cjs "$engine" | tee "$RUNNER_TEMP/drafts.log"
+          grep -F "04C PASS $engine 23F keep same-name files" "$RUNNER_TEMP/drafts.log"
+          node tests/browser/study-progress-reentry.cjs "$engine" | tee "$RUNNER_TEMP/reentry.log"
+          grep -F "SB31A $engine receipt preserved" "$RUNNER_TEMP/reentry.log"
+
+      - name: Drive the previous public client against the candidate server on loopback
+        if: github.ref_name == 'codex/32i-plan-continuation' || github.ref_name == 'codex/steps19-21-remediation-20261216' || github.ref_name == 'codex/step32g-safety-20261220' || github.ref_name == 'codex/step32h-preflight-20261220' || (startsWith(github.ref_name, 'codex/release-remediation-') && github.ref_name != 'codex/release-remediation-1.42.0-20261215')
+        env:
+          OFFICE_PLAYWRIGHT_MODULE: ${{ runner.temp }}/entry/node_modules/playwright
+        run: |
+          set -euo pipefail
+          legacy="$(node -p "require('./release-plan.json').previousCommit")"
+          test "$(git rev-parse origin/main)" = "$legacy"
+          cross="$(mktemp -d /tmp/previous-client.XXXXXXXX)"
+          trap 'rm -rf -- "$cross"' EXIT
+          git archive HEAD | tar -x --exclude=public -C "$cross"
+          git archive "$legacy" public | tar -x -C "$cross"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$cross/node_modules"
+          (cd "$cross" && node tests/browser/promotion-141.cjs ${{ matrix.engine }})
+
+      - name: Rehearse the guarded Step 32 pair with disposable data
+        if: matrix.engine == 'chromium' && (github.ref_name == 'codex/32i-plan-continuation' || github.ref_name == 'codex/steps19-21-remediation-20261216' || github.ref_name == 'codex/step32g-safety-20261220' || github.ref_name == 'codex/step32h-preflight-20261220' || (startsWith(github.ref_name, 'codex/release-remediation-') && github.ref_name != 'codex/release-remediation-1.42.0-20261215'))
+        run: |
+          set -euo pipefail
+          old="$(git rev-parse HEAD^)"
+          new="$(git rev-parse HEAD)"
+          bash scripts/check-rollback-pair.sh "$old" "$new"
+          test "$(git rev-parse origin/main)" = "$(node -p "require('./release-plan.json').previousCommit")"
+          node <<'NODE'
+          const { execFileSync } = require("node:child_process");
+          const assert = require("node:assert/strict");
+          const plan = require("./release-plan.json");
+          for (const file of ["package.json", "package-lock.json"]) {
+            const base = JSON.parse(execFileSync("git", ["show", "HEAD^:" + file]));
+            assert.equal(base.version, plan.previousVersion);
+            base.version = plan.version;
+            if (base.packages) {
+              assert.equal(base.packages[""].version, plan.previousVersion);
+              base.packages[""].version = plan.version;
+            }
+            assert.deepEqual(base, require("./" + file));
+          }
+          NODE
+          pair="$(mktemp -d /tmp/study-pair.XXXXXXXX)"
+          trap 'rm -rf -- "$pair"' EXIT
+          mkdir "$pair/old" "$pair/new" "$pair/public-base"
+          git diff --exit-code origin/main HEAD -- releases/beta-updates.json
+          git archive origin/main public lib/static-assets.js | tar -x -C "$pair/public-base"
+          git archive "$old" public lib/static-assets.js | tar -x -C "$pair/old"
+          node tests/asset-cutover.cjs "$pair/public-base" "$pair/old"
+          git archive "$old" | tar -x -C "$pair/old"
+          git archive "$new" | tar -x -C "$pair/new"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$pair/node_modules"
+          for side in old new; do
+            other=new
+            if [ "$side" = new ]; then other=old; fi
+            (cd "$pair/$side" && STUDY_ROLLBACK_ROOT="$pair/$other" node --test --test-reporter=tap \
+              tests/study-upload-rollback.test.js tests/study-job-partial-resume.test.js) | tee "$pair/$side.tap"
+            grep -E '^ok [0-9]+ - 20 completed questions: both request IDs survive code rollback without new work' "$pair/$side.tap"
+            for n in fail cancelled skipped todo; do grep -Fx "# $n 0" "$pair/$side.tap"; done
+            for db in local memoryDynamo; do grep -E "^ok [0-9]+ - 30/32 $db: uploads remain readable" "$pair/$side.tap"; done
+          done
+          cd "$pair/new"
+          STUDY_ROLLBACK_ROOT="$pair/old" timeout 125s node tests/performance/study-handover.cjs "$old" "$new"
+
+      # This historical job belongs only to the named step 11 archive. The
+      # current pair must be re-selected and rehearsed for each release.
+      - name: Check both directions against the protected rollback commit
+        if: github.ref_name == 'codex/release-remediation-1.42.0-20261215' && matrix.engine == 'chromium'
+        run: |
+          set -euo pipefail
+          pair="$(mktemp -d /tmp/study-pair.XXXXXXXX)"
+          trap 'rm -rf -- "$pair"' EXIT
+          fallback=f698b9fc903501be05c0e616b9dfe37334c739cf
+          test "$(git rev-parse HEAD^2)" = "$fallback"
+          git merge-base --is-ancestor "$fallback" HEAD
+          test "$(git rev-parse origin/main)" = "$(node -p "require('./release-plan.json').previousCommit")"
+          git diff --exit-code origin/main HEAD -- releases/beta-updates.json AGENTS.md scripts/check-release-policy.py
+          git diff --exit-code "$fallback" HEAD -- lib/study-{jobs,job-store,results,recovery,review-draft,transition}.js scripts/{study-transition,verify-study-bootstrap,release-backup}.js scripts/deploy-release.sh lib/{problem-set,local-backup,ai-costs,database}.js
+          node - "$fallback" <<'NODE'
+          const assert = require("node:assert/strict");
+          const {execFileSync} = require("node:child_process");
+          for (const file of ["package.json", "package-lock.json"]) {
+            const old = JSON.parse(execFileSync("git", ["show", process.argv[2] + ":" + file]));
+            const current = require("./" + file);
+            assert.equal(old.version, "1.41.1");
+            assert.equal(current.version, "1.42.0");
+            old.version = current.version;
+            if (file === "package-lock.json") {
+              assert.equal(old.packages[""].version, "1.41.1");
+              old.packages[""].version = current.version;
+            }
+            assert.deepEqual(current, old);
+          }
+          NODE
+          for side in current rollback; do
+            ref=HEAD
+            if [ "$side" = rollback ]; then ref="$fallback"; fi
+            mkdir "$pair/$side"
+            git archive "$ref" | tar -x -C "$pair/$side"
+            ln -s "$PWD/node_modules" "$pair/$side/node_modules"
+          done
+          (cd "$pair/current" && STUDY_ROLLBACK_ROOT="$pair/rollback" node --test tests/study-job-partial-resume.test.js)
+          (cd "$pair/rollback" && STUDY_ROLLBACK_ROOT="$pair/current" node --test tests/study-job-partial-resume.test.js)

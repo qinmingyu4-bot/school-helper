@@ -272,6 +272,30 @@ test('restart recovery refunds linked creative charges and retries a failed refu
   assert.equal((await s.status('alice')).usedUsd, 0.05);
 });
 
+for (const dynamo of [false, true]) test(`${dynamo ? "DynamoDB" : "local"} clock correction cannot reopen an older allowance or hide pending work`, async t => {
+  const f = await fixture(t, dynamo);
+  const s = f.service;
+  const first = await s.reserve("alice", 400000);
+  await s.settle(first, 400000);
+  const start = await s.status("alice");
+  f.advance(-381);
+  assert.deepEqual(await f.create().status("alice"), start);
+  await assert.rejects(s.reserve("alice", 100001), error => error.statusCode === 429);
+  f.advance(WEEK + 381);
+  const hold = await s.reserve("alice", 450000);
+  const second = await s.status("alice");
+  assert.equal(second.remainingUsd, 0.05);
+  f.advance(-1);
+  assert.deepEqual(await f.create().status("alice"), second);
+  await assert.rejects(s.reserve("alice", 50001), error => error.statusCode === 429);
+  await s.settle(hold, 440000);
+  f.advance(1);
+  assert.equal((await s.status("alice")).remainingUsd, 0.06);
+  assert.equal(Object.keys((await f.db.getAiUsage("alice")).periods).length, 2);
+  f.advance(WEEK);
+  assert.equal((await s.status("alice")).remainingUsd, 0.5);
+});
+
 function allowancePanel(t, responses) {
   const { create } = require("../public/ai-usage");
   const summary = {}, panel = { contains: () => false }, calls = [];

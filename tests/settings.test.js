@@ -63,6 +63,103 @@ test("preference exports retain the optional color logo and omit the default mon
     { theme: "celadon" });
 });
 
+function profileHarness() {
+  const source = fs.readFileSync(require.resolve("../public/settings"), "utf8");
+  const statuses=[], payloads=[], handlers={}, button={disabled:false}, response=Promise.withResolvers();
+  const values = {name:"Original",school:"Synthetic"};
+  let present=true;
+  const context = vm.createContext({
+    ui: require("../public/i18n"), active:()=>present, profileDirty:true,
+    setStatus:(_selector,text)=>statuses.push(text),
+    doc:{defaultView:{FormData:class { constructor(){ return Object.entries(values); } }}},
+    form:{querySelector:()=>button,addEventListener:(name,fn)=>{handlers[name]=fn;}},
+    refreshUser(){values.name="Saved";},
+    saveProfile:input=>{payloads.push(input);return response.promise;}
+  });
+  vm.runInContext(source.slice(source.indexOf('    form.addEventListener("input"'),
+    source.indexOf('    dialog.querySelector(".settings-password-reset").addEventListener')),context);
+  return {statuses,payloads,context,values,button,response,
+    leave:()=>{present=false;}, submit:()=>handlers.submit({preventDefault(){}}),
+    edit:name=>{values.name=name;handlers.input();}};
+}
+
+test("settings profile save preserves newer changes and submits once while pending",async()=>{
+  const h=profileHarness();
+  const first=h.submit(), duplicate=h.submit();
+  h.edit("Second draft");
+  h.response.resolve();
+  await Promise.all([first,duplicate]);
+  assert.equal(h.payloads.length,1);
+  assert.equal(h.payloads[0].name,"Original");
+  assert.equal(h.values.name,"Second draft");
+  assert.equal(h.context.profileDirty,true);
+  assert.match(h.statuses.at(-1),/未保存/);
+  assert.equal(h.button.disabled,false);
+});
+
+test("settings profile rejects a disposed form and suppresses late errors after switching users",async()=>{
+  const h=profileHarness();
+  const first=h.submit();
+  const before=h.statuses.length;
+  h.leave();
+  h.response.reject(Error("private detail"));
+  await first;
+  await h.submit();
+  assert.equal(h.statuses.length,before);
+  assert.equal(h.payloads.length,1);
+});
+
+test("settings profile leaves the current form and retry available after a save failure",async()=>{
+  const h=profileHarness();
+  const first=h.submit();
+  h.response.reject(Error("offline"));
+  await first;
+  assert.equal(h.button.disabled,false);
+  assert.equal(h.values.name,"Original");
+  assert.equal(h.statuses.at(-1),"offline");
+  await h.submit();
+  assert.equal(h.payloads.length,2);
+});
+
+function workspaceProfileHarness() {
+  const source = fs.readFileSync(require.resolve("../public/app"),"utf8");
+  const state = {user:{id:"alice",membershipTier:"plus",role:"student"}}, writes=[];
+  const c = vm.createContext({state,ui:require("../public/i18n"),api:async(path,options)=>{
+    writes.push({path,name:options.body.name});
+    return {user:{id:"alice",name:options.body.name,profile:{},membershipTier:"standard"}};
+  }});
+  vm.runInContext(source.slice(source.indexOf("  let settingsProfileSave ="),source.indexOf("  let membershipGeneration =")),c);
+  return {state,writes,save:c.saveWorkspaceProfile};
+}
+
+test("photo preparation and settings use one submission order without replacing newer membership",async()=>{
+  const h=workspaceProfileHarness(), photo=Promise.withResolvers(), started=Promise.withResolvers();
+  const first=h.save(()=>{started.resolve();return photo.promise;});
+  const second=h.save(()=>({name:"Settings"}));
+  await started.promise;
+  assert.equal(h.writes.length,0);
+  photo.resolve({name:"Photo"});
+  await Promise.all([first,second]);
+  assert.deepEqual(h.writes.map(row=>row.name),["Photo","Settings"]);
+  assert.equal(h.state.user.name,"Settings");
+  assert.equal(h.state.user.membershipTier,"plus");
+});
+
+test("switching accounts during photo preparation cancels both old writes, and a new save can proceed",async()=>{
+  const h=workspaceProfileHarness(), photo=Promise.withResolvers(), started=Promise.withResolvers();
+  const first=h.save(()=>{started.resolve();return photo.promise;});
+  const second=h.save(()=>({name:"Queued"}));
+  await started.promise;
+  h.state.user={id:"bob"};
+  photo.resolve({name:"Photo"});
+  const results=await Promise.allSettled([first,second]);
+  assert.deepEqual(results.map(result=>result.status),["rejected","rejected"]);
+  assert.equal(h.writes.length,0);
+  h.state.user={id:"alice"};
+  await h.save(()=>({name:"Next"}));
+  assert.equal(h.state.user.name,"Next");
+});
+
 test("profile saves the confirmed crop while processing the cover separately", async () => {
   const avatar = { files: [] }, cover = { files: ["cover"] };
   const button = { textContent: "Save", isConnected: true };

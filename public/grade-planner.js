@@ -558,9 +558,9 @@
     if(current.busy || !current.selected.size || current.selected.size>current.maxDocuments) return;
     startRecognition(current);
     try {
-      const response=await fetch(`/api/grade-planner/${encodeURIComponent(current.courseId)}/extract-materials`,{method:"POST",headers:{"content-type":"application/json","x-csrf-token":csrfToken},signal:current.controller.signal,body:JSON.stringify({documentIds:[...current.selected],version:course().version,autoSave:true})});
-      const result=await response.json();if(modal!==current) return;
-      if(!response.ok) throw new Error(result.error || t("提取未成功，请重试。", "Extraction failed. Please retry."));
+      const result = await window.StudyBridgeRequestDiagnostics.request(fetch, `/api/grade-planner/${encodeURIComponent(current.courseId)}/extract-materials`,{method:"POST",headers:{"content-type":"application/json","x-csrf-token":csrfToken},signal:current.controller.signal,body:JSON.stringify({documentIds:[...current.selected],version:course().version,autoSave:true})},
+        { language: appearance.language, fallback: t("提取未成功，请重试。", "Extraction failed. Please retry.") });
+      if (modal !== current) return;
       finishRecognition(current);
       if (result.savedPlan) return showSavedRules(result.savedPlan);
       beginRuleReview(result.categories,result.sources.map(source=>source.name).join("、"),{sourceReview:result.sourceReview,materialSources:result.sources,reviewWarnings:result.warnings || [],reviewReason:result.reviewReason});
@@ -677,10 +677,9 @@
       signal.throwIfAborted();
       current.readingFile = false;
       updateRecognitionStatus(current);
-      const response = await fetch(`/api/grade-planner/${encodeURIComponent(course().id)}/recognize`, { method: "POST", headers: { "content-type": "application/json", "x-csrf-token":csrfToken }, signal: current.controller.signal, body: JSON.stringify({ kind: current.kind, name: current.file.name, mime: current.file.type, dataUrl, ...(current.kind === "syllabus" ? { autoSave: true, version: course().version } : {}) }) });
-      const result = await response.json();
+      const result = await window.StudyBridgeRequestDiagnostics.request(fetch, `/api/grade-planner/${encodeURIComponent(course().id)}/recognize`, { method: "POST", headers: { "content-type": "application/json", "x-csrf-token":csrfToken }, signal: current.controller.signal, body: JSON.stringify({ kind: current.kind, name: current.file.name, mime: current.file.type, dataUrl, ...(current.kind === "syllabus" ? { autoSave: true, version: course().version } : {}) }) },
+        { language: appearance.language, fallback: t("识别失败，请重试。", "Recognition failed. Please retry.") });
       if (modal !== current) return;
-      if (!response.ok) throw new Error(result.error || t("识别失败，请重试。", "Recognition failed. Please retry."));
       finishRecognition(current); current.phase = "review"; current.sample = false;
       if (current.kind === "syllabus") {
         if (result.savedPlan) return showSavedRules(result.savedPlan);

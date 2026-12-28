@@ -17,16 +17,23 @@ test('cost range controls are independent, bilingual, and ignore superseded resp
   vm.runInContext(fs.readFileSync(require.resolve('../public/admin-usage'), 'utf8'), context);
   const data = { from: '2026-11-14', through: '2026-11-20', since: '2026-11-14T00:00:00Z', activeUsers: 0,
     firstStudy: { reached: 0, eligible: 0 }, retention: { day1: { reached: 0, eligible: 0 }, day7: { reached: 0, eligible: 0 } },
-    failed: 0, completed: 0, trend: [], features: [], aiCosts: { since: '2026-11-14T00:00:00Z', calculatedUsd: 3,
-      studyRecovery: { interrupted: 1, retries: 2, unknownInterrupted: 1, unknownRetries: 0, interruptedUsd: 0, retryUsd: 0.005 }, userUsd: 1, platformUsd: 2, unknownRequests: 0, pendingRequests: 0, estimatedUsd: 0, sources: [], official: { status: 'not_configured' } } };
+    failed: 0, completed: 0, trend: [{ day: '2026-11-20', activeUsers: 0 }], features: [], aiCosts: { since: '2026-11-14T00:00:00Z', calculatedUsd: 3,
+      studyRecovery: { interrupted: 1, retries: 2, automaticRetries: 1, manualRetries: 1, unclassifiedRetries: 0, unknownInterrupted: 1, unknownRetries: 0, interruptedUsd: 0, retryUsd: 0.005 }, userUsd: 1, platformUsd: 2, unknownRequests: 0, pendingRequests: 0, estimatedUsd: 0, sources: [], official: { status: 'not_configured' } } };
   const ui = context.StudyBridgeAdminUsage.create({ root, getAdmin: () => 'owner', api: (path) => {
     calls.push(path);
     if (path.includes('period=90') || path.includes('period=all')) return new Promise(resolve => pending.push(resolve));
     return Promise.resolve(data);
   } });
   i18n.setLanguage('zh-CN', false);
+  function checkDayLabels() {
+    const expected = new Date(data.through).toLocaleString(i18n.locale(), { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    assert.ok(costs.daily.innerHTML.includes(expected));
+    assert.ok(usage.content.innerHTML.includes('<li><span>' + expected + '</span>'));
+  }
   ui.sync(); await flush();
+  checkDayLabels();
   assert.match(costs.content.innerHTML, /重试批次调用 · 2/);
+  assert.match(costs.content.innerHTML, /自动重试 1 · 手动重试 1/);
   assert.match(ui.html("costs"), /总 AI 成本/);
   assert.match(costs.daily.innerHTML, /尚未连接官方账单/);
   assert.equal((costs.controls.innerHTML.match(/data-admin-usage-days=/g) || []).length, 6);
@@ -44,8 +51,10 @@ test('cost range controls are independent, bilingual, and ignore superseded resp
   assert.equal(calls.filter((s) => s === '/api/admin/usage?days=7').length, 1);
   assert.ok(calls.includes('/api/admin/ai-costs?period=all'));
   i18n.setLanguage('en', false); ui.sync();
+  checkDayLabels();
   assert.match(costs.controls.innerHTML, /Last 365 days/);
   assert.match(costs.content.innerHTML, /Requests on retried batches · 2/);
+  assert.match(costs.content.innerHTML, /Automatic 1 · Manual 1/);
   assert.match(costs.content.innerHTML, /Total AI cost \(official spend\)/);
   i18n.setLanguage('zh-CN', false);
 });
@@ -161,4 +170,44 @@ test('cost filters keep the daily snapshot until refresh and distinguish zero fr
   assert.match(costs.daily.innerHTML, /<strong>USD\s0\.01<\/strong>/);
   assert.match(costs.daily.innerHTML, /Retrieved at <time datetime="2026-12-10T00:05:00Z"/);
   i18n.setLanguage('zh-CN', false);
+});
+
+function pendingUsage() {
+  const costs = host(), usage = host(), requests = [];
+  let actor = "owner";
+  const context = vm.createContext({ StudyBridgeI18n: i18n, document: {}, AbortController });
+  vm.runInContext(fs.readFileSync(require.resolve("../public/admin-usage"), "utf8"), context);
+  const view = context.StudyBridgeAdminUsage.create({
+    root: { querySelector: selector => selector === "[data-admin-costs]" ? costs : usage },
+    getAdmin: () => actor,
+    api: (url, { signal }) => new Promise((resolve, reject) => requests.push({ url, signal, resolve, reject }))
+  });
+  const click = (element, days) => element.onclick({ target: { closest: () => ({ dataset: { adminUsageDays: days } }) } });
+  view.sync();
+  return { requests, costs, usage, click, swap() { actor = "another"; view.sync(); } };
+}
+
+test("same-range refreshes reuse in-flight usage and cost requests and allow retries after failure", async () => {
+  const { requests, costs, usage, click } = pendingUsage();
+  click(costs); click(usage); click(costs);
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(req => !req.signal.aborted));
+  requests[0].reject(new Error("offline")); await flush();
+  click(costs);
+  assert.equal(requests.length, 3);
+  click(costs, "30");
+  assert.equal(requests[2].signal.aborted, true);
+  assert.equal(requests.at(-1).url, "/api/admin/ai-costs?period=30");
+});
+
+test("changing administrator resets both reporting periods and ignores detached controls", () => {
+  const { requests, costs, usage, click, swap } = pendingUsage();
+  click(costs, "all"); click(usage, "30");
+  const old = { onclick: costs.onclick };
+  swap();
+  assert.equal(requests[2].signal.aborted, true);
+  assert.equal(requests[3].signal.aborted, true);
+  assert.deepEqual(requests.slice(-2).map(r => r.url), ["/api/admin/ai-costs?period=7", "/api/admin/usage?days=7"]);
+  click(old, "90");
+  assert.equal(requests.length, 6);
 });

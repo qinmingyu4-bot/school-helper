@@ -23,7 +23,7 @@ async function fixture(t, storage = "local", changes = {}) {
   const provider = billingStripeFixture({ livemode: live, automaticTax: true });
   const service = createAlipayService({ db, env: settings, stripe: provider.stripe, now: () => clock });
   const checkout = (plan = "month", extra = {}, userId = "alice") => service.checkout({ id: userId, email: `${userId}@example.test`, name: userId },
-    { userId, plan, consent: true, termsVersion: settings.ALIPAY_TERMS_VERSION, requestId: `alipay-request-${++sequence}`, ...extra });
+    { userId, plan, consent: true, realCharges: live, termsVersion: settings.ALIPAY_TERMS_VERSION, requestId: `alipay-request-${++sequence}`, ...extra });
   const notify = (type, object, id = `evt_alipay_${++sequence}`, overrides = {}) => {
     const raw = JSON.stringify({ id, type, livemode: live, data: { object }, ...overrides });
     return service.webhook(Buffer.from(raw), Stripe.webhooks.generateTestHeaderString({ payload: raw, secret: settings.STRIPE_ALIPAY_WEBHOOK_SECRET }));
@@ -44,7 +44,31 @@ test("Alipay defaults closed; draft prices, owner isolation and explicit live/te
   for (const extra of [{ consent: false }, { termsVersion: "old" }, { amount: 1 }, { priceId: "price_other" }, { plan: "lifetime" }, { userId: "bob" }]) await assert.rejects(f.checkout("month", extra), { statusCode: 400 });
   assert.equal(f.provider.calls.length, 0);
 });
+test("Alipay rejects malformed checkout IDs before contacting payment provider or creating a ledger", async t => {
+  const f = await fixture(t);
+  for (const requestId of [12345678, ["alipay-request-1"], { value: "alipay-request-1" }, "1234567", "a".repeat(101)]) {
+    await assert.rejects(f.checkout("month", { requestId }), { statusCode: 400 });
+  }
+  assert.equal(f.provider.calls.length, 0);
+  assert.equal(await f.db.getBilling("alice", "alipay-live"), null);
+});
+
 for (const storage of ["local", "dynamodb"]) {
+  test(`${storage}: past pass IDs including legacy non-strings cannot open another order`, async t => {
+    const f = await fixture(t, storage);
+    const prior = ["old-valid", ["old-array"], 12345678, null].map((requestId, i) =>
+      ({ id: "old-" + i, requestId, plan: "month", status: "expired", days: 30, amount: 1999 }));
+    await f.db.changeBilling("alice", () => ({
+      userId: "alice", mode: "alipay-live", accountId: "acct_fixture", passOrders: prior
+    }), "alipay-live");
+    for (const requestId of ["old-valid", "old-array", "12345678"]) {
+      await assert.rejects(f.checkout("month", { requestId }), { statusCode: 409 });
+    }
+    assert.equal(f.provider.sessions.size, 0);
+    assert.deepEqual((await f.db.getBilling("alice", "alipay-live")).passOrders, prior);
+    await f.checkout("month", { requestId: "12345679" });
+    assert.equal(f.provider.sessions.size, 1);
+  });
   test(`${storage}: live Alipay paid ledger atomically grants expiring Plus without overwriting profile, invitation or test records`, async (t) => {
     const f = await fixture(t, storage), before = await f.db.getUser("alice");
     await f.db.changeBilling("alice", () => ({ userId: "alice", mode: "test", customerId: "cus_unrelated", passOrders: [] }));
@@ -189,4 +213,37 @@ test("expired creation recovers a paid checkout on a later page without opening 
   assert.equal(f.provider.sessions.size, 1);
   assert.ok(await f.service.entitlement("alice"));
   assert.equal((await f.service.refresh("alice")).passes.pending, null);
+});
+
+test("test consent cannot be reused for live checkout under the same terms version", async t => {
+  const testMode = await fixture(t, "local", {ALIPAY_MODE:"test",STRIPE_ALIPAY_SECRET_KEY:"sk_test_fixture"});
+  const live = await fixture(t, "local", {ALIPAY_CHECKOUT_ACCESS:"public"});
+  const old = await testMode.service.status("alice");
+  const current = await live.service.status("alice");
+  assert.equal(old.termsVersion, current.termsVersion);
+  assert.equal(old.realCharges, false);
+  assert.equal(current.realCharges, true);
+  assert.equal((await live.service.status("bob")).canCheckout, true);
+  // Reproduce the request produced by a cached page before mode binding.
+  const priorBody = {userId:"alice",plan:"month",termsVersion:old.termsVersion,consent:true,requestId:"stale-mode-123"};
+  const user = {id:"alice",email:"alice@example.test"};
+  await assert.rejects(live.service.checkout(user,priorBody), {statusCode:400});
+  for (const realCharges of [false, "true", 1, null]) {
+    await assert.rejects(live.service.checkout(user,{...priorBody,realCharges}), {statusCode:400});
+  }
+  await assert.rejects(testMode.service.checkout(user,{...priorBody,realCharges:true}), {statusCode:400});
+  assert.equal(live.provider.calls.length,0);
+  assert.equal(testMode.provider.calls.length,0);
+  assert.equal(await live.db.getBilling("alice","alipay-live"),null);
+});
+
+test("new consent is recorded only on the new order, never backfilled into history", async t => {
+  const f = await fixture(t);
+  const prior = {id:"prior", plan:"month", requestId:"old-request", status:"expired", days:30, amount:1999};
+  await f.db.changeBilling("alice",()=>({userId:"alice",mode:"alipay-live",accountId:"acct_fixture",passOrders:[prior]}),"alipay-live");
+  await f.checkout();
+  const [old,current] = (await f.db.getBilling("alice","alipay-live")).passOrders;
+  assert.deepEqual(old,prior);
+  assert.equal(current.termsVersion,f.settings.ALIPAY_TERMS_VERSION);
+  assert.equal(current.realCharges,true);
 });

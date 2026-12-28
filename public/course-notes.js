@@ -361,6 +361,7 @@
       body:{title:record.title,requestId:record.requestId,orientation:record.blankOrientation,paperTemplate:record.paperTemplate}});
   }
   function confirmBlank(job) {
+    if(job.removed) return Promise.reject(Error(job.removed));
     if(job.promise) return job.promise;
     const {records,key}=job;
     job.promise=postBlank(job.record,job.courseId).then(async result=>{
@@ -379,9 +380,10 @@
       if(result.reused) showDocuments(courseDocuments.get(course));
       if(!dirty) status(t('已保存到云端','Saved to cloud'));
       syncControls();
-    }).catch(()=>{
+    }).catch(error=>{
       job.promise=null;
-      const message=t('云端尚未确认，可继续书写。点「保存」重试。','Cloud creation not confirmed. Keep writing or click Save to retry.');
+      if(error.status===410) job.removed=t('原笔记已删除。点「保存」可将当前页另存为新笔记。','Notebook deleted. Click Save to keep this page as a new notebook.');
+      const message=job.removed || t('云端尚未确认，可继续书写。点「保存」重试。','Cloud creation not confirmed. Keep writing or click Save to retry.');
       if(creatingBlank===job){status(message);syncControls();}
       throw Error(message);
     });
@@ -540,7 +542,7 @@
     await drawPage();
   }
   async function createBlankNote(template=preferredPaper()) {
-    if(creatingBlank && !dirty) { await save(); return; }
+    if(creatingBlank && !dirty && !creatingBlank.removed) { await save(); return; }
     const token=epoch;
     // Resume a request left by the previous editor version before issuing a new one.
     const legacyKey=`studybridge.blank.${owner}.${course}`;
@@ -551,7 +553,10 @@
       blankNote:true,paperTemplate:template,blankOrientation:usesTabletPaper()?'landscape':'portrait',sourcePageCount:1};
     if(oldRequest) {
       await save();
-      const result=await postBlank(record);
+      const result=await postBlank(record).catch(error=>{
+        if(error.status===410) try {sessionStorage.removeItem(legacyKey);} catch {}
+        throw error;
+      });
       if(token!==epoch)return;
       rememberNotebook(result.document);showDocuments(courseDocuments.get(course));
       await openDocument(result.document.id);
@@ -560,9 +565,8 @@
       try {sessionStorage.removeItem(legacyKey);} catch {}
       return;
     }
-    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([owner,course,record.requestId])));
+    record.id=await blankId(record.requestId);
     if(token!==epoch)return;
-    record.id='doc_blank_'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
     if(dirty) {
       // Keep the original page recoverable before detaching its in-flight save.
       try {localStorage.setItem(draftKey(),JSON.stringify({version,items}));}
@@ -572,6 +576,31 @@
     }
     await showPendingBlank(record,false);
     if(token===epoch && doc===record.id) editTitle(true);
+  }
+  async function blankId(requestId) {
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([owner,course,requestId])));
+    return 'doc_blank_'+Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }
+  async function saveRemovedCopy(job) {
+    if(job.copying || !confirm(t('原笔记已删除。将当前页另存为新笔记？','The original was deleted. Save this page as a new notebook?'))) return;
+    job.copying=true;
+    try {
+      const record={...job.record,requestId:crypto.randomUUID()};
+      record.id=await blankId(record.requestId);
+      if(creatingBlank!==job || epoch!==job.epoch) return;
+      // Keep the original draft until both new recovery keys are durable.
+      const key=draftKey(), copyKey=`studybridge.notes.${owner}.${course}.${record.id}.1`;
+      localStorage.setItem(copyKey,JSON.stringify({version:0,items}));
+      localStorage.setItem(blankPrefix()+record.id,JSON.stringify(record));
+      const local=JSON.parse(localStorage.getItem(key) || 'null');
+      if(!local || JSON.stringify(local.items)===JSON.stringify(items)) {
+        localStorage.removeItem(job.key);localStorage.removeItem(key);
+        job.records.delete(job.record.id);
+      }
+      pageWrites.delete(key);
+      clearTimeout(timer);
+      await showPendingBlank(record,true);
+    } finally {job.copying=false;}
   }
   async function showPendingBlank(record,restore) {
     localBlankRecords().set(record.id,record);
@@ -760,7 +789,7 @@
       putMedia({type:'image',x:(1-w)/2,y:(1-h)/2,w,h,src});
     } finally { URL.revokeObjectURL(url); }
   }
-  let importList=[], importTimer, importSequence=0;
+  let importList=[], importTimer, importSequence=0, importVisit;
   const uploads=new Map();
   function renderImports() {
     const panel=$('[data-imports]');
@@ -971,7 +1000,7 @@
         if(action==='sticky-copy' && sticky?.type==='sticky') insertStickyCopy(sticky);
         if(action==='sticky-delete' && sticky?.type==='sticky') {remember();items.splice(selectedSticky,1);selectedSticky=-1;changed();}
         if (action === 'pdf') await exportFullPdf();
-        if (action === 'save') await save();
+        if (action === 'save') await (creatingBlank?.removed ? saveRemovedCopy(creatingBlank) : save());
         if (action === 'new-blank' && course) await createBlankNote();
         if (action === 'add-course') {
           closePickers(); await save();
@@ -1400,12 +1429,13 @@
       if(exportJob)exportJob.canceled=true;
       thumbnailObserver?.disconnect(); thumbnailSource=null;
       titleEdit=null;courseDocuments.clear();documentRequest=null;creatingBlank=null;blankRecords.clear();
-      clearTimeout(importTimer);importList=[];uploads.clear();importSequence++;
+      clearTimeout(importTimer);importList=[];uploads.clear();importSequence++;importVisit=undefined;
       epoch++; pageWrites.clear(); busy=false; stroke=null;selectedSticky=-1;
       inkColors.pen=inkPalettes.pen[0][0]; inkColors.highlight=inkPalettes.highlight[0][0];
       clearTimeout(timer); if(pdf) void pdf.destroy(); host=null; pdf=null; course='';doc=''; dirty=false;owner=ctx.userId;items=[]; undo=[];redo=[];
     }
-    const slot=document.getElementById('courseNotesSlot'); if(!slot || !owner) return;
+    const slot=document.getElementById('courseNotesSlot');
+    if(!slot || !owner) { importVisit=undefined; return; }
     const nextLanguage = window.StudyBridgeI18n.getLanguage();
     if (host && language !== nextLanguage) {
       finishGesture(false);
@@ -1416,8 +1446,11 @@
     language = nextLanguage;
     const entering=!host?.isConnected;
     if (!host) build(); slot.replaceChildren(host);
+    // The shell replaces the slot again when the course list arrives on the same visit.
     window.StudyBridgeLecture?.connect(context);
-    if(entering){renderImports();void refreshImports();}
+    if(entering) renderImports();
+    if(ctx.visit == null ? entering : importVisit !== ctx.visit) void refreshImports();
+    importVisit=ctx.visit;
     const select = $('[data-course]');
     select.innerHTML = `<option value="">${t('选择课程','Choose a course')}</option>` + ctx.courses.filter(c=>c.chatType!=='general' && c.name!=='Schedule & Deadlines').map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
     select.value = course; syncPickers(); syncControls();

@@ -10,11 +10,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: studybridge-ip-https
+  group: studybridge-production
   cancel-in-progress: false
 
 jobs:
   https:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/aws-ip-https'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

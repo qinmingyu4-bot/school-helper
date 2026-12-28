@@ -17,6 +17,12 @@ on:
       - 'public/vendor/office-editor.min.js'
       - 'server.js'
       - 'tests/browser/office-collaboration.cjs'
+      - 'tests/browser/office-study.cjs'
+      - 'tests/browser/study-acceptance-kit.cjs'
+      - 'docs/engineering-remediation-23g.html'
+      - 'tests/browser/step03-browser.cjs'
+      - 'lib/coadmin-plus.js'
+      - 'public/daily-checklist.js'
       - 'tests/browser/cheatsheet-print-preview.cjs'
       - 'public/creative-tools.js'
       - 'public/creative-tools.css'
@@ -36,6 +42,12 @@ on:
       - 'public/vendor/office-editor.min.js'
       - 'server.js'
       - 'tests/browser/office-collaboration.cjs'
+      - 'tests/browser/office-study.cjs'
+      - 'tests/browser/study-acceptance-kit.cjs'
+      - 'docs/engineering-remediation-23g.html'
+      - 'tests/browser/step03-browser.cjs'
+      - 'lib/coadmin-plus.js'
+      - 'public/daily-checklist.js'
       - 'tests/browser/cheatsheet-print-preview.cjs'
       - 'public/creative-tools.js'
       - 'public/creative-tools.css'
@@ -61,3 +73,18 @@ jobs:
       - run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/cheatsheet-print-preview.cjs
       - name: Verify Study reply illustrations on a phone viewport
         run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/study-reply-illustrations.cjs
+      - name: Check sign-in, course navigation, schedule and the shared Plus allowance
+        run: OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/step03-browser.cjs
+      - name: Verify the printable Study manual and synthetic acceptance kit
+        if: startsWith(github.ref_name, 'codex/23g-')
+        run: |
+          OFFICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/office-test/node_modules/playwright" node tests/browser/study-acceptance-kit.cjs "$RUNNER_TEMP/study-23g"
+          (cd "$RUNNER_TEMP/study-23g" && sha256sum -c SHA256SUMS)
+      - name: Preserve the printable supplement and synthetic samples for review
+        if: startsWith(github.ref_name, 'codex/23g-')
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyBridge-23G-acceptance
+          path: ${{ runner.temp }}/study-23g/
+          if-no-files-found: error
+          retention-days: 30

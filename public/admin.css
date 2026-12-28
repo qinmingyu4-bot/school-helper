@@ -1,3 +1,24 @@
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.status-grid div {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  background: #fff;
+}
+.status-grid span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+@media (max-width: 900px) {
+  .status-grid { grid-template-columns: 1fr; }
+}
 .status-panel .status-grid > div { min-width: 0; overflow-wrap: anywhere; }
 /* Health colors convey status, independently of the user's decorative theme. */
 .status-panel .status-grid > div > span.green { background: #2c8067; }
@@ -27,9 +48,49 @@
 }
 .admin-section .section-title { margin-bottom: 18px; }
 .admin-section .section-title small { color: var(--muted); }
+/* A shared, quiet form for the developer directory and the Co-admin workspace. */
+.membership-gifts {
+  max-width: 680px;
+  padding: 24px 0 32px;
+  color: var(--ink);
+  container-type: inline-size;
+}
+.membership-gifts .gift-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.membership-gifts h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.membership-gifts p, .gift-dialog p { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.membership-gifts .gift-quota { color: var(--ink); display: flex; flex-wrap: wrap; column-gap: 12px; }
+.gift-quota span { color: var(--muted); }
+.gift-heading button { padding: 6px 0 6px 12px; border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 450; }
+.gift-controls { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 12px; margin-top: 22px; }
+.gift-controls label { gap: 7px; font-weight: 500; color: var(--ink); font-size: 13px; }
+.gift-controls input { padding: 10px 12px; height: 42px; min-width: 0; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 15px; }
+:root :is(.membership-gifts, .gift-dialog) .gift-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--sb-accent, #202020); color: white; font: inherit; font-size: 14px; font-weight: 500;
+  min-height: 42px; padding: 8px 18px; border: 0; border-radius: 8px; text-decoration: none;
+}
+:root[data-sb-mode="dark"] :is(.membership-gifts, .gift-dialog) .gift-button { background: var(--ink); color: var(--panel); }
+:root .membership-gifts a.gift-button { margin-top: 18px; }
+.gift-history { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); }
+.gift-history ul { margin: 10px 0 0; padding: 0; }
+.gift-history li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: baseline; gap: 12px; font-size: 14px; padding: 14px 0; overflow-wrap: anywhere; }
+.gift-history li + li { border-top: 1px solid var(--line); }
+.gift-history time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gift-dialog { --dialog-width: 440px; --dialog-height: 292px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; overflow-wrap: anywhere; }
+#root .toast.gift-receipt { color: var(--ink); background: var(--panel); }
+.gift-dialog::backdrop { background: #0005; }
+.gift-dialog h2 { font-size: 18px; }
+.gift-dialog form { display: flex; justify-content: flex-end; gap: 10px; }
+@container (max-width: 430px) {
+  .gift-controls { grid-template-columns: minmax(0,1fr); }
+  .gift-controls input { font-size: 16px; }
+  .gift-history li { grid-template-columns: minmax(0,1fr) auto; gap: 6px; }
+  .gift-history time { grid-column: 1 / -1; }
+}
 .user-row > * { min-width: 0; }
 .admin-management .user-row {
   display: grid;
+  overflow-wrap: anywhere;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 16px;
@@ -324,44 +385,4 @@
 @media (max-width:370px) {
   .monitor-tabs small { font-size:10px; }
   .monitor-tabs { gap:10px; }
-}
-
-/* A shared, quiet form for the developer directory and the Co-admin workspace. */
-.membership-gifts {
-  max-width: 680px;
-  padding: 24px 0 32px;
-  color: var(--ink);
-  container-type: inline-size;
-}
-.membership-gifts .gift-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.membership-gifts h2 { margin: 0; font-size: 16px; font-weight: 600; }
-.membership-gifts p, .gift-dialog p { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
-.membership-gifts .gift-quota { color: var(--ink); display: flex; flex-wrap: wrap; column-gap: 12px; }
-.gift-quota span { color: var(--muted); }
-.gift-heading button { padding: 6px 0 6px 12px; border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 450; }
-.gift-controls { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 12px; margin-top: 22px; }
-.gift-controls label { gap: 7px; font-weight: 500; color: var(--ink); font-size: 13px; }
-.gift-controls input { padding: 10px 12px; height: 42px; min-width: 0; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 15px; }
-:root :is(.membership-gifts, .gift-dialog) .gift-button {
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--sb-accent, #202020); color: white; font: inherit; font-size: 14px; font-weight: 500;
-  min-height: 42px; padding: 8px 18px; border: 0; border-radius: 8px; text-decoration: none;
-}
-:root[data-sb-mode="dark"] :is(.membership-gifts, .gift-dialog) .gift-button { background: var(--ink); color: var(--panel); }
-:root .membership-gifts a.gift-button { margin-top: 18px; }
-.gift-history { margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); }
-.gift-history ul { margin: 10px 0 0; padding: 0; }
-.gift-history li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: baseline; gap: 12px; font-size: 14px; padding: 14px 0; overflow-wrap: anywhere; }
-.gift-history li + li { border-top: 1px solid var(--line); }
-.gift-history time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.gift-dialog { --dialog-width: 440px; --dialog-height: 292px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; overflow-wrap: anywhere; }
-#root .toast.gift-receipt { color: var(--ink); background: var(--panel); }
-.gift-dialog::backdrop { background: #0005; }
-.gift-dialog h2 { font-size: 18px; }
-.gift-dialog form { display: flex; justify-content: flex-end; gap: 10px; }
-@container (max-width: 430px) {
-  .gift-controls { grid-template-columns: minmax(0,1fr); }
-  .gift-controls input { font-size: 16px; }
-  .gift-history li { grid-template-columns: minmax(0,1fr) auto; gap: 6px; }
-  .gift-history time { grid-column: 1 / -1; }
 }

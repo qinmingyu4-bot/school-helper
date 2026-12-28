@@ -55,3 +55,25 @@
 @media (max-width: 700px), (pointer: coarse) {
   .course-chat-actions .course-history-picker { min-height: 44px; }
 }
+
+#studyTranscript { width: min(640px, calc(100vw - 24px)); height: min(680px, calc(100dvh - 32px)); }
+#studyTranscript h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#studyTranscript .transcript-tools { padding: 14px 20px 6px; display: grid; gap: 8px; }
+#studyTranscript input { width: 100%; min-width: 0; font-size: 16px; color: var(--ink); }
+#studyTranscript small { color: var(--muted); font-size: 12px; }
+#studyTranscript .dialog-body { padding: 0 20px 12px; }
+#studyTranscript article { padding-block: 12px; border-top: 1px solid var(--line); }
+#studyTranscript article div { white-space: pre-wrap; line-height: 1.65; margin-top: 4px; }
+#studyTranscript mark { color: var(--ink); background: color-mix(in srgb, var(--green) 22%, var(--panel)); }
+#studyTranscript .dialog-footer { gap: 6px; padding-inline: 16px; }
+#studyTranscript .dialog-footer small { width: 100%; line-height: 1.5; }
+#studyTranscript [data-transcript-download] { margin-inline-start: auto; }
+@media (max-width: 480px) {
+  #studyTranscript .dialog-footer { padding-inline: 10px; gap: 4px; }
+  #studyTranscript .dialog-footer button { padding-inline: 8px; font-size: 12px; }
+}
+@media (min-width: 901px) and (pointer: fine) {
+  .study-workspace .study-heading-row { min-width: 196px; }
+  .study-workspace .course-chat-actions { gap: 6px; }
+  .study-workspace .course-chat-actions button { padding-inline: 9px; }
+}

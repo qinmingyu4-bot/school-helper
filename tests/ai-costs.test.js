@@ -199,3 +199,283 @@ for (const dynamo of [false, true]) test("study recovery isolates sibling holds 
   assert.equal(report.studyRecovery.unknownInterrupted, 1);
   assert.equal(report.studyRecovery.retryUsd, 0.001234);
 });
+
+for (const dynamo of [false, true]) test("retry reporting preserves old rows and counts a late receipt once " + (dynamo ? "Dynamo" : "local"), async t => {
+  const db = await fixture(t, dynamo);
+  const service = createAiCosts({ db, env: {}, now: () => Date.parse(date + "T12:00:00Z") });
+  const base = { userId: "alice", payer: "user", source: "study", model: "gpt-6-luna", operationId: "task",
+    studyRetry: true, startedAt: date + "T01:00:00Z", status: "calculated", amountMicros: 6000 };
+  await db.putAiCost({ ...base, id: "legacy", studyToken: "old" });
+  const pending = { ...base, id: "manual", studyToken: "new", studyAttemptKind: "manual", studyBatchId: "b2",
+    status: "pending", amountMicros: null };
+  await db.putAiCost(pending);
+  await db.markAiCostUnresolved(pending);
+  const report = () => service.report(date, date, "alice");
+  const before = await report();
+  assert.equal(before.studyRecovery.unknownRetries, 1);
+  assert.equal(before.studyRecovery.unclassifiedRetries, 1);
+  assert.equal(before.studyRecovery.manualRetries, 1);
+  assert.equal(before.studyRecovery.retryUsd, 0.006);
+  for (let i = 0; i < 2; i++) {
+    await db.putAiCost({ ...pending, status: "calculated", amountMicros: 3000, reason: "interrupted" });
+    const after = await report();
+    assert.equal(after.requests, 2);
+    assert.equal(after.calculatedUsd, 0.009);
+    assert.equal(after.studyRecovery.retries, 2);
+    assert.equal(after.studyRecovery.retryUsd, 0.009);
+    assert.equal(after.studyRecovery.unknownRetries, 0);
+    assert.equal(after.studyRecovery.manualRetries, 1);
+    assert.equal(after.studyRecovery.automaticRetries, 0);
+    assert.equal(after.studyRecovery.unclassifiedRetries, 1);
+  }
+});
+
+for (const streaming of [false, true]) test("tracing preserves duplicate protection after " +
+  (streaming ? "a missing stream body" : "an unreadable HTTP error body"), async t => {
+  const db = await fixture(t);
+  const trace = require("../lib/request-trace");
+  const events = [];
+  t.mock.method(console, "log", line => events.push(JSON.parse(line)));
+  const status = streaming ? 204 : 503;
+  let calls = 0;
+  const config = { db, env: {}, now: () => Date.parse(date + "T12:00:00Z"), request: async () => {
+    calls++;
+    const body = streaming ? null : new ReadableStream({ pull(c) { c.error(Error("disconnected")); } });
+    return new Response(body, { status, headers: { "x-request-id": "req_pending" } });
+  } };
+  const input = { ...options, body: JSON.stringify({ ...JSON.parse(options.body), stream: streaming }) };
+  const send = () => trace.background("study", "task_" + "1".repeat(40), () =>
+    createAiCosts(config).fetch(url, input, { userId: "alice", source: "study", estimateMicros: 3000 }));
+  await assert.rejects(send(), streaming ? TypeError : /disconnected/);
+  // A lost receipt cannot authorize a second paid dispatch, even after a restart.
+  await assert.rejects(send(), { costGuard: true });
+  assert.equal(calls, 1);
+  const rows = await db.listAiCosts([date]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].providerRequestId, "req_pending");
+  assert.equal(rows[0].status, "pending");
+  assert.equal(rows[0].amountMicros, null);
+  const callsLogged = events.filter(event => event.costId && event.event !== "meter");
+  const pending = events.filter(event => event.event === "meter" && event.stage === "receipt");
+  assert.equal(pending.length,1);
+  assert.equal(pending[0].reason,"pending");
+  assert.equal(pending[0].costId,rows[0].id);
+  assert.equal(pending[0].requestId,rows[0].traceId);
+  assert.deepEqual(callsLogged.map(event => event.event), ["dispatch", "provider"]);
+  assert.ok(callsLogged.every(event => event.costId === rows[0].id && event.requestId === callsLogged[0].requestId));
+  assert.equal(callsLogged[1].status, status);
+  assert.equal(callsLogged[1].outcome, "failed");
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_PROMPT|disconnected|req_pending/);
+  const guard = await db.getAiCostControl("guard:" + date);
+  assert.deepEqual(Object.keys(guard.holds), [rows[0].id]);
+  assert.equal(guard.holds[rows[0].id].amount, 3000);
+  assert.equal(guard.blocked.duplicate, 1);
+  assert.equal(guard.spent, 0);
+});
+
+for (const [kind, ok] of [["done-only", false], ["truncated", false], ["tool_calls", false], ["stop", true], ["responses", true]]) {
+  test("36% allowance, two successive streams: " + kind, async t => {
+    const db = await fixture(t), now = () => Date.parse(date + "T12:00:00Z");
+    await db.createUser({ id: "alice", email: "alice@example.test" });
+    const responses = kind === "responses";
+    let calls = 0;
+    const costs = createAiCosts({ db, now, env: {}, request: async u => {
+      if (u.endsWith("/input_tokens")) return Response.json({ input_tokens: 100 });
+      calls++;
+      assert.ok((await usage.status("alice")).pendingUsd > 0);
+      const packets = responses ? [
+        { type: "response.output_text.delta", delta: "part" },
+        { type: "response.completed", response: { status: "completed", usage: { input_tokens: 100, output_tokens: 20 } } }
+      ] : [
+        { choices: [{ delta: { content: "part" } }] },
+        ...(["stop", "tool_calls"].includes(kind) ? [{ choices: [{ finish_reason: kind }] }] : []),
+        { choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } }
+      ];
+      const text = packets.map(v => "data: " + JSON.stringify(v) + "\n\n").join("");
+      return new Response(text + (responses || kind === "truncated" ? "" : "data: [DONE]\n\n"));
+    } });
+    const usage = createAiUsage({ db, now, request: (u, o, meta) => costs.fetch(u, o, { ...meta, userId: "alice", source: "study" }) });
+    await usage.settle(await usage.reserve("alice", 320000), 320000);
+    const initial = await usage.status("alice");
+    assert.equal(initial.remainingUsd / initial.limitUsd, 0.36);
+    for (let n = 1; n <= 2; n++) {
+      const response = await usage.run("alice", () => usage.fetch(responses ? url : "https://api.openai.com/v1/chat/completions", {
+        method: "POST", requireReportedUsage: true,
+        body: JSON.stringify({ model: "gpt-6-luna", stream: true,
+          ...(responses ? { input: "sample" } : { messages: [{ role: "user", content: "sample" }] }) })
+      }));
+      assert.match(await response.text(), /part/);
+      const balance = await usage.status("alice"), report = await costs.report(date, date, "alice");
+      assert.equal(Math.round(balance.usedUsd * 1e6), 320000 + (ok ? 20 * n : 0));
+      assert.equal(balance.pendingUsd, 0);
+      assert.equal(balance.estimatedUsd, 0);
+      assert.equal(report.calculatedUsd, 20 * n / 1e6);
+      assert.equal(report.failedUsd, ok ? 0 : 20 * n / 1e6);
+      assert.equal(report.requests, n);
+      assert.equal(report.pendingRequests, 0);
+      assert.equal(report.unknownRequests, 0);
+      assert.equal(Object.keys((await db.getAiCostControl("guard:" + date)).holds).length, 0);
+      assert.equal(calls, n);
+    }
+  });
+}
+
+test("stream termination requires a matching completion, and failures stay terminal", () => {
+  const { streamResult } = require("../lib/ai-provider-result");
+  const stop = { choices: [{ finish_reason: "stop" }] };
+  const tool = { choices: [{ finish_reason: "tool_calls" }] };
+  const done = "[DONE]";
+  const failed = (items, options) => {
+    const state = streamResult(options);
+    for (const item of items) state.line("data:" + (item === done ? done : JSON.stringify(item)));
+    return state.failed;
+  };
+  assert.equal(failed([stop, done]), false);
+  assert.equal(failed([done, stop]), true);
+  assert.equal(failed([tool, done]), true);
+  assert.equal(failed([tool, done], { tools: [{ type: "function" }] }), false);
+  assert.equal(failed([{ choices: [{}, { finish_reason: "stop" }] }, done]), true);
+  assert.equal(failed([{ choices: [{ finish_reason: "length" }] }, stop, done]), true);
+  assert.equal(failed([{ type: "response.incomplete" }, { type: "response.completed", response: { status: "completed" } }]), true);
+  assert.equal(failed([{ type: "response.web_search_call.completed" }, done]), true);
+});
+
+test("a large input can be rejected at 36% before dispatch, without a charge or pending hold", async t => {
+  const db = await fixture(t), now = () => Date.parse(date + "T12:00:00Z");
+  await db.createUser({ id: "alice", email: "alice@example.test" });
+  let counts = 0;
+  const usage = createAiUsage({ db, now, request: async endpoint => {
+    assert.ok(endpoint.endsWith("/input_tokens"), "must stop before dispatch");
+    counts++;
+    return Response.json({ input_tokens: 2000000 });
+  } });
+  await usage.settle(await usage.reserve("alice", 320000), 320000);
+  const initial = await usage.status("alice");
+  assert.equal(initial.remainingUsd / initial.limitUsd, 0.36);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(usage.run("alice", () => usage.fetch(url, {
+      method: "POST", body: JSON.stringify({ model: "gpt-6-luna", stream: true, input: "synthetic large input" })
+    })), { statusCode: 429, usageError: true });
+    assert.deepEqual(await usage.status("alice"), initial);
+  }
+  assert.equal(counts, 2);
+});
+
+for (const kind of ["responses", "chat"]) {
+  test("text reply and both ledgers agree at 36% on clean EOF, interrupted and empty replies: " + kind, async t => {
+    const { readAiEvents } = require("../lib/ai-reply-stream");
+    const now = () => Date.parse(date + "T12:00:00Z");
+    const responses = kind === "responses", answer = "中文😀";
+    const usageRow = responses ? { input_tokens:100, output_tokens:20 } : { prompt_tokens:100, completion_tokens:20 };
+    const first = responses ? {type:"response.output_text.delta", delta:answer} : {choices:[{delta:{content:answer}}]};
+    const end = responses ? {type:"response.completed",response:{status:"completed",usage:usageRow}} :
+      {choices:[{finish_reason:"stop"}],usage:usageRow};
+    const data = obj => "data: " + JSON.stringify(obj);
+    const chunk = data(first) + "\r\n\r\n";
+    const cases = [
+      [chunk + data(end), true],
+      [chunk + data(end) + "\n", true],
+      [chunk + data(end) + "\r\n\r\n", true],
+      [data(end) + "\n\n", false],
+      [chunk + data({usage:usageRow}) + "\n\ndata: [DONE]", false],
+      [chunk + data({usage:usageRow}) + "\n\ndata: {", false],
+      [chunk + data(responses ? {type:"response.incomplete",response:{usage:usageRow}} :
+        {choices:[{finish_reason:"length"}],usage:usageRow}), false]
+    ];
+    for (const [body,ok] of cases) {
+      // Start each fault pair at 36% without inheriting another pair's
+      // failure cooldown. Do not change the cost guard in this regression.
+      const db = await fixture(t), wire = body;
+      await db.createUser({id:"alice", email:"alice@example.test"});
+      let calls = 0;
+      const costs = createAiCosts({ db, now, env:{}, request:async (u,o) => {
+        if (u.endsWith("/input_tokens")) return Response.json({ input_tokens:100 });
+        assert.equal(o.replyKind, undefined);
+        assert.equal(JSON.parse(o.body).replyKind, undefined);
+        calls++;
+        const bytes = new TextEncoder().encode(wire);
+        let i = 0;
+        return new Response(new ReadableStream({pull(c) {
+          if (i === bytes.length) c.close();
+          else c.enqueue(bytes.slice(i, ++i));
+        }}));
+      }});
+      const usage = createAiUsage({db, now, request:(u,o,meta) =>
+        costs.fetch(u,o,{...meta,userId:"alice",source:"study"})});
+      await usage.settle(await usage.reserve("alice",320000),320000);
+      const initial = await usage.status("alice");
+      assert.equal(initial.remainingUsd / initial.limitUsd,0.36);
+      let paid = 0, failures = 0;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await usage.run("alice", () => usage.fetch(responses ? url : "https://api.openai.com/v1/chat/completions", {
+          method:"POST", requireReportedUsage:true, replyKind:kind, body:JSON.stringify({model:"gpt-6-luna", stream:true,
+            ...(responses ? {input:"example"} : {messages:[{role:"user",content:"example"}]})})
+        }));
+        const deltas = [];
+        const read = readAiEvents(response,kind,{onDelta:async x => deltas.push(x)});
+        if (ok) {
+          assert.equal(await read,answer);
+          assert.deepEqual(deltas,[answer]);
+          paid += 20;
+        } else {
+          await assert.rejects(read);
+          failures += 20;
+        }
+        const balance = await usage.status("alice"), report = await costs.report(date,date,"alice");
+        assert.equal(balance.pendingUsd,0);
+        assert.equal(Math.round(balance.usedUsd * 1e6),320000 + paid);
+        assert.equal(report.requests,calls);
+        assert.equal(Math.round(report.calculatedUsd * 1e6),paid + failures);
+        assert.equal(Math.round(report.failedUsd * 1e6),failures);
+        assert.equal(report.pendingRequests,0);
+      }
+      assert.equal(calls,2);
+    }
+  });
+}
+
+for (const kind of ["responses", "chat"]) {
+  test("completed and interrupted streams remain distinct before transport EOF: " + kind, async t => {
+    const { readAiEvents } = require("../lib/ai-reply-stream");
+    const now = () => Date.parse(date + "T12:00:00Z"), seen = [];
+    t.mock.method(require("../lib/request-trace"), "dispatch", () => ({
+      received() {}, resume() {}, end(state) { seen.push(state); }
+    }));
+    for (const mode of ["complete", "early", "abort"]) {
+      const db = await fixture(t), abort = new AbortController();
+      const frames = kind === "responses"
+        ? [{type:"response.output_text.delta",delta:"ok"},
+           {type:"response.completed",response:{status:"completed",output_text:"ok",usage:{input_tokens:100,output_tokens:20}}}]
+        : [{choices:[{delta:{content:"ok"}}]},
+           {choices:[{finish_reason:"stop"}],usage:{prompt_tokens:100,completion_tokens:20}}];
+      const wire = frames.slice(0,mode === "early" ? 1 : 2).map(x => "data: " + JSON.stringify(x) + "\n\n").join("")
+        + (kind === "chat" && mode !== "early" ? "data: [DONE]\n\n" : "");
+      let calls = 0;
+      const costs = createAiCosts({db, now, env:{}, request:async () => {
+        calls++;
+        return new Response(new ReadableStream({start(c) {
+          c.enqueue(Buffer.from(wire));
+          for (let i=0; i<6; i++) c.enqueue(Buffer.from(": ping\n\n"));
+        }}));
+      }});
+      const reply = await costs.fetch(kind === "responses" ? url : "https://api.openai.com/v1/chat/completions",
+        {method:"POST",replyKind:kind,signal:abort.signal,body:JSON.stringify({stream:true,model:"gpt-6-luna"})},
+        {userId:"alice",source:"study"});
+      if (mode === "early") {
+        const reader = reply.body.getReader();
+        await reader.read();
+        await reader.cancel();
+      } else {
+        assert.equal(await readAiEvents(reply, kind, {onDelta:async () => {
+          if (mode === "abort") abort.abort();
+        }}), "ok");
+      }
+      assert.deepEqual(seen.splice(0), [mode === "complete" ? "completed" : "interrupted"]);
+      const rows = await db.listAiCosts([date]);
+      assert.equal(calls, 1);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].amountMicros, mode === "early" ? null : 20);
+      assert.equal(rows[0].status, mode === "early" ? "unknown" : "calculated");
+    }
+  });
+}

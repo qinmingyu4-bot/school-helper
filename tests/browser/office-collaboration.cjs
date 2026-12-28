@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { chromium } = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
 const Model = require("../../public/office-model");
+const checkDocsStudy = require("./office-study.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const password = "Office-browser-test-2026!";
@@ -504,6 +505,7 @@ async function checkMobileNavigation(browser, base) {
     const courseId = (await created.json()).course.id;
     await page.reload();
     await openChat();
+    assert.equal(await draft.inputValue(), "Draft survives mobile back");
     await directory.tap();
     await page.locator(`.course-folder-name[data-id="${courseId}"]`).tap();
     await page.locator(`#workspace[data-course-id="${courseId}"] #chatInput`).fill("Course draft");
@@ -511,6 +513,8 @@ async function checkMobileNavigation(browser, base) {
     await back.tap();
     await page.waitForURL(menuUrl);
     await openChat();
+    assert.equal(await draft.inputValue(), "Draft survives mobile back", "Main and course drafts stay separate after reload");
+    await draft.fill("");
     assert.equal(await draft.inputValue(), "");
     await draft.fill("Draft survives mobile back");
     await directory.tap();
@@ -579,11 +583,19 @@ async function main() {
   const { child, base } = await startServer(directory);
   let browser;
   try {
+    if (process.argv[2] === "--docs-webkit") {
+      const { webkit } = require(process.env.OFFICE_PLAYWRIGHT_MODULE || "playwright");
+      browser = await webkit.launch();
+      await checkDocsStudy(browser, base, signUp);
+      return;
+    }
     browser = await chromium.launch({ executablePath: process.env.OFFICE_CHROMIUM || undefined });
     const owner = await browser.newContext({ viewport: { width: 1360, height: 1000 } });
     const guest = await browser.newContext({ viewport: { width: 1360, height: 1000 } });
     const ownerUser = await signUp(owner, base, "Owner");
     await signUp(guest, base, "Guest");
+    await checkDocsStudy(browser, base, signUp);
+    console.log("SB Docs study chat: selection, revision safeguards, resize and reopen passed");
     await checkColdSignIn(browser, base);
     await guest.clearCookies();
     const first = await owner.newPage();

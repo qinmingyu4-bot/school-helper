@@ -71,3 +71,11 @@ test("partial cloud backup failures cannot publish a success manifest", async (t
   await assert.rejects(backupRelease({ ...options, env: { STUDYBRIDGE_DB: "dynamodb" }, dynamo: store }), /unavailable/);
   await assert.rejects(fs.stat(path.join(options.directory, "manifest.json")), { code: "ENOENT" });
 });
+
+test("configuration is shared by startup and offline checks without mutating process settings", () => {
+  const parser = require("../lib/file-environment").fileEnvironment;
+  assert.equal(fileEnvironment, parser);
+  const runtime = Object.freeze({ EXISTING:"", MODE:"runtime" });
+  const text = "  # sample\r\nMODE=file\r\nEXISTING=x\nFILE='a=b'\nFILE=ignored\nEMPTY=\nBROKEN\n=bad";
+  assert.deepEqual(parser(text,runtime), { EXISTING:"", MODE:"runtime", FILE:"a=b", EMPTY:"" });
+});

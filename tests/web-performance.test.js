@@ -53,7 +53,11 @@ test("real Nginx negotiates HTTP/2 and retains compression, authentication redir
     .replace(/ssl_certificate_key [^;]+;/, `ssl_certificate_key ${key};`)
     .replace("http://127.0.0.1:3000", `http://127.0.0.1:${upstream.address().port}`);
   const config = path.join(dir, "nginx.conf");
-  await fs.writeFile(config, `daemon off;\nmaster_process off;\npid ${dir}/nginx.pid;\nerror_log ${dir}/error.log;\nevents {}\nhttp { access_log off; client_body_temp_path ${dir}/body; proxy_temp_path ${dir}/proxy; ${domain} }`);
+  // Ubuntu packages default to /var/lib/nginx even for unused upstream
+  // protocols. Keep all working paths inside this unprivileged fixture.
+  const temporary = ["client_body", "proxy", "fastcgi", "uwsgi", "scgi"]
+    .map(name => `${name}_temp_path ${dir}/${name};`).join(" ");
+  await fs.writeFile(config, `daemon off;\nmaster_process off;\npid ${dir}/nginx.pid;\nerror_log ${dir}/error.log;\nevents {}\nhttp { access_log off; ${temporary} ${domain} }`);
   const check = spawnSync(nginx, ["-t", "-p", dir, "-c", config], { encoding: "utf8" });
   assert.equal(check.status, 0, check.stderr);
   const processNginx = spawn(nginx, ["-p", dir, "-c", config], { stdio: "ignore" });

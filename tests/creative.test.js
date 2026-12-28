@@ -34,11 +34,17 @@ async function setup(t, options = {}) {
     calls.push({ url, init });
     assert.equal(init.headers.Authorization, "Bearer creative-test-key");
     const route = url.replace("https://api.openai.com/v1/", "");
-    if (wait && init.method === "POST") await new Promise((resolve, reject) => {
-      init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
-    });
+    if (wait && init.method === "POST") {
+      // Match fetch when cancellation happened before the mock was reached.
+      init.signal.throwIfAborted();
+      await new Promise((resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
+        options.onRequest?.();
+      });
+    }
     if (init.method === "DELETE") return Response.json({ deleted: true });
     if (route === "files") return Response.json({ id: "file_source" });
+    if (route === "chat/completions" && options.readSection) return Response.json(options.readSection(JSON.parse(init.body)));
     if (route === "responses") {
       responseCount++;
       const body = JSON.parse(init.body);
@@ -228,15 +234,43 @@ test("video production is permanently rejected even when legacy configuration en
   assert.equal(calls.length, 0);
 });
 
-test("cancellation bounds concurrent work and never publishes partial files", async (t) => {
-  const { service } = await setup(t, { wait: true });
+test("cancellation bounds concurrent work and never publishes partial files", { timeout: 10000 }, async (t) => {
+  let notify;
+  const started = new Promise(resolve => { notify = resolve; });
+  const { service } = await setup(t, { wait: true, onRequest: notify });
   const job = await service.create({ id: "alice" }, { kind: "image", prompt: "Wait" });
   await assert.rejects(service.create({ id: "alice" }, { kind: "image", prompt: "Duplicate" }), (failure) => failure.statusCode === 429);
   await assert.rejects(service.cancel("bob", job.id), (failure) => failure.statusCode === 404);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await started;
   await service.cancel("alice", job.id);
   const result = await done(service, job);
   assert.equal(result.status, "canceled"); assert.deepEqual(result.files, []);
+});
+
+test("cancellation during a pending status write publishes no partial files", { timeout: 10000 }, async t => {
+  const { db, service, calls } = await setup(t, { wait: true });
+  const save = db.saveCreativeJob.bind(db);
+  let notify, resume;
+  const writing = new Promise(resolve => { notify = resolve; });
+  const release = new Promise(resolve => { resume = resolve; });
+  t.mock.method(db, "saveCreativeJob", async record => {
+    if (record.status === "generating") {
+      notify();
+      await release;
+    }
+    return save(record);
+  });
+  const job = await service.create({ id: "alice" }, { kind: "image", prompt: "Cancel before request" });
+  try {
+    await writing;
+    assert.equal(calls.length, 0);
+    await service.cancel("alice", job.id);
+  } finally {
+    resume();
+  }
+  const result = await done(service, job);
+  assert.equal(result.status, "canceled");
+  assert.deepEqual(result.files, []);
 });
 
 test("missing deliverables and invalid image output fail instead of returning a text-only success", async (t) => {
@@ -315,4 +349,43 @@ test("course cheatsheet jobs enforce PDF settings, retain context and repair pri
     assert.match(instruction, /condition, exception or common trap beside it/);
   }
   assert.match(JSON.parse(responses[1].init.body).input[1].content, /Correct the previous print-validation failure/);
+});
+
+for (const truncated of [false, true]) test("23F CheatSheet job " + (truncated ? "stops on incomplete section" : "forwards every reading and PDF original"), async t => {
+  const { courseContext } = require("../lib/creative-context");
+  const dataUrl = "data:application/pdf;base64," + pdf.toString("base64");
+  const text = "start " + "x".repeat(180000) + " end";
+  const context = await courseContext({
+    getCourse: async () => ({ name: "Test" }),
+    listDocuments: async () => [{id:"d", title:"formula.pdf", text, hasSourcePdf:true}],
+    listChatAttachments: async () => [], listMessages: async () => [],
+    readMaterial: async () => ({kind:"pdf", name:"formula.pdf", dataUrl})
+  }, "alice", "owned", "课程公式表", {}, true);
+  let claimed = false;
+  const parts = [];
+  const { service, db, calls } = await setup(t, { printPdf:"cheatsheet-a4.pdf", context, readSection(body) {
+    assert.ok(claimed);
+    assert.equal(body.store, false);
+    assert.equal(body.model, "test-document-model");
+    parts.push(JSON.parse(body.messages[1].content).source.split("\n").slice(2).join("\n"));
+    return {choices:[{finish_reason:truncated ? "length" : "stop", message:{content:"PART_" + parts.length}}]};
+  }});
+  const claim = db.claimCreativeQuota.bind(db);
+  db.claimCreativeQuota = async user => { await claim(user); claimed = true; };
+  const job = await done(service, await service.create({id:"alice"}, {
+    kind:"document", format:"pdf", courseId:"owned", cheatsheet:{fontSize:9, marginMm:8}, prompt:"课程公式表"
+  }));
+  const generation = calls.find(c => c.url.endsWith("/responses"));
+  if (truncated) {
+    assert.equal(parts.length, 1);
+    assert.equal(job.status, "failed");
+    assert.equal(generation, undefined);
+    return;
+  }
+  assert.equal(job.status, "ready", job.error);
+  assert.ok(parts.length === 2 && parts.join("") === text);
+  const payload = JSON.parse(generation.init.body).input[1].content;
+  assert.ok(payload[0].text.includes("PART_1") && payload[0].text.includes("PART_2"));
+  assert.ok(payload.some(p => p.type === "input_file" && p.file_data === dataUrl));
+  assert.match(job.summary, /分段/);
 });

@@ -83,6 +83,11 @@
       try { storage?.setItem(id, String(Date.now())); } catch { /* Best-effort browser preference. */ }
       closePrompt();
     }
+    // The workspace is rebuilt on some updates. Keep this course's suggestion
+    // in the scrollable transcript, outside both the message list and composer.
+    function mountPrompt(chat) {
+      if (prompt && chat.closest(".study-workspace")?.dataset.courseId === context?.courseId) chat.append(prompt);
+    }
     function offer(reason) {
       clearTimeout(timer);
       if (!context || !current(key(context)) || panel || prompt) return;
@@ -95,6 +100,9 @@
       timer = setTimeout(() => {
         if (!current(expected) || panel || prompt || doc.hidden || !suggestion(model()?.data, reason)) return;
         if (Date.now() - lastInteraction < 5000 || getContext().quiet === false) { timer = setTimeout(() => offer(reason), 3000); return; }
+        const chat = doc.querySelector(".study-workspace .chat-area");
+        if (!chat || chat.closest(".study-workspace").dataset.courseId !== context.courseId) return;
+        const followLatest = chat.scrollHeight - chat.clientHeight - chat.scrollTop < 48;
         prompt = doc.createElement("aside"); prompt.className = "learning-prompt"; prompt.setAttribute("aria-label", t("学习建议"));
         const messages = { organize: "要把这次的资料整理成学习清单吗？", practice: "想用三道题检查一下理解吗？", review: "有一个主题可以再练一练。" };
         prompt.innerHTML = `<div role="status"><b>${safe("你来决定下一步")}</b><p>${safe(messages[item.kind])}</p>${item.title ? `<small>${esc(item.title)}</small>` : ""}</div><div class="learning-actions"><button type="button" data-prompt="open">${safe("我想试试")}</button><button type="button" data-prompt="later">${safe("稍后再说")}</button><button type="button" data-prompt="mute">${safe("关闭自动提示")}</button></div><button type="button" class="learning-prompt-close" data-prompt="close" aria-label="${safe("关闭学习建议")}">×</button>`;
@@ -106,7 +114,8 @@
           if (action === "later") void run("preferences", { snooze: true });
           if (action === "mute") void run("preferences", { prompts: false });
         });
-        doc.body.append(prompt);
+        mountPrompt(chat);
+        if (followLatest) chat.scrollTop = chat.scrollHeight;
         try { storage?.setItem(id, String(Date.now())); } catch {}
       }, 2200);
     }
@@ -281,7 +290,7 @@
     }
     doc?.addEventListener("input", () => { lastInteraction = Date.now(); });
     ui.subscribe?.(() => { capture(); if (panel) draw(); closePrompt(); });
-    return { sync, open, refresh: load, offer, close,
+    return { sync, open, refresh: load, offer, close, mountPrompt,
       async startTask(topicId, taskId) { await sync(); if (!current(key(context))) return; open(); const state = model(); if (!state) return; state.taskId = taskId; await action({ dataset: { learning: "quiz", topic: topicId }, disabled: false }); },
       reset() { generation++; close(); closePrompt(); lastVisible = false; context = null; owner = null; cache.clear(); sessionDismissals.clear(); } };
   }

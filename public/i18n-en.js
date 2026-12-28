@@ -61,6 +61,18 @@ ZIP 中没有可读取的文件。请检查图片、PDF、Office 文档或文本
 正在准备课程资料|Preparing course materials
 正在制作 PDF 和预览图|Creating the PDF and page previews
 正在检查并保存文件|Checking and saving the files
+正在确认后台任务，可以先写问题。|Checking background tasks. You can keep typing.
+暂时无法确认后台任务，已暂停发送。|Task status is unavailable. Sending is paused.
+重新检查任务状态|Check task status again
+课程列表暂时无法加载。|Could not load courses right now.
+任务组件未加载，请保留草稿并刷新页面。|Task checks could not load. Keep a copy of your draft and refresh the page.
+知道了|Got it
+改为新提问|Prepare a new question
+请先选齐原附件，或改为新提问。|Select all original attachments or prepare a new question.
+保留当前草稿并改为新提问？下次发送可能重新消耗额度。|Keep this draft as a new question? Sending again may use more of your allowance.
+草稿暂时无法保存，请保留当前页面。|Draft could not be saved. Keep this page open.
+附件未保留，请重新选择。|Please select attachments again. Files were not saved.
+上次发送结果未确认，请先核对聊天记录。|Check your conversation before resending. The previous submission is unconfirmed.
 选择文件或拖入此窗口，即可上传到当前课程。|Choose files or drop them into this window to upload them to the current course.
 浏览器未保留登录状态。请在 HTTPS 页面允许本站 Cookie 后重新登录。|Your browser did not retain the session. Allow cookies for this site on HTTPS and sign in again.
 登录状态已失效。|Your sign-in session has expired.
@@ -197,7 +209,7 @@ CPU 或内存达到 85% 时提示，连续 5 分钟后标为持续偏高。硬�
 对话操作|Chat actions
 快捷指令|Shortcuts
 搜索对话文件|Search chat files
-搜索编号、文件名或内容|Search number, name or description
+搜索编号、文件名或摘录|Search number, file name or excerpt
 文件 {0}|File {0}
 请参考文件 {0}，|Please refer to file {0},
 引用 {0} · {1}|Reference {0} · {1}
@@ -382,6 +394,7 @@ OpenAI 官方消费|OpenAI reported spend
 已限定 API 密钥|Filtered to the configured API key
 项目全部密钥|All project keys
 读取时间|Retrieved at
+费用记录需要核对，任务暂缓恢复。请勿重复提交。|This task is paused for a cost review. Please do not resubmit it.
 AI 费用明细与对账|AI cost details and reconciliation
 完整费用记录开始于|Complete cost recording started at
 历史漏记不补算；当前日官方数据可能延迟。|Historical omissions are not reconstructed; current-day provider data may be delayed.
@@ -517,7 +530,9 @@ AI 辅助生成|Generate with AI
 数据已更新或发生冲突|Data changed or conflicted
 提交内容超过大小限制|The submission exceeded the size limit
 无法处理提交的内容|The submitted content could not be processed
-操作过于频繁或已达到额度上限|The request or usage limit was reached
+请求被拒绝，具体原因尚不明确。|The request was declined. The reason is unknown.
+请求号|Request ID
+入口请求号|Client request ID
 无法读取资料文字|Text could not be read from the material
 连接中断或网络不可用|The connection was lost or unavailable
 操作进行中意外中断|The operation was interrupted
@@ -908,6 +923,7 @@ PDF 页码|Physical PDF pages
 支付宝正式接入尚未完成，目前不会收费。|Alipay setup is incomplete. No charges will be made.
 支付宝付款尚未开放，目前不会收费。|Alipay payments are closed. No charges will be made.
 支付宝付款状态暂时无法确认，请稍后重试。|Alipay payment status is temporarily unavailable. Please try again later.
+付款方式或条款已更新，请刷新页面并重新确认是否实际扣款。|Payment options or terms have changed. Refresh the page and confirm whether you will be charged.
 请确认当前价格、天数和手动续费说明后再付款。|Confirm the current price, duration and manual renewal terms before paying.
 支付宝尚未通过收款审核，暂时无法付款。|Alipay approval is pending. Payments are unavailable.
 支付宝收款账户无法确认。|The Alipay merchant account could not be verified.
@@ -1050,10 +1066,15 @@ PDF 页码|Physical PDF pages
 进度暂时无法更新，后台任务仍在继续。|Progress is temporarily unavailable. Work continues in the background.
 已完成 {0}/{1} 题|Completed {0}/{1} questions
 题目识别未完成，请重试。|Question identification did not finish. Please retry.
+未复核的答案暂时无法安全保存或读取，已暂停这批题。手动重试可能需要重新作答。|This batch paused because its unreviewed answers could not be safely saved or read. A manual retry may need to solve them again.
 部分题目未完成，可单独重试。|Some questions did not finish. You can retry them separately.
 课程资料已更新，请重新提交未完成题目。|Course sources changed. Please submit the unfinished questions again.
 题目保存未完成，请重新上传该套题。|The questions were not saved. Please upload the problem set again.
 当前对话的整套题仍在处理中，可以先停止该任务。|This conversation is still solving a problem set. Stop that task before starting another.
+系统更新中，整套题暂缓提交和重试。请保留当前内容，稍后查看任务进度。|Problem set submissions and retries are paused during an update. Keep your draft and check the task again shortly.
+任务记录需要核对，请保留当前进度。|This task needs a record check. Keep your current work.
+任务编号存在冲突，请先核对原记录。|This request matches more than one task. Check the original task before continuing.
+同一任务已多次提交，请查看当前任务进度。|This task was sent several times. Check its progress before sending again.
 同一请求的内容已变更，请重新提交。|This request's content changed. Please submit it again.
 任务请求标识无效。|Invalid task request identifier.
 任务不存在。|Task not found.
@@ -1260,7 +1281,7 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 关闭|Close
 图片|Image
 图片暂时无法加载，请重新登录或稍后重试。|Image unavailable. Sign in again or try later.
-回复已中断，可重新提问。|The reply was interrupted. You can ask again.
+回复可能不完整。请先查看原对话的最新记录，避免重复提交。|The reply may be incomplete. Check the latest messages in this chat before sending again.
 {0}，点击停止|{0}; click to stop
 正在生成|Generating
 展开全部任务|Show all tasks
@@ -1272,8 +1293,8 @@ Pro 身份仅可在开发者端手动分配。|Pro can only be assigned through 
 请分析我上传的文件。|Please analyze the files I uploaded.
 偏好保存失败，尚未发送问题。请点击保存偏好后重试。|Your preferences could not be saved, so the question was not sent. Save preferences and try again.
 没有收到完整回复，请重试。|The reply was incomplete. Please try again.
-回复已中断，请重试。|The reply was interrupted. Please try again.
-连接已中断，请重新提问。|Connection interrupted. Please ask again.
+回复中断，请先检查对话记录。|The reply was interrupted. Check your conversation history first.
+连接已中断，请先检查对话记录。|The connection was interrupted. Check your conversation history first.
 编辑资料|Edit profile
 仅 Plus 和 Pro 会员可使用「深度」和「极限」思考强度。|Extended and Max thinking are available only to Plus and Pro members.
 取消转写|Cancel transcription
@@ -1670,6 +1691,7 @@ Plus 邀请码已生成。|Plus invitation created.
 按服务器文件时间显示。|Based on server file timestamps.
 数据库模式|Database mode
 数据库可读取。|Database is readable.
+待清理文件批次|Pending file cleanup batches
 需要检查数据库。|Database needs attention.
 普通任务模型|Standard task model
 待检测|Not checked
@@ -1714,6 +1736,7 @@ Google 登录|Google sign-in
 正在发送… 请稍候|Sending… Please wait
 没有读取到文件。|No files could be read.
 文件太大：{0}。单文件最大支持 {1} MB。|File too large: {0}. Maximum {1} MB per file.
+每条消息最多添加 {0} 个附件，请分批发送。本次选择未添加。|Up to {0} attachments per message. Send them in batches. This selection was not added.
 已添加 {0} 个文件，发送问题时会一起上传。|{0} files added. They will upload with your question.
 课程资料正在上传，请等待当前上传完成。|Course files are uploading. Please wait.
 请在对话输入区上传附件，或选择课程后上传课程资料。|Attach files in chat, or select a course to upload materials.

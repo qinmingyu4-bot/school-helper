@@ -8,16 +8,107 @@
 
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   const providerName = (provider) => provider === "gmail" ? "Gmail" : "Outlook";
-  function create({ api, getUser, onChange, notice }) {
+  function createReply({ api, getUser, onChange, field, formatText, generalCourseId }) {
+    const fields = ["emailOriginal", "emailGoal", "emailTone", "emailOutput"];
+    let owner, emailDraft = {};
+    function reset() {
+      owner = undefined;
+      emailDraft = {};
+    }
+
+    function capture() {
+      // Existing form controls can still belong to the previous signed-in user.
+      if (!owner || owner !== getUser()?.id) return;
+      for (const name of fields) {
+        const input = field(name);
+        if (input) emailDraft[name] = input.value;
+      }
+    }
+
+    function restore() {
+      if (!owner || owner !== getUser()?.id) return;
+      for (const name of fields) {
+        const input = field(name);
+        if (input && emailDraft[name] !== undefined) input.value = emailDraft[name];
+      }
+    }
+
+    function html() {
+      if (owner !== getUser()?.id) {
+        reset();
+        owner = getUser()?.id;
+      }
+      return ui.html`<div class="mailbox-reply-layout">
+        <article class="card mailbox-compose-card">
+          <header class="mailbox-panel-heading"><h2>收到的邮件</h2><p>粘贴来信，告诉我你想怎样回复。</p></header>
+          <label for="emailOriginal">邮件原文</label><textarea id="emailOriginal" rows="7" placeholder="把老师、TA、学校办公室或同学发来的邮件粘贴在这里"></textarea>
+          <label>你想怎么回复<textarea id="emailGoal" placeholder="例如：我想礼貌申请延期 / 确认 meeting time / 解释我会晚交"></textarea></label>
+          <div class="mailbox-reply-options"><label>回复语气<select id="emailTone"><option value="专业、自然">专业、自然</option><option value="更礼貌正式">更礼貌正式</option><option value="简短直接">简短直接</option></select></label><label>输出内容<select id="emailOutput"><option value="中文解读 + 英文回复">中文解读 + 英文回复</option><option value="只要英文回复">只要英文回复</option></select></label></div>
+          ${emailDraft.error ? `<p class="mailbox-card-error" role="alert">${esc(emailDraft.error)}</p>` : ""}
+          <div class="mailbox-compose-actions"><button type="button" class="primary" data-action="draft-email" ${emailDraft.generating ? "disabled" : ""}>${emailDraft.generating ? ui.text("正在生成…") : ui.text("解读并生成回复")}</button><span>生成草稿后，可复制并修改。</span></div>
+        </article>
+        <article class="card mailbox-result-card"><header class="mailbox-result-heading"><div><h2>建议回复</h2><p>看懂邮件重点，整理合适的英文回复。</p></div><button type="button" data-action="copy-output" ${!emailDraft.output || emailDraft.generating ? "disabled" : ""}>复制回复</button></header><div id="toolOutput" class="output-box mailbox-reply-output" aria-live="polite" aria-busy="${Boolean(emailDraft.generating)}">${emailDraft.generating ? ui.markup('<div class="mailbox-reply-empty"><span class="mailbox-writing-indicator" aria-hidden="true"></span><h3>正在整理邮件和回复…</h3><p>请稍候，你的来信与回复要求会保留。</p></div>') : emailDraft.output || ui.markup('<div class="mailbox-reply-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="m16 3 5 5-9 9H7v-5z"/></svg><h3>你的回复草稿会显示在这里</h3><p>填写来信与回复意图，即可开始。</p></div>')}</div></article>
+      </div>`;
+    }
+
+    async function generate() {
+      if (!owner || owner !== getUser()?.id || emailDraft.generating) return;
+      capture();
+      const draft = emailDraft;
+      if (!draft.emailOriginal?.trim()) {
+        draft.error = ui.text("请先粘贴收到的邮件内容。");
+        onChange();
+        field("emailOriginal")?.focus();
+        return;
+      }
+      const prompt = `请帮我处理这封邮件。\n邮件原文：${draft.emailOriginal}\n我想怎么回复：${draft.emailGoal || ""}\n语气：${draft.emailTone || ""}\n输出：${draft.emailOutput || ""}`;
+      draft.generating = true;
+      draft.error = "";
+      onChange();
+      const current = () => owner === getUser()?.id && draft === emailDraft;
+      try {
+        const data = await api(`/api/courses/${generalCourseId}/chat`, {
+          method: "POST", body: { conversationId: "default", message: prompt, mode: "email" }
+        });
+        if (current()) draft.output = formatText((data.messages || []).at(-1)?.content || "");
+      } catch (error) {
+        if (current()) draft.error = error.message;
+      } finally {
+        if (current()) {
+          draft.generating = false;
+          onChange();
+        }
+      }
+    }
+    return { html, generate, capture, restore, reset, get generating() { return Boolean(emailDraft.generating); } };
+  }
+
+  function create(deps) {
+    const { api, getUser, onChange, notice } = deps;
+    const reply = createReply(deps);
     let userId = "", data = null, error = "", generation = 0, busy = false, banner = "", view = "learning";
+    let reading = null, session = 0;
     const edits = new Map();
+    function reset() {
+      userId = "";
+      data = null;
+      error = banner = "";
+      view = "learning";
+      edits.clear();
+      reply.reset();
+      reading = null;
+      busy = false;
+      ++generation;
+      ++session;
+    }
     function account() {
       const id = getUser()?.id || "";
-      if (id !== userId) { userId = id; data = null; error = ""; banner = ""; view = "learning"; edits.clear(); ++generation; busy = false; }
+      if (id !== userId) { reset(); userId = id; }
       return id;
     }
     async function load({ before = "", isCurrent = () => true } = {}) {
       const id = account(), request = ++generation;
+      reading = request;
       try {
         const next = await api(`/api/mailbox${before ? `?before=${encodeURIComponent(before)}` : ""}`);
         if (id !== getUser()?.id || request !== generation || !isCurrent()) return;
@@ -32,7 +123,12 @@
         }
         data = before ? { ...next, drafts: [...(data?.drafts || []), ...next.drafts.filter((draft) => !data?.drafts.some((row) => row.id === draft.id))] } : next;
         error = "";
-      } catch (failure) { if (id === getUser()?.id && request === generation && isCurrent()) error = failure.message; }
+        return true;
+      } catch (failure) {
+        if (id === getUser()?.id && request === generation && isCurrent()) error = failure.message;
+      } finally {
+        if (reading === request) reading = null;
+      }
     }
     function draftEdit(draft) {
       if (!edits.has(draft.id)) edits.set(draft.id, draft.items.map((item) => ({ ...item, selected: !["update","cancel"].includes(item.changeAction) })));
@@ -55,8 +151,9 @@
           ${item.evidence ? `<blockquote class="mailbox-evidence">${esc(item.evidence)}</blockquote>` : ""}</fieldset>`).join("")}
           <p class="mailbox-card-error" role="alert"></p><div class="mailbox-actions">${items.length ? ui.html`<button class="primary" type="button" data-action="mailbox-confirm" data-id="${esc(draft.id)}" ${busy ? "disabled" : ""}>确认所选日程变更</button>` : ""}<button type="button" data-action="mailbox-dismiss" data-id="${esc(draft.id)}" ${busy ? "disabled" : ""}>${items.length ? ui.text("忽略这封邮件") : ui.text("标记已阅")}</button></div></form>` : ""}</article>`;
     }
-    function html(replyHtml = "") {
+    function html(replyHtml) {
       account();
+      replyHtml ??= reply.html();
       const connections = data?.connections || [], connected = connections.filter((row) => row.connected), pending = (data?.drafts || []).filter((row) => row.status === "pending");
       const accounts = connections.length ? connections : ["gmail", "outlook"].map((provider) => ({ provider }));
       return ui.html`<section class="mailbox-assistant" aria-label="邮箱助手工作区">
@@ -85,10 +182,11 @@
         if (!["reply", "learning"].includes(button.dataset.view)) return;
         view = button.dataset.view; onChange(); return;
       }
-      if (busy) return;
+      if (busy || !id) return;
+      const started = session;
       busy = true;
       button.disabled = true;
-      const current = () => id === getUser()?.id;
+      const current = () => id === getUser()?.id && started === session;
       try {
         if (action === "mailbox-refresh" || action === "mailbox-more") await load({ before: action === "mailbox-more" ? data?.nextBefore : "" });
         else if (action === "mailbox-sync") {
@@ -100,7 +198,7 @@
           if (failures.length === results.length) throw failures[0].reason;
           banner = failures.length ? ui.text("部分邮箱已开始同步，其余邮箱请稍后重试。") : ui.text("已开始同步邮箱，学习通知会自动更新。");
           await load();
-        } else if (draft) {
+        } else if (draft && draft.status === "pending" && ["mailbox-confirm", "mailbox-dismiss"].includes(action)) {
           const items = draftEdit(draft).flatMap((item, index) => item.selected ? [{ index, title: item.title, kind: item.kind, course: item.course, startsAt: item.date && item.time ? `${item.date}T${item.time}` : "", endsAt: item.endsAt,
             timeZone: item.timeZone, location: item.location, notes: item.notes, ...(["update","cancel"].includes(item.changeAction) ? {targetId:item.targetId,targetVersion:item.candidates?.find(c => c.docId === item.targetId)?.version} : {}) }] : []);
           if (action === "mailbox-confirm") {
@@ -113,6 +211,9 @@
           const result = await api(`/api/mailbox/drafts/${encodeURIComponent(draft.id)}/resolve`, { method: "POST", headers: { "x-csrf-token": data.csrfToken },
             body: { userId: id, generation: draft.generation, action: action === "mailbox-confirm" ? "confirm" : "dismiss", ...(action === "mailbox-confirm" ? { items } : {}) } });
           if (!current()) return;
+          // A poll or an earlier page load may still contain the unresolved row.
+          ++generation;
+          reading = null;
           data.drafts = data.drafts.map((row) => row.id === draft.id ? result.draft : row);
           edits.delete(draft.id);
           banner = action === "mailbox-confirm" && result.changed ? ui.text("所选日程变更已保存。") : action === "mailbox-confirm" ? ui.message`已添加 ${result.saved} 项到日程${result.duplicates ? ui.message`，跳过 ${result.duplicates} 项重复安排` : ""}。` : ui.text("已处理这封邮件。");
@@ -126,17 +227,18 @@
       } finally { if (current()) { busy = false; button.disabled = false; } }
       if (current()) onChange();
     }
-    return { html, load, input, action, setBanner(value, { showInbox = false } = {}) { account(); banner = value; if (showInbox) view = "learning"; }, reset() { userId = ""; data = null; edits.clear(); ++generation; },
+    return { html, load, input, action, reply, reset, setBanner(value, { showInbox = false } = {}) { account(); banner = value; if (showInbox) view = "learning"; },
       disconnected(provider) {
-        account(); ++generation;
+        account(); ++generation; ++session; busy = false; reading = null;
         for (const draft of data?.drafts || []) if (draft.provider === provider) edits.delete(draft.id);
         if (data) data = { ...data, drafts: data.drafts.filter((draft) => draft.provider !== provider), connections: data.connections.map((row) => row.provider === provider ? { ...row, connected: false, email: "", error: "", reconnectRequired: false, syncing: false } : row) };
         banner = ui.text("邮箱已解除绑定，提取记录已清除。已确认的日程保留。");
         onChange();
       },
       async poll() {
-        account(); if (busy || (data?.drafts.length || 0) > 20 || !data?.connections.some((row) => row.connected)) return;
-        const previous = JSON.stringify(data); await load(); if (JSON.stringify(data) !== previous) onChange();
+        account(); if (busy || reading !== null || (data?.drafts.length || 0) > 20 || !data?.connections.some((row) => row.connected)) return;
+        const previous = JSON.stringify(data);
+        if (await load() && JSON.stringify(data) !== previous) onChange();
       } };
   }
   return { create, providerName };

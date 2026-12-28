@@ -66,11 +66,49 @@ test('real course storage, reload, edits and access isolation share the schedule
   assert.equal(batch.storedItems(await restarted.listCourses('alice'), await restarted.listDocuments('alice', 'math'), 'alice')[0].startsAt, '2026-11-14T23:59');
 });
 
-test('render escapes imported content and exposes course and learning links in both languages', () => {
+test('today follows local midnight, including both Canadian daylight-saving transitions', t => {
+  const original = process.env.TZ;
+  t.mock.timers.enable({ apis: ['Date'], now: 0 });
+  try {
+    // Independent expectations for the same instant on different calendar days.
+    for (const [zone, instant, expected] of [
+      ['UTC', '2026-12-14T02:30Z', '2026-12-14'],
+      ['America/Toronto', '2026-12-14T02:30Z', '2026-12-13'],
+      ['America/Toronto', '2026-12-14T04:59:59Z', '2026-12-13'],
+      ['America/Toronto', '2026-12-14T05:00Z', '2026-12-14'],
+      ['Asia/Shanghai', '2026-12-14T15:59:59Z', '2026-12-14'],
+      ['Asia/Shanghai', '2026-12-14T16:00Z', '2026-12-15'],
+      ['America/Toronto', '2026-03-08T06:59Z', '2026-03-08'],
+      ['America/Toronto', '2026-03-08T07:00Z', '2026-03-08'],
+      ['America/Toronto', '2026-11-01T05:30Z', '2026-11-01'],
+      ['America/Toronto', '2026-11-01T06:30Z', '2026-11-01']
+    ]) {
+      process.env.TZ = zone;
+      t.mock.timers.setTime(Date.parse(instant));
+      const items = ['2026-12-13','2026-12-14','2026-12-15','2026-03-08','2026-11-01']
+        .map(date => row(date, { startsAt:date+'T18:00', timeZone:zone }));
+      const view = daily.model(items);
+      assert.equal(view.today,expected,zone+' '+instant);
+      assert.deepEqual(view.tasks.map(task=>task.id),[expected],zone+' '+instant);
+      assert.ok(daily.render(items, []).includes('data-day="'+expected+'"'),zone+' '+instant);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+});
+
+test('render escapes imported content and exposes course and learning links in both languages', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T02:30Z') });
   const ui = require('../public/i18n');
   const items = [row('x', { title: '<script>alert(1)</script>', learningTopicId: 'topic', course: 'Math' })];
-  items[0].startsAt = require('../public/schedule-import').todayInZone('UTC') + 'T18:00';
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const today = require('../public/schedule-import').todayInZone(zone);
+  items[0].timeZone = zone;
+  items[0].startsAt = today + 'T18:00';
+  assert.deepEqual(daily.model(items).tasks.map(item => item.id), ['x']);
   const zh = daily.render(items, [{ id: 'math', name: 'Math' }]);
+  assert.ok(zh.includes('data-day="'+today+'"'));
   assert.ok(!zh.includes('<script>')); assert.match(zh, /data-action="select-course"/); assert.match(zh, /learning-start/);
   ui.setLanguage('en');
   try { assert.match(daily.render(items, []), /Today's|Today/); } finally { ui.setLanguage('zh-CN'); }

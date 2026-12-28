@@ -77,7 +77,7 @@ function createPreviewServer({ config = {}, recognize, request = fetch, useLocal
       }
       if (!["GET", "HEAD"].includes(req.method)) return json(res, 405, { error: "不支持此操作。" });
       const pathname = url.pathname === "/" ? "/grade-planner-preview.html" : url.pathname;
-      const assets = new Set(["/grade-planner-preview.html", "/grade-planner-preview.css", "/grade-planner-preview.js", "/grade-planner-model.js", "/style.css", "/typography.css", "/appearance.css", "/display-modes.css", "/brand/icon-monochrome.svg", "/brand/icon-color.svg", "/fonts/inter-variable-4.1.woff2", "/fonts/noto-sans-sc-gb2312-v2.004.woff2"]);
+      const assets = new Set(["/grade-planner-preview.html", "/grade-planner-preview.css", "/grade-planner-preview.js", "/grade-planner-model.js", "/style.css", "/typography.css", "/pointer-focus.js", "/appearance.css", "/display-modes.css", "/brand/icon-monochrome.svg", "/brand/icon-color.svg", "/fonts/inter-variable-4.1.woff2", "/fonts/noto-sans-sc-gb2312-v2.004.woff2"]);
       if (!assets.has(pathname)) return json(res, 404, { error: "此服务仅提供成绩模块的本地预览。" });
       const file = path.join(publicDir, pathname);
       const mime = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2" }[path.extname(file)];

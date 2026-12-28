@@ -43,3 +43,15 @@ select:not([multiple]):is(:not([size]), [size="0"], [size="1"]) {
   background-size: 6px 6px !important;
   background-repeat: no-repeat !important;
 }
+
+/* Pointer focus keeps normal borders, selections and drag targets. The shared
+   outline rule also covers components whose keyboard ring lives on a label. */
+:root[data-sb-pointer-focus] {
+  --sb-pointer-outline: none;
+}
+:root[data-sb-pointer-focus] :focus:not(:where(.drop-ready, [data-guide-next], .office-grid input, .office-slide-element.is-selected)),
+:root[data-sb-pointer-focus] :is(.settings-theme-option, .settings-logo-option, .note-upload,
+  .note-custom-ink, .note-media-upload, .creative-upload, .gp-file-drop,
+  .schedule-file-picker, .schedule-audio-picker):focus-within {
+  outline: none !important;
+}

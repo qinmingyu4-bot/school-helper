@@ -15,7 +15,7 @@
 .office-library-controls button { margin-left: auto; }
 .office-library-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(200px,1fr)); gap: 24px; list-style: none; padding: 0; margin: 0; }
 .office-library-card { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-.office-library-card:hover, .office-library-card:focus-within { border-color: var(--green); }
+:where(:root:not([data-sb-pointer-focus])) .office-library-card:focus-within { border-color: var(--green); }
 :root .app-shell .workspace .office-library .office-card-open { display: block; width: 100%; height: 100%; padding: 0; border-radius: 0; text-align: left; background: transparent; }
 :root .app-shell .workspace .office-library .office-card-open:hover { background: transparent; }
 .office-library .office-card-open > * { pointer-events: none; }
@@ -226,12 +226,12 @@
 :root .app-shell .workspace .office-page-settings { padding: 8px 0; gap: 8px 16px; background: var(--panel); }
 :root .app-shell .workspace .office-doc-scroll { background: var(--soft); padding: 20px; }
 :root .app-shell .workspace .office-paper { box-shadow: 0 1px 8px #00000009; }
-:root .app-shell .workspace .office-shell :is(button, input, textarea, select, summary):focus-visible {
+:root:where(:not([data-sb-pointer-focus])) .app-shell .workspace .office-shell :is(button, input, textarea, select, summary):focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;
 }
 /* Text fields borrow their focus color from the current palette's text. */
-:root .app-shell .workspace .office-shell :is(input:not([type="color"]), textarea):focus-visible {
+:root:where(:not([data-sb-pointer-focus])) .app-shell .workspace .office-shell :is(input:not([type="color"]), textarea):focus-visible {
   outline: 1px solid var(--muted);
   outline-offset: 0;
 }

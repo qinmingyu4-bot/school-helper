@@ -33,10 +33,9 @@
   #courseMaterials { inset: max(64px, env(safe-area-inset-top)) 12px auto auto; }
 }
 
-/* Main chat stands alone; a course and its conversations share one outline. */
+/* Highlight the current destination inside the existing directory borders. */
 .sidebar .study-course-directory {
   --directory-tint: color-mix(in srgb, var(--green) 8%, var(--panel));
-  --directory-outline: color-mix(in srgb, var(--green) 45%, var(--line));
   padding: 0 2px;
   gap: 10px;
 }
@@ -59,14 +58,14 @@
   border: solid currentColor; border-width: 1.6px 1.6px 0 0; transform: rotate(45deg);
 }
 .directory-main-chat::after { grid-column: 3; grid-row: 1 / 3; margin-right: 3px; color: var(--muted); }
-.sidebar .directory-main-chat.active { border-color: var(--directory-outline); background: var(--directory-tint); }
+.sidebar .directory-main-chat.active { background: var(--directory-tint); }
 .directory-section-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 4px 0; }
 .directory-section-title b { color: var(--muted); font-size: 12px; }
 .directory-section-title button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; min-height: 30px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; }
 .directory-section-title i { color: var(--green); font-style: normal; }
 .study-course-directory .course-list { gap: 9px; }
 .study-course-directory .course-folder { min-width: 0; padding: 4px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
-.study-course-directory .course-folder[data-current-course="true"] { border-color: var(--directory-outline); }
+.study-course-directory .course-folder[data-current-course="true"] .course-folder-name { background: var(--directory-tint); }
 .study-course-directory .course-folder-heading { gap: 1px; min-height: 44px; padding: 0 2px; }
 .study-course-directory .course-folder-heading > button { border-radius: 10px; }
 .study-course-directory .course-folder-name { padding: 5px 3px; }

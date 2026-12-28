@@ -1416,6 +1416,7 @@
     language = nextLanguage;
     const entering=!host?.isConnected;
     if (!host) build(); slot.replaceChildren(host);
+    window.StudyBridgeLecture?.connect(context);
     if(entering){renderImports();void refreshImports();}
     const select = $('[data-course]');
     select.innerHTML = `<option value="">${t('选择课程','Choose a course')}</option>` + ctx.courses.filter(c=>c.chatType!=='general' && c.name!=='Schedule & Deadlines').map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');

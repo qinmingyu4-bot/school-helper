@@ -24,7 +24,7 @@
 :root .sidebar .side-nav .nav-card:active { background: var(--sb-tint, #edf5f1); }
 :root .sidebar .side-nav .nav-card.active {
   background: color-mix(in srgb, var(--green) 10%, var(--panel));
-  border-color: var(--green);
+  border-color: transparent;
 }
 :root .sidebar .side-nav .nav-card.active > span { background: var(--green); color: #fff; }
 .side-nav .nav-card:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
@@ -55,9 +55,9 @@
   .mini-row, .friend-row, .request-box, .chat-panel, .peer-profile-page, .auth-card,
   .community-channel-picker, .community-feed-status, .community-empty, .community-post,
   .community-composer-card, .community-notifications, .settings-dialog, .settings-block,
-  .settings-account-avatar, .busy, .toast, .user-row, .invite-row, .schedule-upload,
+  .settings-account-avatar, .busy, .toast, .user-row, .schedule-upload,
   .schedule-draft, .schedule-review, .schedule-review-actions, .creative-input, .creative-result,
-  .office-shell, .admin-management, .admin-delete-dialog) {
+  .office-shell, .admin-management, .gift-dialog) {
   background: var(--panel); border-color: var(--line);
 }
 :root[data-sb-mode="dark"] :is(.brand-mark, .cover b) {

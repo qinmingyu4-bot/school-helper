@@ -1,5 +1,141 @@
 [
   {
+    "id": "membership-gifts",
+    "commit": "7cb906a5bc7c04cd9ea51cc7b384ea8ed4c922b3",
+    "betaDate": "2026-12-25",
+    "area": [
+      "账号管理",
+      "Account management"
+    ],
+    "title": [
+      "会员赠送",
+      "Membership gifts"
+    ],
+    "detail": [
+      "开发者端和协管工作台将邀请码入口改为会员赠送。线上测试服由主站统一发放 Plus，管理员仍可在用户管理中设置身份。保留原有邀请码及后台兑换功能。",
+      "Membership gifts replaces invitation controls in both workspaces. Hosted beta links to the main site for Plus grants. Admins retain direct role management. Existing codes and redemption APIs remain available."
+    ]
+  },
+  {
+    "id": "pointer-focus",
+    "commit": "c422cedfdbc190219fce421b5c8f0fd48ac2eb47",
+    "betaDate": "2026-12-24",
+    "area": [
+      "界面交互",
+      "Interface"
+    ],
+    "title": [
+      "去除点击后残留的外框",
+      "Remove lingering outlines after clicks and taps"
+    ],
+    "detail": [
+      "点击或轻触输入框和按钮后，不再显示额外的边框或阴影。保留输入光标和键盘导航提示。",
+      "Clicking or tapping a field or button no longer adds a ring or shadow. The text caret and keyboard navigation cues remain visible."
+    ]
+  },
+  {
+    "id": "profile-avatar-crop",
+    "commit": "05be01684f6b6a15d6b3b7875227090a5aa82597",
+    "betaDate": "2026-12-24",
+    "area": [
+      "个人资料",
+      "Profile"
+    ],
+    "title": [
+      "统一头像显示与裁剪",
+      "Consistent avatar cropping"
+    ],
+    "detail": [
+      "点击已有头像或上传照片后，拖动正方形选框，拖动边角或双指捏合调整大小。只保留白框内的部分，个人资料、侧栏、同学名片和聊天显示一致。",
+      "Click your avatar or upload a photo. Move the square frame and drag its edges or pinch to resize it. Profiles, the sidebar, classmate cards and chats show the same selection."
+    ]
+  },
+  {
+    "id": "study-chat-zip",
+    "commit": "b85d66ce395f07c87a4dcc434d057685ebf54a72",
+    "betaDate": "2026-12-24",
+    "area": [
+      "学习对话",
+      "Study chat"
+    ],
+    "title": [
+      "自动读取课程资料和聊天中的 ZIP",
+      "Read ZIPs in Course materials and chat"
+    ],
+    "detail": [
+      "未加密的 ZIP 可直接上传，导入后会显示跳过的文件数。课程资料最多导入 64 份，可按文件名提问。聊天每条消息最多 8 个附件，可按编号引用。旧版只显示文件名的 ZIP 需重传一次。",
+      "Upload an unencrypted ZIP and check the skipped count. Import up to 64 course materials and ask by filename, or send up to 8 chat attachments and reference them by number. Re-upload older ZIPs that only show a filename."
+    ]
+  },
+  {
+    "id": "ai-allowance-session",
+    "commit": "420d1ac6628ae1ef2f063893f43ca6ed0ca7bbcb",
+    "betaDate": "2026-12-24",
+    "area": [
+      "AI 额度",
+      "AI allowance"
+    ],
+    "title": [
+      "刷新额度时核对登录状态",
+      "Verify sign-in when refreshing the allowance"
+    ],
+    "detail": [
+      "额度请求遇到登录错误时，自动核对当前账号并重试一次。验证失效时隐藏旧额度，提供重新登录入口并保留当前页面。",
+      "If an allowance request reports a sign-in error, verify the account and retry once. When access expires, hide the old balance and offer sign-in in a new tab."
+    ]
+  },
+  {
+    "id": "classroom-recordings",
+    "commit": "785643ba53305a54f5de2649cc8806d1dacab5c6",
+    "betaDate": "2026-12-24",
+    "area": [
+      "课堂笔记",
+      "Class notes"
+    ],
+    "title": [
+      "课堂录音与双语字幕",
+      "Lecture recording and bilingual captions"
+    ],
+    "detail": [
+      "Plus 及以上会员可在笔记、并排和录音视图录制或续录。可选择仅录音或增量双语字幕，按时间回听、补转缺失片段和课后精翻。录音及字幕保存在当前浏览器。",
+      "Plus and higher plans can record or resume in Notes, Split or Audio view. Choose audio only or incremental bilingual captions, replay by timestamp, retry missing segments and refine translations after class. Recordings and captions stay in this browser."
+    ]
+  },
+  {
+    "id": "daily-checklist-header-ddl",
+    "commit": "604546259ae000f8bc2b804a9a3dc28594127fbe",
+    "betaDate": "2026-12-12",
+    "area": [
+      "用户端 · 日程",
+      "Student workspace · Schedule"
+    ],
+    "title": [
+      "今日清单常驻入口与 DDL 红点",
+      "Checklist shortcut and deadline reminder"
+    ],
+    "detail": [
+      "在各功能区右上角打开今日清单。任一课程有未完成的 DDL 时显示红点，全部完成后消失，撤销完成后重新出现。",
+      "Open today’s checklist at the top right of each workspace. A red dot appears for unfinished deadlines across courses, clears when all are complete and returns if you undo completion."
+    ]
+  },
+  {
+    "id": "study-daily-checklist-timeline",
+    "commit": "a9f0a4969aa3e511a912af7228867aff0f3fb268",
+    "betaDate": "2026-12-11",
+    "area": [
+      "学习区 · 日程",
+      "Study · Schedule"
+    ],
+    "title": [
+      "今日清单侧栏与时间线",
+      "Today’s checklist side panel and timeline"
+    ],
+    "detail": [
+      "学习区直接打开今日清单侧栏，可展开完整时间线并返回原聊天。待办完成后下移到「已完成」，可撤销。日程入口直达时间线。",
+      "Open the checklist in Study, expand to the full timeline, and return to the same chat. Completed tasks move to the bottom and can be undone. Schedule opens the timeline directly."
+    ]
+  },
+  {
     "id": "coadmin-workspace",
     "commit": "592ec21663b2212ed7622a7867ca6b0939baa1af",
     "betaDate": "2026-12-24",

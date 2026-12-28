@@ -308,10 +308,9 @@ Before registering the creator account, set these in `.env`:
 
 ```text
 ADMIN_EMAILS=your-real-email@example.com
-OWNER_INVITE_CODE=your-private-creator-code
 ```
 
-Register with that email and owner invite code. After login, the creator console appears inside the app.
+Register with that verified email. After login, the creator console appears inside the app.
 
 ### Registration email verification and password reset
 
@@ -518,6 +517,32 @@ be invented; an AI calculation or new practice question is identified as a deriv
 or adaptation of the cited source, rather than something quoted from the file.
 New uploads no longer discard text after 12,000/9,000 characters. Unsupported or
 scanned files still require readable text; this does not add OCR.
+
+In Course materials, upload an unencrypted ZIP to save up to 64 supported files
+as individual course documents. Both the uploaded ZIP and its extracted members
+have a 50 MiB limit in total per stage. Extracted text is also limited to 50 MiB.
+The ZIP entry and Office limits below apply. In DynamoDB, split batches that exceed
+the transaction limit when originals or large text need separate storage.
+Check the imported and skipped counts. Ask about the archive by name or specify
+a member, especially when there are more than eight visuals. Older filename-only
+ZIP records have no original data. Upload the ZIP again once in Course materials.
+A matching re-upload keeps the old record out of the model context.
+
+In general and course chat, upload an unencrypted ZIP directly with the question.
+Supported images (PNG, JPEG, WebP and GIF), PDFs, Word, PowerPoint, Excel, CSV,
+TSV, TXT, Markdown and JSON files become separate private chat attachments.
+The file library shows archive and folder names. Reference the resulting file
+numbers in later turns. For simulation projects, include exported plots and
+tables. StudyBridge does not run native simulation models. Hidden metadata is
+ignored, nested archives are skipped and a count identifies skipped files.
+Only extracted attachments are retained. Re-upload ZIPs sent before this feature.
+
+A ZIP may contain up to 256 entries. Send up to eight extracted and loose files
+together, 12 MiB per ZIP or file, 8 MiB per PDF, and 24 MiB total after extraction.
+The existing HTTP request and visual limits still apply. Office containers inside
+ZIPs have a separate 32 MiB combined expansion limit and 2,000 entries per container.
+Invalid, encrypted, unsafe or oversized archives and archives without readable
+files are rejected before the question is saved or sent to AI.
 
 Chat attachment text and image data survive later turns, mode changes, and server
 restarts independently of the latest conversation window. Images named in the
@@ -931,10 +956,9 @@ behavior is deliberately outside this integrity change, as requested by the owne
 
 ## Important Environment Variables
 
-Registration is open for email and Google accounts. Leave the invite blank for
-**普通用户** (`membershipTier: "standard"`); a valid supplied invitation creates
-**Plus 用户** (`"plus"`). Invalid, disabled or spent codes are rejected; users may
-clear the field to register normally. Legacy users without an explicit tier and with saved `inviteCode` or
+Registration is open for email and Google accounts. The sign-up form creates a
+standard account. Legacy and campaign APIs still accept valid unused invitations.
+Legacy users without an explicit tier and with saved `inviteCode` or
 `inviteId` automatically resolve to Plus, even if their invitation was deleted.
 An explicitly stored ordinary/Plus tier takes precedence, so administrator
 downgrades are not undone by historical invitation evidence.
@@ -946,29 +970,27 @@ The obsolete `REQUIRE_INVITE_CODE` environment value is ignored, including exist
 production `true` values. Email verification remains required when configured;
 Google registration still verifies the Google identity. Existing-account Google sign-in reuses the same account. Both Google login and
 registration create an ordinary account on first entry; no invitation is needed.
-An optional signup invitation can still create Plus immediately. Concurrent first
-Google logins recover the already-created verified-email account instead of making
-a duplicate. Existing sign-in does not consume a supplied invitation or change its
-tier; existing users redeem their code explicitly in Settings.
+Concurrent first Google logins recover the already-created verified-email account.
 
-After signing in, open **设置 → 账号与资料 → 账号类型 → 补填邀请码** to become
-Plus. `GET /api/me/membership` supplies a private, noncached, session-bound CSRF
+Use **开发者端 → 会员赠送** or the Co-admin workspace to gift Plus to an existing
+standard account by email or case-sensitive SB ID. Confirm the recipient before
+sending. The last 20 gifts show only the issuer's own history. Retries use the
+same request ID and existing Plus users do not consume another grant.
+The campaign redemption API remains available. `GET /api/me/membership` supplies a private, noncached, session-bound CSRF
 token. `POST /api/me/membership/redeem` requires that token, JSON and the current
 account ID. The account upgrade and one-use code claim commit together in a local
 transaction or DynamoDB conditional transaction. Repeated requests and already-Plus
 accounts never consume additional codes. Redemption changes membership/invitation
 provenance only: password, Google binding, SB ID, administrator role, sessions and
 learning data stay with the same account. This does not grant administrator rights,
-including when redeeming an invitation whose signup role is Co-admin. The form
-shows immediate success or retryable validation errors, clears on success/close,
-and never stores invitations in browser storage or preference exports.
+including when redeeming an invitation whose signup role is Co-admin.
 
 Full developer-console access is granted only to the creator emails in
 `ADMIN_EMAILS` (or the legacy `ADMIN_EMAIL`). Keep this list limited to creators.
 Existing non-allowlisted accounts stored as `admin` resolve to Co-admin on the
 next authenticated request, including requests with existing sessions. No
-account or learning records need to be migrated. Creators issue Co-admin
-signup codes from **开发者端 → 邀请码 → 权限角色**. At signup, legacy privileged
+account or learning records need to be migrated. Creators assign the Co-admin
+role in **开发者端 → 用户管理**. At signup, legacy privileged
 codes without a verified creator issuer grant only Plus membership.
 
 On the production local store, **开发者端 → Co-admin 权限管理** controls the
@@ -1031,7 +1053,6 @@ required before a charging launch.
 ```text
 SESSION_SECRET=replace-with-a-long-random-secret
 ADMIN_EMAILS=your-real-email@example.com
-OWNER_INVITE_CODE=your-private-creator-code
 OPENAI_API_KEY=your-openai-api-key
 OPENAI_SIMPLE_MODEL=gpt-6-luna
 OPENAI_COMPLEX_MODEL=gpt-6.2-sol

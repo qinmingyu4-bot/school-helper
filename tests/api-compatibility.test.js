@@ -289,7 +289,9 @@ if (process.argv[2] === "--local-server") {
     const begin = source.indexOf("async function routeApi(");
     const end = source.indexOf("const server = http.createServer(", begin);
     assert.ok(begin >= 0 && end > begin);
-    const handlers = [source.slice(begin, end), read("lib/course-api.js"), read("lib/mailbox-api.js"), read("lib/classmates-api.js"),
+    const routeFiles = require("node:fs").readdirSync(require("node:path").resolve(__dirname, "../lib/routes"))
+      .filter(file => file.endsWith(".js")).map(file => read("lib/routes/" + file));
+    const handlers = [source.slice(begin, end), ...routeFiles, read("lib/course-api.js"), read("lib/mailbox-api.js"), read("lib/classmates-api.js"),
       read("lib/auth-api.js"), read("lib/creative-api.js"), read("lib/admin-accounts-api.js")];
     for (const [, literal] of handlers.join("\n").matchAll(/["'](\/api\/[a-zA-Z0-9/_-]+)["']/g)) {
       const prefix = literal.replace(/\/$/, "") + "/";

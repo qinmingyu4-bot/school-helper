@@ -14,7 +14,8 @@ const grants = require("../lib/coadmin-plus");
 
 // Exercise the real authorization, membership and invite handlers without booting
 // the HTTP server. Sessions, transport and the calendar are synthetic.
-const source = require("node:fs").readFileSync(require.resolve("../server.js"), "utf8");
+const source = ["../lib/http/session", "../lib/services/account", "../server.js"]
+  .map(name => require("node:fs").readFileSync(require.resolve(name), "utf8")).join("\n");
 function section(start, end) {
   const from = source.indexOf(start), to = source.indexOf(end, from);
   assert.ok(from >= 0 && to > from, "expected account handler in server.js");
@@ -23,7 +24,7 @@ function section(start, end) {
 const handlers = new vm.Script([
   section("function withEffectiveRole(", "function canUseAdvancedStudyThinking("),
   section("async function requireAdminSession(", "async function requireAdmin("),
-  section("function feedbackJson(", "function newPasswordError("),
+  section("function feedbackJson(", "\n  return {\n"),
   section("async function handleRequest(", "staticAssets.prepare()"),
   "const route = createAdminAccountsApi({db, requireAdminSession, withEffectiveRole, adminEmails, hostedBeta,",
   "  readJson, sendJson, sendError, feedbackJson, coAdminPlus, teamWorkspace});",

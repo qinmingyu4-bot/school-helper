@@ -9,17 +9,12 @@ const vm = require("node:vm");
 const snapshots = require("../lib/local-backup");
 
 // Run only the scheduling code. Never start the server, read .env or use a real store.
-const source = fsSync.readFileSync(require.resolve("../server.js"), "utf8");
-function section(start, end) {
-  const from = source.indexOf(start), to = source.indexOf(end, from);
-  assert.ok(from >= 0 && to > from, "server backup code must be present");
-  return source.slice(from, to);
-}
-const scheduler = new vm.Script([
-  section("const localBackupDisabled =", "const legacyOpenAiModel ="),
-  section("function localDatabaseFilePath()", "function autoSyncStatusClean()"),
-  "({ ensure: ensureLocalDatabaseBackup, status: localBackupStatusClean, schedule: scheduleLocalDatabaseBackups })"
-].join("\n"));
+const source = fsSync.readFileSync(require.resolve("../lib/workers/backups.js"), "utf8");
+const scheduler = new vm.Script(source + `
+  const service = module.exports.createBackups({ db, drain, appRoot: __dirname });
+  ({ ensure: service.ensureLocalDatabaseBackup, status: service.localBackupStatusClean,
+     schedule: service.scheduleLocalDatabaseBackups })
+`);
 
 async function fixture(t, env = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sb-schedule-"));
@@ -37,10 +32,15 @@ async function fixture(t, env = {}) {
   const clear = id => { timers[id - 1].cleared = true; };
   const context = {
     drain, clearInterval: clear, clearTimeout: clear,
-    db, path, fs: io, fsSync, crypto: require("node:crypto"),
-    os: { homedir: () => root }, __dirname: root,
+    db, module: {},
+    __dirname: root,
     process: { env: { LOCAL_DB_BACKUP_RETENTION: "3", ...env } },
-    require(name) { assert.equal(name, "./lib/local-backup"); return api; },
+    require(name) {
+      if (name === "../local-backup") return api;
+      if (name === "fs/promises") return io;
+      if (name === "os") return { homedir: () => root };
+      return require(name);
+    },
     setInterval: (run, ms) => timers.push({ run, ms }),
     setTimeout: (run, ms) => timers.push({ run, ms })
   };

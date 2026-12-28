@@ -26,9 +26,10 @@ async function fixture(t) {
   const source = await fs.readFile(entry,"utf8");
   const stop = source.indexOf("staticAssets.prepare().then(");
   assert.ok(stop > source.indexOf("async function routeApi("));
-  const load = compileFunction(source.slice(0,stop)+"\nreturn { routeApi, handleRequest, db, hashToken, SESSION_COOKIE };",
+  const load = compileFunction(source.slice(0,stop)+"\nreturn { routeApi, handleRequest, db };",
     ["require","__dirname"],{filename:entry});
-  const {routeApi,handleRequest,db,hashToken,SESSION_COOKIE} = load(createRequire(entry),root);
+  const { hashToken, SESSION_COOKIE } = require("../lib/security");
+  const {routeApi,handleRequest,db} = load(createRequire(entry),root);
   const cookies = {};
   for (const id of ["alice","bob","owner","helper"]) {
     const token = randomUUID();

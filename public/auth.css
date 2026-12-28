@@ -174,7 +174,7 @@
   opacity: 1;
 }
 
-:root .auth-entry input:focus {
+:root:where(:not([data-sb-pointer-focus])) .auth-entry input:focus {
   border-color: #343434;
   outline: 2px solid #20202020;
   outline-offset: 1px;

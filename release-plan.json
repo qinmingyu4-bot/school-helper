@@ -1,18 +1,17 @@
 {
-  "previousCommit": "f4a46237fdb5b5fd3b827bc307242d44cce777a0",
-  "previousVersion": "1.42.0",
-  "version": "1.43.0",
+  "previousCommit": "06819ffe48d9af9b2524f9508d3d9a9e19ef318d",
+  "previousVersion": "1.43.0",
+  "version": "1.44.0",
   "level": "minor",
-  "reason": "Add the Co-admin workspace, delegated permissions, developer analytics, server monitoring and notebook naming.",
+  "reason": "Introduce classroom recording and bilingual captions, course and chat ZIP imports, the daily timeline and direct Plus gifts.",
   "features": [
-    "coadmin-workspace",
-    "coadmin-access",
-    "classmate-draft-clear",
-    "developer-server-monitor",
-    "developer-user-analytics",
-    "classroom-note-titles",
-    "study-dictation-latency",
-    "admin-unlimited-quotas",
-    "sb-fix-03-role"
+    "membership-gifts",
+    "pointer-focus",
+    "profile-avatar-crop",
+    "study-chat-zip",
+    "ai-allowance-session",
+    "classroom-recordings",
+    "daily-checklist-header-ddl",
+    "study-daily-checklist-timeline"
   ]
 }

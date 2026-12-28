@@ -152,3 +152,13 @@ rates, subtracting writes from ordinary input to avoid double counting.
 Reservations include cache-write headroom. Operational cost reporting now uses
 a separate durable ledger that also includes platform-funded calls; see
 [AI cost accounting](ai-cost-accounting.md). Personal allowance limits are unchanged.
+
+## Classroom recordings
+
+Plus, Pro and administrative accounts can use classroom recording. Audio-only
+recording and playback stay in the browser. With consent, live captions send
+non-overlapping audio ranges for metered transcription and use the previous
+text as context. Translation and optional refinement count as separate text
+requests. The browser tracks unfinished ranges per take. A failed or interrupted
+request may still incur a provider charge before its result reaches the browser.
+The existing account budgets and platform limits apply.

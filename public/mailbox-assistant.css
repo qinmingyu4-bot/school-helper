@@ -1,7 +1,7 @@
 .mailbox-assistant { min-width: 0; margin: 0 24px 28px; }
 .mailbox-assistant [hidden] { display: none !important; }
 .mailbox-assistant .mailbox-account-strip { display: flex; width: 100%; align-items: center; gap: 20px; min-height: 64px; padding: 14px 18px; margin-top: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel, #fff); box-shadow: none; color: var(--ink); text-align: left; font-weight: 400; cursor: pointer; }
-.mailbox-assistant .mailbox-account-strip:hover { border-color: var(--sb-accent, var(--green)); }
+@media (hover: hover) { .mailbox-assistant .mailbox-account-strip:hover { background: var(--soft); } }
 .mailbox-assistant .mailbox-account-strip:focus-visible { outline: 2px solid var(--sb-accent, var(--green)); outline-offset: 3px; }
 .mailbox-account-label { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
 .mailbox-accounts { display: flex; flex: 1; flex-wrap: wrap; gap: 12px 28px; list-style: none; padding: 0; margin: 0; min-width: 0; }

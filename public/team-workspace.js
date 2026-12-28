@@ -5,7 +5,7 @@ window.StudyBridgeTeam = function createTeam({ state, root, api, ui, esc, isAdmi
     overview: ["运营概览","Overview"], online: ["实时在线","Online now"], features: ["功能分析","Features"],
     members: ["会员分布","Membership"], health: ["服务状态","Service health"], feedback: ["脱敏反馈","Feedback"],
     triage: ["分类、跟进和转交","Triage and escalate"], ideas: ["产品建议","Suggestions"],
-    suggest: ["提交建议","Submit ideas"], invites: ["邀请管理","Invitations"],
+    suggest: ["提交建议","Submit ideas"], invites: ["会员赠送","Membership gifts"],
     releases: ["待发布更新","Release review"], accept: ["验收与隐藏更新","Accept and hide updates"],
     policy: ["修改权限","Permissions changed"], stage: ["更新建议进度","Idea updated"],
     study: ["学习","Study"], schedule: ["日程","Schedule"], grades: ["成绩规划","Grades"],
@@ -92,7 +92,7 @@ window.StudyBridgeTeam = function createTeam({ state, root, api, ui, esc, isAdmi
         <b>${keys.filter(k => person.rights.includes(k)).length} / ${keys.length} ${t("模块","modules")}</b></summary>
         <form data-team-op="policy" data-id="${esc(person.id)}" data-revision="${person.revision}">
           ${keys.map(k => `<div class="team-check">${check(k)}${related[k] ? check(related[k]) : ""}</div>`).join("")}
-          ${d.hosted ? empty(t("邀请开关仅控制本站入口及记录。Plus 名额及主站授权由正式服管理。","Invitation access applies only here. Production manages Plus quotas and access.")) :
+          ${d.hosted ? empty(t("此开关控制测试服入口。赠送权限和名额请在主站设置。","This switch controls the beta link. Set gift permissions and limits on the main site.")) :
             `<label>${t("每月 Plus 名额","Monthly Plus quota")}<input name="limit" type="number" min="0" max="30" required value="${person.limit}"></label>`}
           ${save()}</form></details>`;
     }).join("");
@@ -110,16 +110,16 @@ window.StudyBridgeTeam = function createTeam({ state, root, api, ui, esc, isAdmi
       block(t("近期操作 · 最多 200 条","Recent activity · last 200"), log || empty(t("暂无操作","No activity")));
   }
 
-  function html(d, invites, releases) {
+  function html(d, gifts, releases) {
     if (!d || d.actorId !== state.user?.id) return "";
-    if (owner !== d.actorId) { owner = d.actorId; tab = "stats"; }
+    if (owner !== d.actorId) { owner = d.actorId; tab = state.adminSection === "gifts" ? "gifts" : "stats"; }
     const panels = {};
     if (d.staff) panels.permissions = [t("权限设置","Access"),permissions(d)];
     else {
       if (!isAdmin() && keys.slice(0,5).some(k => d.rights.includes(k))) panels.stats = [name("overview"),stats(d)];
       if (d.issues) panels.feedback = [name("feedback"),feedback(d)];
       if (d.ideas) panels.ideas = [name("ideas"),ideas(d)];
-      if (invites) panels.invites = [name("invites"),invites];
+      if (gifts) panels.gifts = [name("invites"),gifts];
       if (releases) panels.releases = [name("releases"),releases];
     }
     if (!Object.hasOwn(panels,tab)) tab = Object.keys(panels)[0];

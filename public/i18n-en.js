@@ -5,6 +5,56 @@
 })(typeof globalThis === "object" ? globalThis : this, function () {
   "use strict";
   return Object.freeze(Object.fromEntries(`
+会员赠送|Membership gifts
+赠送 Plus|Gift Plus
+名额和赠送记录由主站管理，测试服不会扣除名额。|The main site manages your allowance and gift history. The beta does not use any gifts.
+前往主站赠送|Gift on the main site
+每月 1 日按北京时间重置|Resets on the first of each month, Beijing time
+接收账号|Recipient
+本月已无可用名额。|No gifts remaining this month.
+仅限已注册的普通用户。SB ID 区分大小写。|Registered Standard accounts only. SB IDs are case-sensitive.
+我的赠送记录|My gift history
+历史赠送|Earlier gift
+暂无赠送记录|No gifts yet
+可以读取用户和重置申请。|Can read users and password reset requests.
+会员赠送、用户和系统状态|Membership gifts, users and system status
+注册后即可开始学习。|Create an account to start studying.
+确认赠送 Plus？|Gift Plus to this account?
+赠送成功后将使用 1 个本月名额。请核对接收账号。|Check the recipient. A successful gift uses one of your monthly grants.
+该账号将升级为 Plus。请核对接收账号。|Check the recipient. This account will be upgraded to Plus.
+确认赠送|Confirm gift
+已赠送 Plus。|Plus gifted.
+此账号无权赠送会员。|This account cannot gift memberships.
+会员赠送权限已关闭。|Membership gifting is disabled.
+请在主站赠送会员。|Send gifts on the main site.
+请刷新会员赠送页面后再试。|Refresh Membership gifts and try again.
+请核对赠送信息。|Check the gift details.
+请输入已注册账号的邮箱或 SB ID。|Enter a registered email address or SB ID.
+ZIP 会自动解压，最多导入 64 份资料，解压后合计不超过 50 MB。|ZIPs are extracted automatically. Import up to 64 course materials totaling 50 MB after extraction.
+已导入 {0} 份课程资料，跳过 {1} 个文件。|Course materials · {0} imported, {1} skipped.
+ZIP 目录项过多，请分批上传或精简 Office 文件。|Too many ZIP entries. Split the archive or simplify the Office files.
+一个课程 ZIP 最多导入 64 份资料，请分批上传。|Split your ZIP into batches of up to 64 course materials.
+课程 ZIP 展开后合计最多 50 MB，Office 内部文件合计最多 32 MB，请分批上传。|Split the ZIP into batches of up to 50 MB after extraction, with up to 32 MB of expanded Office contents.
+ZIP 中的大文件或图片过多，请分批上传。|Too many large files or images in this ZIP. Upload in smaller batches.
+ZIP 中有 1 个文件无法读取，已跳过。|Skipped 1 unreadable file in the ZIP.
+ZIP 中有 {0} 个文件无法读取，已跳过。|Skipped {0} unreadable files in the ZIP.
+无法读取 ZIP。请检查压缩包是否损坏或加密，再上传未加密的 ZIP。|Could not read the ZIP. Check for damage or encryption and upload an unencrypted ZIP.
+ZIP 展开后过大，请分批上传。单个文件上限 12 MB，PDF 上限 8 MB，每条消息合计上限 24 MB。|The ZIP expands too large. Split the upload into batches of up to 24 MB, with at most 12 MB per file and 8 MB per PDF.
+ZIP 展开后每条消息最多上传 8 个附件，请分批发送。|Send up to 8 attachments per message after ZIP extraction. Please split the files into batches.
+ZIP 中没有可读取的文件。请检查图片、PDF、Office 文档或文本文件是否完整。|No readable files in this ZIP. Check the images, PDFs, Office documents or text files.
+请重新验证访问权限。|Please verify your access again.
+登录账号已变更，请刷新页面。|Your signed-in account changed. Refresh the page.
+编辑头像|Edit profile photo
+选择头像|Choose profile photo
+更换照片|Change photo
+选框大小|Frame size
+无法读取当前头像，请重新选择照片。|Could not open your current photo. Choose a new photo to continue.
+调整头像|Adjust photo
+拖动选框调整位置，拖动边角或双指捏合调整大小。|Drag the frame to move it. Drag an edge or corner, or pinch to resize.
+缩放|Zoom
+重置|Reset
+使用头像|Use photo
+头像已调整，保存资料后生效。|Photo adjusted. Save your profile to apply it.
 预计共需 30–90 秒。|Estimated total time: 30–90 seconds.
 预计共需 1–3 分钟，多页可能更久。|Estimated total time: 1–3 minutes. Longer sheets may take more time.
 已超过预计时间，任务仍在处理。|This is taking longer than estimated. Your sheet is still being processed.

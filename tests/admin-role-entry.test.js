@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const ui = require("../public/i18n");
 
 const source = fs.readFileSync(require.resolve("../public/app"), "utf8");
-const control = source.slice(source.indexOf("  const managedLevel ="), source.indexOf("  function adminInvitesHtml"));
+const control = source.slice(source.indexOf("  const managedLevel ="), source.indexOf("  function giftsHtml"));
 function renderControl(user, accountManagementUrl) {
   return vm.runInNewContext(control + "\nuserLevelControl(user)", {
     user, state: { admin: { accountManagementUrl } }, ui, esc: String

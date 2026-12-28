@@ -36,7 +36,7 @@
 :root .study-workspace .composer-light .compose-row { grid-template-areas:"input input input" "attach effort send";
   grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:4px 8px;
   padding:8px 10px; border:1px solid var(--line); border-radius:22px; background:var(--soft); }
-:root .study-workspace .composer-light .compose-row:focus-within { border-color:var(--green); box-shadow:0 0 0 3px color-mix(in srgb, var(--green) 9%, transparent); }
+:root:where(:not([data-sb-pointer-focus])) .study-workspace .composer-light .compose-row:focus-within { border-color:var(--green); box-shadow:0 0 0 3px color-mix(in srgb, var(--green) 9%, transparent); }
 :root .study-workspace .composer-light .compose-row textarea { grid-area:input; width:100%; min-width:0; height:44px; min-height:44px; max-height:140px; padding:10px 6px; border:0; border-radius:0; resize:none; background:transparent; color:var(--ink); font-size:16px; font-weight:400; line-height:24px; }
 :root .study-workspace .composer-light .compose-row textarea::placeholder { color:var(--composer-secondary); opacity:1; }
 :root .study-workspace .composer-light .attach,
@@ -108,7 +108,6 @@
 @media (max-width:700px) {
   :root .app-shell:not(.admin-shell) > .study-workspace > .mobile-page-bar {
     grid-template-columns:auto minmax(0, 1fr) auto;
-    min-height:calc(44px + env(safe-area-inset-top));
   }
   .study-workspace > .mobile-page-bar > strong {
     overflow:hidden;

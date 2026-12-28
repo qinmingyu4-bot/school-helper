@@ -271,3 +271,82 @@ test('restart recovery refunds linked creative charges and retries a failed refu
   assert.equal((await service.get('alice', 'legacy-job')).allowanceRefund.status, 'needs_review');
   assert.equal((await s.status('alice')).usedUsd, 0.05);
 });
+
+function allowancePanel(t, responses) {
+  const { create } = require("../public/ai-usage");
+  const summary = {}, panel = { contains: () => false }, calls = [];
+  const user = { id: "alice", role: "student" };
+  const view = create({
+    getUser: () => user,
+    request: async (path, options) => {
+      calls.push(path);
+      assert.equal(options.cache, "no-store");
+      const response = responses.shift();
+      if (typeof response === "number") throw Object.assign(new Error("Please log in first."), { status: response });
+      return response;
+    },
+    doc: {
+      addEventListener() {},
+      querySelectorAll: selector => ({
+        "[data-usage-summary]": [summary], "[data-ai-usage]": [panel]
+      })[selector] || []
+    }
+  });
+  t.after(() => view.stop());
+  return { view, summary, panel, calls, user };
+}
+
+const allowance = { usage: { userId: "alice", tier: "plus", remainingUsd: 1, limitUsd: 5 } };
+const workspace = { user: { id: "alice" } };
+const readAllowance = "/api/me/ai-usage", checkWorkspace = "/api/me?view=workspace";
+
+test("allowance rechecks the same account and retries only once on authorization failures", async t => {
+  const { view, panel, calls, summary } = allowancePanel(t, [401, workspace, allowance, 403, workspace, 401]);
+  assert.equal(await view.refresh(), true);
+  assert.equal(summary.textContent, "剩余 20%");
+  assert.doesNotMatch(panel.innerHTML, /Please log in|href="\/login"/);
+  assert.equal(await view.refresh(true), false);
+  assert.match(panel.innerHTML, /刷新失败，请重试/);
+  assert.doesNotMatch(panel.innerHTML, /Please log in|href="\/login"|20%/);
+  assert.deepEqual(calls, [...Array(2).fill([readAllowance, checkWorkspace, readAllowance])].flat());
+});
+
+test("only a confirmed access failure offers sign-in and recovery clears the warning", async t => {
+  const ui = require("../public/i18n");
+  t.after(() => ui.setLanguage("zh-CN"));
+  const { view, panel, summary } = allowancePanel(t, [allowance, 401, 401, allowance, 403, 403, 401, 503]);
+  await view.refresh();
+  assert.equal(await view.refresh(true), false);
+  assert.equal(summary.textContent, "—");
+  assert.match(panel.innerHTML, /登录状态已失效。.*href="\/login".*重新登录/);
+  assert.doesNotMatch(panel.innerHTML, /Please log in|20%/);
+  ui.setLanguage("en");
+  assert.match(panel.innerHTML, /session has expired.*Sign in again/);
+  assert.equal(await view.refresh(), true);
+  assert.doesNotMatch(panel.innerHTML, /expired|href="\/login"/);
+  await view.refresh(true);
+  assert.match(panel.innerHTML, /verify your access again.*Sign in again/);
+  await view.refresh(true);
+  assert.match(panel.innerHTML, /Unable to verify your sign-in status/);
+  assert.doesNotMatch(panel.innerHTML, /Sign in again|Please log in/);
+});
+
+test("a different account or superseded session check cannot reuse an old allowance", async t => {
+  const later = Promise.withResolvers();
+  const bob = { usage: { userId: "bob", unlimited: true } };
+  const { view, panel, user, calls } = allowancePanel(t, [allowance, 401, {user:{id:"bob"}}, 401, later.promise, bob]);
+  await view.refresh();
+  await view.refresh(true);
+  assert.match(panel.innerHTML, /登录账号已变更/);
+  assert.doesNotMatch(panel.innerHTML, /20%/);
+  assert.deepEqual(calls, [readAllowance, readAllowance, checkWorkspace]);
+  const pending = view.refresh(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.at(-1), checkWorkspace);
+  user.id = "bob";
+  assert.equal(await view.refresh(), true);
+  later.resolve(workspace);
+  assert.equal(await pending, false);
+  assert.equal(calls.length, 6);
+  assert.match(panel.innerHTML, /不限额/);
+});

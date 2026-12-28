@@ -265,6 +265,9 @@ test("private beta protects the complete site and revokes existing access across
     }, body: JSON.stringify({ actorId: user.id, label: "Study group" }) });
     assert.equal(inviteList.mainGrantUrl, mainOrigin + "/app?page=admin");
     assert.equal(invite.status, 403);
+    const giftList = await (await get("/api/admin/membership-gifts", session)).json();
+    assert.equal(giftList.mainGrantUrl, mainOrigin + "/app?page=admin&section=gifts");
+    assert.equal((await api("/api/admin/membership-gifts", {}, session)).status, 403);
     assert.equal((await get("/api/admin/overview", session)).status, 403);
     const course = (await (await api("/api/courses", { name: "AI practice" }, session)).json()).course;
     const response = await api(`/api/courses/${course.id}/chat`, { message: "What is supply?" }, session);

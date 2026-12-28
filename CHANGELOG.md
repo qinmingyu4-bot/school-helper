@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.44.0 — 2026-12-28 — Classroom recording, ZIP uploads and daily planning
+
+- MINOR from AWS 1.43.0 (`06819ff`). Promote eight accepted updates from B `af6e934`. Keep file reference chips, WeChat sign-in and revised interruption messages in beta.
+- Record and replay lectures locally with optional metered bilingual captions for Plus and higher tiers. Import supported files from ZIP archives into courses and chats.
+- Open today's checklist and timeline from student workspaces, see pending deadlines and return to an unfinished draft.
+- Crop new or saved avatars, preserve keyboard focus cues and recheck the current account when allowance access fails.
+- Gift Plus by email or SB ID with shared Co-admin limits. Keep role management, existing invitations and campaign redemption APIs.
+
 ## 1.43.0 — 2026-12-25 — Team workspace and developer reporting
 
 - MINOR from AWS 1.42.0 (`f4a4623`). Add aggregate Co-admin reporting, feedback triage, suggestions, per-account permissions and adjustable monthly Plus grants. Invitations and upgrades share one allowance. Preserve role-aware sign-in destinations.

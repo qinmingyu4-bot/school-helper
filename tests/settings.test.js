@@ -62,3 +62,27 @@ test("preference exports retain the optional color logo and omit the default mon
   assert.deepEqual(preferenceBackup({ ...options, appearance: { theme: "celadon", logo: "monochrome" } }).appearance,
     { theme: "celadon" });
 });
+
+test("profile saves the confirmed crop while processing the cover separately", async () => {
+  const avatar = { files: [] }, cover = { files: ["cover"] };
+  const button = { textContent: "Save", isConnected: true };
+  const fields = { profileAvatarFile: avatar, profileCoverFile: cover };
+  const saved = await require("../public/settings").saveProfilePage(button, {
+    field: id => fields[id],
+    pendingAvatars: new WeakMap([[avatar, "square"]]),
+    current: () => true,
+    prepareProfileImage: async (file, kind) => {
+      assert.equal(file, "cover");
+      assert.equal(kind, "cover");
+      return "wide";
+    },
+    save: async prepare => {
+      assert.equal(avatar.disabled, true);
+      const values = await prepare();
+      assert.equal(values.avatarUrl, "square");
+      assert.equal(values.backgroundUrl, "wide");
+    }
+  });
+  assert.equal(saved, true);
+  assert.equal(avatar.disabled, false);
+});

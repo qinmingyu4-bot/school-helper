@@ -7,7 +7,7 @@ function buildDesktopPreview(root, comparison) {
   const read = file => fs.readFileSync(path.join(dir, file), 'utf8');
   const app = read('app.js');
   // Evaluate the same template functions that render the logged-in tools route.
-  const functions = ['sidebarHtml', 'navButton', 'classmateUnreadDot', 'shellHtml', 'pageHeader',
+  const functions = ['sidebarHtml', 'navButton', 'classmateUnreadDot', 'shellHtml', 'headerDailyEntry', 'pageHeader',
     'profileAvatarHtml', 'toolsPage', 'toolsWorkspaceHtml'].map(name => {
     const begin = app.indexOf('  function ' + name + '(');
     const end = app.indexOf('\n  }', begin);
@@ -29,7 +29,7 @@ function buildDesktopPreview(root, comparison) {
     initials:name=>name[0], profile:()=>({school:'示例课程'}), profileSbId:()=>'Demo', isAdmin:()=>true, canAccessAdminConsole:()=>true,
     nextDue:()=>null, canManageInvites:()=>true, classmateNotifications:{hasUnread:()=>false},
     officeTools:{supports:()=>false}, creativeTools:{videoEnabled:()=>false},
-    usageView,
+    usageView, dailyChecklist: require(path.join(dir, 'daily-checklist')),
     storageView:scope.StudyBridgeStorage.create({})
   }).replace('data-storage-summary>查看','data-storage-summary>0 MiB / 1 GiB').replace('data-usage-summary></span>','data-usage-summary>剩余 75%</span>');
 

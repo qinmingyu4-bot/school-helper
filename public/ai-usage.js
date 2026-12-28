@@ -13,11 +13,19 @@
       <span class="ai-usage-refresh-label">${Object.values(refreshLabels).map((label) => `<span class="ai-usage-refresh-size" aria-hidden="true">${ui.text(label)}</span>`).join("")}<span data-usage-refresh-label>${ui.text(refreshLabels.idle)}</span></span>
     </button><span class="ai-usage-refresh-status" data-usage-refresh-status role="status" aria-live="polite" aria-atomic="true"></span>`;
   }
+  const expired = "登录状态已失效。";
+  const denied = "请重新验证访问权限。";
+  const changed = "登录账号已变更，请刷新页面。";
+  const authFailure = cause => cause.status === 401 || cause.status === 403;
   function markup(data, error = "") {
-    if (!data) return `<p role="status">${esc(error || ui.text("正在读取 AI 额度…"))}</p>${refreshButton()}`;
+    if (!data) {
+      const login = error === expired || error === denied
+        ? ` <a href="/login" target="_blank" rel="noopener">${ui.text("重新登录")}</a>` : "";
+      return `<p role="status">${esc(ui.text(error || "正在读取 AI 额度…"))}${login}</p>${refreshButton()}`;
+    }
     if (data.unlimited) return `<div class="ai-usage-title"><strong>${ui.text("AI 额度")}</strong><span>${ui.text("不限额")}</span></div>
       ${refreshButton()}
-      ${error ? `<p role="status">${esc(error)}</p>` : ""}`;
+      ${error ? `<p role="status">${esc(ui.text(error))}</p>` : ""}`;
     const percent = Math.floor(data.remainingUsd / data.limitUsd * 100);
     const reset = data.resetsAt ? `${ui.text("恢复时间")} · ${new Date(data.resetsAt).toLocaleString(ui.locale())}` : ui.text("首次使用 AI 后，每 7 天恢复额度。");
     return `<div class="ai-usage-title"><strong>${ui.text("本周 AI 额度")} · ${ui.membershipLabel(data.tier)}</strong><span>${ui.text("剩余")} ${percent}%</span></div>
@@ -27,7 +35,7 @@
       ${data.estimatedUsd ? `<p>${ui.text("部分请求缺少实际用量，余额包含预估扣额；历史中断扣额可联系管理员核对。")}</p>` : ""}
       ${data.remainingUsd <= 0 ? `<p role="status">${ui.text("本周 AI 额度已用完，将在恢复时间自动补充。")}</p>` : ""}
       <div class="ai-usage-actions">${refreshButton()}${data.canUpgrade ? `<button type="button" data-usage-upgrade>${ui.text("升级 Plus")}</button>` : `<button type="button" data-usage-plans>${ui.text("查看会员套餐")}</button>`}</div>
-      ${error ? `<p role="status">${esc(error)}</p>` : ""}`;
+      ${error ? `<p role="status">${esc(ui.text(error))}</p>` : ""}`;
   }
   function create({ request, getUser, openBilling, doc = document }) {
     let userId = null, role = null, data = null, error = "", generation = 0, pending = null, updated = 0, expanded = false;
@@ -78,17 +86,43 @@
       if (pending) return pending;
       if (!force && Date.now() - updated < 15000) return true;
       const token = ++generation, expectedUser = userId;
+      const currentRequest = () => token === generation && getUser()?.id === expectedUser;
+      const readUsage = async () => request("/api/me/ai-usage", { cache: "no-store" });
+      async function recoverAccess(cause) {
+        if (!authFailure(cause)) throw cause;
+        if (!currentRequest()) return null;
+        // A failed allowance read alone does not establish that the session expired.
+        data = null; updated = 0; error = "";
+        render();
+        let session;
+        try {
+          session = await request("/api/me?view=workspace", { cache: "no-store" });
+        } catch (check) {
+          if (currentRequest()) error = check.status === 401 ? expired : check.status === 403 ? denied
+            : "暂时无法确认登录状态，请检查网络后刷新重试。";
+          return null;
+        }
+        if (!currentRequest()) return null;
+        if (session?.user?.id !== expectedUser) { error = changed; return null; }
+        return readUsage();
+      }
       pending = Promise.resolve().then(async () => {
         try {
-          const result = await request("/api/me/ai-usage");
-          if (token !== generation || getUser()?.id !== expectedUser) return false;
-          if (result.usage?.userId !== expectedUser) throw new Error(ui.text("登录账号已变更，请重新打开设置。"));
+          const result = await readUsage().catch(recoverAccess);
+          if (!result || !currentRequest()) return false;
+          if (result.usage?.userId !== expectedUser) {
+            data = null; updated = 0; error = changed;
+            return false;
+          }
           data = result.usage; error = ""; updated = Date.now();
           return true;
         } catch (cause) {
-          if (token === generation && getUser()?.id === expectedUser) error = ui.text(cause.message);
+          if (currentRequest()) {
+            updated = 0;
+            error = authFailure(cause) || cause.name === "AbortError" ? "刷新失败，请重试。" : cause.message;
+          }
           return false;
-        } finally { if (token === generation) { pending = null; if (getUser()?.id === expectedUser) render(); } }
+        } finally { if (token === generation) { pending = null; if (currentRequest()) render(); } }
       });
       return pending;
     }

@@ -47,6 +47,7 @@ const activePracticeRequests = new Set();
 const learningStyle = require("./public/learning-style");
 const appearance = require("./public/appearance");
 const chatSpaces = require("./public/chat-spaces");
+const chatZip = require("./lib/chat-zip");
 const uploadLimits = require("./public/upload-limits");
 const directAttachments = require("./lib/direct-message-attachments");
 
@@ -1046,14 +1047,14 @@ function extractLegacyOfficeBinaryText(buffer, label = "Office file", maxBinaryB
   return result;
 }
 
-function extractOfficeText(buffer, kind, compact = compactDocumentText, maxBytes = maxOfficeBytes, collectedFigures) {
+function extractOfficeText(buffer, kind, compact = compactDocumentText, maxBytes = maxOfficeBytes, collectedFigures, checkedZip) {
   if (!buffer.length) throw new Error("Uploaded file is empty.");
   if (buffer.length > maxBytes) throw new Error(`Office file is too large. Maximum: ${maxBytes / 1024 / 1024} MB.`);
   if (kind === "ppt" || kind === "doc" || kind === "xls") {
     return extractLegacyOfficeBinaryText(buffer, kind.toUpperCase(), maxBytes);
   }
   if (!AdmZip) throw new Error("Office text extraction is unavailable on this server.");
-  const zip = new AdmZip(buffer);
+  const zip = checkedZip || new AdmZip(buffer);
   if (collectedFigures) {
     try { Object.assign(collectedFigures, officeFigures(zip, kind)); }
     catch { collectedFigures.omittedFigures = 1; } // Give the student the readable text even if drawing metadata is damaged.
@@ -1073,14 +1074,18 @@ function extractOfficeText(buffer, kind, compact = compactDocumentText, maxBytes
     return compact(parts.filter(Boolean).join("\n"));
   }
   if (kind === "xlsx") {
-    if (compact !== compactDocumentText) {
+    if (checkedZip || compact !== compactDocumentText) {
+      let remaining = maxBytes;
       const sharedXml = readZipEntryText(zip, "xl/sharedStrings.xml");
       const strings = [...sharedXml.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((match) => xmlToReadableText(match[1], compact));
       return compact(sortedZipEntries(zip, (name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name)).map((entry) => {
         const rows = [...zip.readAsText(entry).matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map((row) => [...row[1].matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)].map((cell) => {
           const value = cell[2].match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1] || "";
           const label = cell[1].match(/\br="([^"]+)"/)?.[1] || "";
-          return `${label}: ${/\bt="s"/.test(cell[1]) ? strings[Number(value)] || "" : xmlToReadableText(cell[2], compact)}`;
+          const content = /\bt="s"/.test(cell[1]) ? strings[Number(value)] || "" : xmlToReadableText(cell[2], compact);
+          // Repeated shared-string references can expand well beyond the XML itself.
+          if (checkedZip && (remaining -= label.length + content.length + 5) < 0) throw chatZip.sizeError(maxBytes === uploadLimits.courseFileBytes);
+          return `${label}: ${content}`;
         }).join(" | "));
         return rows.length ? `${entry.entryName}\n${rows.join("\n")}` : "";
       }).join("\n"));
@@ -1164,15 +1169,62 @@ async function readStudyPdf(buffer, name, maxBytes = maxPdfBytes) {
       : "No readable text was extracted. Inspect the original PDF page visuals supplied with this request; do not invent unreadable content.")) };
 }
 
+const zipReaders = {
+  officeKind, readStudyPdf, text: extractTextFromPlainFile,
+  officeText: (data, kind, media, zip, maxBytes) => extractOfficeText(data, kind, compactDocumentText, maxBytes, media, zip)
+};
+
+async function importZip(res, user, course, body, bytes) {
+  const archiveName = cleanAttachmentName(body.fileName);
+  const files = await chatZip.readCourseZip(bytes, archiveName, zipReaders);
+  const materials = [];
+  const records = files.map(file => {
+    const id = createId("doc");
+    const pdf = file.kind === "pdf";
+    const figures = file.kind === "image" ? [{ label: "Original image", dataUrl: file.dataUrl }] : file.figures;
+    if (pdf) materials.push({ id: `DOCFILE#${id}#PDF`, value: file });
+    else if (figures?.length) materials.push({ id: `DOCFILE#${id}#FIGURES`,
+      value: { name: file.name, figures, figureCount: figures.length } });
+    return {
+      id, userId: user.id, courseId: course.id, title: file.name, archiveName, uploadedMaterial: true,
+      type: uploadedDocumentType({ fileName: file.name, fileType: file.mime }),
+      text: file.text || `This material contains ${figures.length} embedded image(s) and no extracted text.`,
+      ...(pdf ? { hasSourcePdf: true, sourcePageCount: file.pages || null, sourcePages: file.sourcePages || [] } : {}),
+      ...(figures?.length ? { figureCount: figures.length } : {}),
+      ...(file.omittedFigures ? { omittedFigures: file.omittedFigures } : {})
+    };
+  });
+  const size = records.reduce((total, doc) => total + documentBytes(doc), 0)
+    + materials.reduce((total, file) => total + storedBytes(file.value), 0);
+  const documents = await storageQuota.withUpload(user, size,
+    () => db.createArchiveDocuments(records, { courseGuard: course, materials }));
+  for (const doc of documents) setImmediate(() => void studyIndex.prepare(user.id, course.id, {
+    id: `doc:${doc.id}`, name: doc.title, text: doc.text, sourcePages: doc.sourcePages
+  }).catch(() => {}));
+  usage.reached("material");
+  return sendJson(res, 201, {
+    archive: { imported: documents.length, skipped: files[0].zipSkipped || 0 },
+    documents: documents.map(({ id, title, type }) => ({ id, title, type }))
+  });
+}
+
 async function normalizeChatAttachments(input = []) {
   if (!Array.isArray(input)) return [];
   const normalized = [];
-  for (const raw of input.slice(0, 8)) {
+  if (input.length > uploadLimits.chatFiles) throw Object.assign(new Error(chatZip.tooMany), { statusCode: 400 });
+  const budget = chatZip.zipBudget(input);
+  for (const raw of input) {
     const name = cleanAttachmentName(raw.name || raw.fileName || raw.title);
     const mime = attachmentMime(raw);
     const size = Math.max(0, Math.min(Number(raw.size || 0), maxJsonBytes));
     const dataUrl = String(raw.dataUrl || raw.fileData || "").trim();
     const text = String(raw.text || raw.fileText || "").trim();
+    if (chatZip.isZip(raw.name || raw.fileName || raw.title || name, mime)) {
+      const files = await chatZip.readChatZip(attachmentBuffer(dataUrl), name, budget, uploadLimits.chatFiles - normalized.length, zipReaders);
+      normalized.push(...files);
+      continue;
+    }
+    if (normalized.length >= uploadLimits.chatFiles) throw Object.assign(new Error(chatZip.tooMany), { statusCode: 400 });
     const lowerName = name.toLowerCase();
     const office = officeKind(name, mime);
     const kind =
@@ -1270,6 +1322,7 @@ function chatAttachmentLabel(attachments = []) {
 function chatAttachmentMetadata(courseId, reference, attachments) {
   return attachments.map((item, index) => ({
     name: item.name, kind: item.kind, mime: item.mime, size: item.size, excerpt: chatFileLibrary.excerpt(item),
+    ...(item.zipSkipped ? { zipSkipped: item.zipSkipped } : {}),
     ...(item.kind === "image" && /^data:image\/(png|jpeg|webp|gif|avif|bmp);base64,/i.test(item.dataUrl || "")
       ? { url: `/api/courses/${encodeURIComponent(courseId)}/attachments/${encodeURIComponent(reference)}?index=${index}` } : {})
   }));
@@ -1544,6 +1597,8 @@ function buildStudyPrompt({ user, course, documents, history, scheduleItems, wea
         "\nFor a hands-on project plan, give the complete requested plan first, including any requested schedule or table. If a beginner could use guided execution, end with one optional question offering to walk through the first concrete task. Name that task in the student's answer language. Skip the invitation if the student wants only the plan or has declined. If detailed instructions were requested already, give them directly." +
         " When the student accepts a walkthrough offered in the preceding reply (even with just 好 or yes), begin the offered task using the plan and materials already in this chat. Explain a manageable action, where to do it, what to enter or choose, and how to check the result. Continue from their progress on later turns." +
         "\n" + answerDetail + "\n" + groundingInstruction + "\n" + citationInstruction +
+        (documents.some(doc => doc.archiveName) || attachments.some(file => /\.zip › /i.test(file.name))
+          ? "\nZIP members have already been extracted. Use the supplied content and available originals even if older replies reported an unreadable archive. Distinguish files listed from data actually available." : "") +
         preferenceInstruction +
         (general ? "\n\nThis is a standalone general-purpose conversation, not attached to any course. Answer everyday questions directly without academic study workflows or redirecting the user to create a course. Actual academic questions here still follow the academic Learning Style contract. Ask for the city when a weather question lacks a location. Saved materials and history belong only to this conversation." : studyModes.buildInstruction(mode)) +
         buildCheatSheetInstruction(mode, message) + (inventory.length || visuals.some((item) => item.kind === "pdf") ? coverageInstruction : "") +
@@ -1709,7 +1764,7 @@ async function callAiWithResponses(messages, model, toolType = "web_search", str
   return extractResponsesText(payload) || "AI \u6ca1\u6709\u8fd4\u56de\u5185\u5bb9\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
 }
 
-async function callAiWithChatCompletions(messages, model, stream = null, { signal, store, maxCompletionTokens, platformFunded = false, thinkingEffort } = {}) {
+async function callAiWithChatCompletions(messages, model, stream = null, { signal, store, maxCompletionTokens, requireContent = false, platformFunded = false, thinkingEffort } = {}) {
   const level = studyThinking.levels[thinkingEffort];
   const outputLimit = level ? Math.min(maxCompletionTokens ?? Infinity, level.maxOutputTokens) : maxCompletionTokens;
   const response = await (platformFunded ? (url, options) => aiCosts.fetch(url, options, { payer: "platform", source: "product-help", action: "help" }) : aiUsage.fetch)("https://api.openai.com/v1/chat/completions", {
@@ -1743,6 +1798,7 @@ async function callAiWithChatCompletions(messages, model, stream = null, { signa
   const finishReason = payload.choices?.[0]?.finish_reason;
   if (finishReason && finishReason !== "stop") throw Object.assign(new Error("AI answer was incomplete; please continue the unfinished parts."), { finishReason });
   lastAiRequest = { model, api: "Chat Completions", completedAt: new Date().toISOString() };
+  if (requireContent && !payload.choices?.[0]?.message?.content?.trim()) throw Error("Missing translation.");
   return payload.choices?.[0]?.message?.content || "AI \u6ca1\u6709\u8fd4\u56de\u5185\u5bb9\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
 }
 
@@ -1765,13 +1821,24 @@ async function callAi(messages, model = simpleAiModel, stream = null, thinkingEf
 }
 
 async function studyAnswerContext({ user, course, conversationId = courseConversations.DEFAULT_ID, message, mode, attachments, referencedFiles = [], signal, email = false, thinkingEffort }) {
-  const [documents, history, scheduleItems, weatherContext, savedAttachments] = await Promise.all([
+  const [storedDocuments, history, scheduleItems, weatherContext, storedAttachments] = await Promise.all([
     referencedFiles.length || course.chatType === "general" ? [] : db.listDocuments(user.id, course.id).then(items => items.filter(doc => !doc.blankNote)),
     db.listMessages(user.id, course.id, 80, conversationId),
     course.chatType === "general" && !/deadline|\bdue\b|\bddl\b|考试|作业|截止|提醒|日程/i.test(message) ? [] : listUserScheduleItems(user.id),
     getWeatherContextForQuestion(message, user),
     referencedFiles.length ? [...referencedFiles, ...attachments] : db.listChatAttachments(user.id, course.id, conversationId)
   ]);
+  // Keep the original record in the course, but do not send a superseded
+  // filename-only placeholder as evidence that the new upload failed.
+  const expanded = new Set(storedDocuments.map(doc => doc.archiveName?.toLowerCase()).filter(Boolean));
+  for (const file of storedAttachments) {
+    if (/\.zip › /i.test(file.name)) expanded.add(file.name.split(" › ")[0].toLowerCase());
+  }
+  const available = storedDocuments.filter(doc => !(doc.type === "File" && expanded.has(doc.title?.toLowerCase())
+    && doc.text?.startsWith("Uploaded file: ") && doc.text.endsWith("the student can paste text from it later if needed.")));
+  const { documents, attachments: savedAttachments, named: archiveSelection } = attachments.length || referencedFiles.length
+    ? { documents: available, attachments: storedAttachments, named: [] }
+    : chatZip.requestedStudySources({ documents: available, attachments: storedAttachments, message });
   if (referencedFiles.length) attachments = savedAttachments;
   // Select by file priority before loading more private originals into memory.
   const named = doc => message.toLowerCase().includes(doc.title.toLowerCase());
@@ -1803,7 +1870,12 @@ async function studyAnswerContext({ user, course, conversationId = courseConvers
     } catch { /* The existing bounded retrieval remains available if an index cannot be read. */ }
   }
   console.log(`StudyBridge AI route: ${model} | mode=${mode} | docs=${documents.length} | schedule=${scheduleItems.length} | attachments=${attachments.length}`);
-  return { model, prompt: buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, answerDetail: email ? "" : studyAnswerDetail(thinkingEffort), attachments: savedAttachments, currentAttachments: attachments, documentVisuals, searchQueries, materialContext }) };
+  const incomplete = archiveSelection.some(doc => doc.omittedFigures ||
+    documentVisuals.filter(file => file.documentId === doc.id).length < (doc.hasSourcePdf ? 1 : doc.figureCount || 0));
+  const notice = !incomplete ? "" : /[一-鿿]/.test(message)
+    ? "ZIP 已展开，部分原图或 PDF 未能带入本次回答。可按文件名分批提问。\n\n"
+    : "ZIP extracted. Some images or PDFs were unavailable for this answer. Ask about individual files by name.\n\n";
+  return { model, notice, prompt: buildStudyPrompt({ user, course, documents, history, scheduleItems, weatherContext, mode, message, answerDetail: email ? "" : studyAnswerDetail(thinkingEffort), attachments: savedAttachments, currentAttachments: attachments, documentVisuals, searchQueries, materialContext }) };
 }
 
 async function saveChatQuestion({ user, course, conversationId, message, mode, attachments, messageId = createId("msg"), studyJobId, createdAt, practice }) {
@@ -1852,7 +1924,7 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
     if (course.chatType !== "general") usage.reached("question");
     send("start", { message: userMessage });
     controller.signal.throwIfAborted();
-    const { prompt, model } = context.practice
+    const { prompt, model, notice = "" } = context.practice
       ? { prompt: context.practice.prompt, model: complexAiModel }
       : await studyAnswerContext({ ...context, signal: controller.signal });
     controller.signal.throwIfAborted();
@@ -1867,12 +1939,14 @@ async function streamCourseChat(req, res, context, acceptedMessage) {
         send("delta", { text });
       }
     };
-    const content = context.practice
+    if (notice) await stream.onDelta(notice);
+    const reply = context.practice
       ? await callAiWithChatCompletions(prompt, model, stream, { thinkingEffort: context.thinkingEffort })
       : await callAi(prompt, model, stream, context.thinkingEffort);
     controller.signal.throwIfAborted();
     // Unconfigured AI uses the existing local fallback, still as stream events.
-    if (!partial) send("delta", { text: content });
+    const content = notice + reply;
+    if (partial === notice) send("delta", { text: reply });
     send("status", { phase: "saving" });
     if (!(await getChatCourse(user.id, course.id))) throw new Error("Course was deleted during the reply.");
     assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId: course.id, conversationId, role: "assistant", content, mode,
@@ -2311,6 +2385,10 @@ const serverMonitor = require("./lib/server-monitor").createMonitor(
   db.mode === "local" ? path.dirname(localDatabaseFilePath()) : __dirname
 );
 let stopMonitor;
+const lectureCaption = require("./lib/lecture-captions").createLectureCaptions({
+  requireUser, readJson, sendJson, sendError, aiUsage, simpleAiModel, callAiWithChatCompletions
+});
+
 const teamWorkspace = require("./lib/team-workspace").createTeamWorkspace({
   db, usage, feedback, serviceHealth, withEffectiveRole, hostedBeta,
   requireAdminSession, feedbackJson, hashToken, readJson, sendError, sendJson
@@ -3453,6 +3531,52 @@ async function routeApi(req, res) {
     return sendJson(res, 200, { user: publicUser(withEffectiveRole(result.user)), changed: result.changed }, { "cache-control": "private, no-store" });
   }
 
+  if (url.pathname === "/api/admin/membership-gifts" && ["GET", "POST"].includes(method)) {
+    const auth = await requireAdminSession(req, res, { allowCoAdmin: true });
+    if (!auth) return;
+    const { id: actorId, role } = auth.user;
+    // Retain the existing permission key and the shared legacy grant ledger.
+    if (role === "co-admin" && !await teamWorkspace.allowed(auth.user, "invites")) {
+      return sendError(res, 403, "会员赠送权限已关闭。");
+    }
+    const headers = { "cache-control": "private, no-store" };
+    if (hostedBeta) {
+      if (method !== "GET") return sendError(res, 403, "请在主站赠送会员。");
+      const mainGrantUrl = new URL("/app?page=admin&section=gifts", process.env.BETA_ROLE_ORIGIN).href;
+      return sendJson(res, 200, { actorId, mainGrantUrl }, headers);
+    }
+    const csrfToken = hashToken(`membership-gifts:${auth.tokenHash}`);
+    if (method === "GET") {
+      const quota = role === "admin" ? null : await coAdminPlus.quota(db, actorId, await db.listInvites());
+      const history = await coAdminPlus.history(db, actorId);
+      return sendJson(res, 200, { actorId, csrfToken, quota, history }, headers);
+    }
+    if (!feedbackJson(req) || req.headers["x-csrf-token"] !== csrfToken) {
+      return sendError(res, 403, "请刷新会员赠送页面后再试。");
+    }
+    const body = await readJson(req, 8192);
+    if (!body || body.actorId !== actorId) return sendError(res, 409, "登录账号已变更，请刷新后再试。");
+    if (Object.keys(body).some(k => !["actorId","requestId","month","identifier"].includes(k)) ||
+        typeof body.requestId !== "string" || !/^[a-zA-Z0-9_-]{1,80}$/.test(body.requestId) ||
+        typeof body.identifier !== "string" || body.identifier.length > 254 ||
+        (role === "co-admin" && (typeof body.month !== "string" || !/^\d{4}-\d{2}$/.test(body.month)))) {
+      return sendError(res, 400, "请核对赠送信息。");
+    }
+    const value = body.identifier.trim(), email = value.includes("@") && !value.startsWith("@");
+    const identifier = email ? normalizeEmail(value) : value.replace(/^@/, "");
+    if (email ? !validEmail(identifier) : !/^[a-zA-Z0-9]{1,8}$/.test(identifier)) {
+      return sendError(res, 400, "请输入已注册账号的邮箱或 SB ID。");
+    }
+    const target = email ? await db.findUserByEmail(identifier, { consistent: true })
+      : await db.findUserBySbId(identifier, { forLogin: true });
+    if (!target) return sendError(res, 400, "该账号无法通过此入口升级。");
+    const { changed, quota } = await coAdminPlus.grant(db, {
+      actorId, creators: adminEmails(), requestId: body.requestId, expectedMonth: body.month,
+      targetId: target.id, gift: { role, identifier }
+    });
+    return sendJson(res, 200, { changed, quota, history: await coAdminPlus.history(db, actorId) }, headers);
+  }
+
   const directPlus = url.pathname === "/api/admin/plus-grants" && method === "POST";
   if (directPlus || url.pathname === "/api/admin/invites" && ["GET", "POST"].includes(method)) {
     const auth = await requireAdminSession(req, res, { allowCoAdmin: true });
@@ -3817,6 +3941,8 @@ if (directMessageMatch && method === "POST") {
     } catch { if (!controller.signal.aborted) return sendError(res, 502, "AI 整理未成功，原文已保留。请重试或手动填写；尚未添加任何安排。"); }
     finally { res.off("close", disconnect); }
   }
+
+  if (method === "POST" && url.pathname === "/api/study/lecture-caption") return lectureCaption(req, res);
 
   if (["/api/schedule/transcribe", "/api/study/transcribe"].includes(url.pathname) && method === "POST") {
     const studyVoice = url.pathname === "/api/study/transcribe";
@@ -4224,9 +4350,13 @@ if (directMessageMatch && method === "POST") {
     if (child === "documents" && method === "POST") {
       const body = routedMaterial?.body || normalizeUploadBody(await readJson(req, uploadLimits.courseRequestBytes));
       if (body.fileData) {
-        const size = decodeBase64Data(body.fileData).length;
+        const bytes = decodeBase64Data(body.fileData), size = bytes.length;
         if (!size) return sendError(res, 400, "上传文件为空，请重新选择文件。");
         if (size > uploadLimits.courseFileBytes) return sendError(res, 413, "课程资料单文件最大支持 50 MB，请拆分后上传。");
+        if (chatZip.isZip(body.fileName, String(body.fileType).trim().toLowerCase())) {
+          if (course.chatType === "general" || course.name === scheduleCourseName) return sendError(res, 400, "请先选择一门课程。");
+          return importZip(res, user, course, body, bytes);
+        }
       }
       const title = String(body.title || body.fileName || "Course note").trim().slice(0, 160);
       let text, sourcePdf, unreadable = false;
@@ -4497,8 +4627,8 @@ if (directMessageMatch && method === "POST") {
       if (body.stream === true) return streamCourseChat(req, res, context, attachments.length ? await saveChatQuestion(context) : undefined);
       const userMessage = await saveChatQuestion(context);
       if (course.chatType !== "general") usage.reached("question");
-      const { prompt, model: selectedModel } = await studyAnswerContext(context);
-      const aiContent = await callAi(prompt, selectedModel, null, thinkingEffort);
+      const { prompt, notice, model: selectedModel } = await studyAnswerContext(context);
+      const aiContent = notice + await callAi(prompt, selectedModel, null, thinkingEffort);
       const assistantMessage = await db.createMessage({ id: createId("msg"), userId: user.id, courseId, conversationId, role: "assistant", content: aiContent, mode });
       if (course.chatType !== "general" && process.env.OPENAI_API_KEY) usage.reached("firstStudy");
       else if (!process.env.OPENAI_API_KEY) usage.outcome(204);

@@ -34,7 +34,7 @@ test("read live deployments on subsequent checks and distinguish missing evidenc
 
 test("Co-admin console renders the pending report and rechecks it independently of Plus grants", async () => {
   const source = require("node:fs").readFileSync(require.resolve("../public/app"), "utf8");
-  const section = source.slice(source.indexOf("  function adminInvitesHtml("), source.indexOf("  function confirmInviteDeletion("));
+  const section = source.slice(source.indexOf("  function giftsHtml("), source.indexOf("  function confirmGift("));
   const state = { user: { id: "delegate", role: "co-admin" }, mode: "admin", admin: { team: { rights: ["invites","releases"] }, quota: { remaining: 0, limit: 3 } } };
   let pending = [catalog[0]];
   const context = require("node:vm").createContext({
@@ -51,7 +51,7 @@ test("Co-admin console renders the pending report and rechecks it independently 
   const html = context.adminPage();
   assert.ok(html.includes(catalog[0].title[0]));
   assert.match(html, /data-action="refresh-release-queue"/);
-  assert.match(html, /data-action="coadmin-upgrade" disabled/);
+  assert.match(html, /data-action="gift-plus" disabled/);
   assert.doesNotMatch(html, /id="adminUsersTitle"/);
   pending = [];
   await context.refreshReleaseQueue();

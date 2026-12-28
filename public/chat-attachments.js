@@ -29,13 +29,16 @@
   }
   function render(attachments = []) {
     if (!Array.isArray(attachments) || !attachments.length) return "";
-    return '<div class="chat-attachments" aria-label="已上传的附件">' + attachments.map((item) => {
+    const skipped = attachments.reduce((n, item) => n + (Number.isSafeInteger(item.zipSkipped) ? item.zipSkipped : 0), 0);
+    const note = skipped === 1 ? ui.html`<small>ZIP 中有 1 个文件无法读取，已跳过。</small>`
+      : skipped ? ui.html`<small>ZIP 中有 ${skipped} 个文件无法读取，已跳过。</small>` : "";
+    return ui.html`<div class="chat-attachments" aria-label="已上传的附件">` + attachments.map((item) => {
       const name = escape(item.name || ui.text("附件"));
       if (item.kind === "image" && isPreviewUrl(item.url)) {
         return ui.html`<button type="button" class="chat-image" data-action="view-chat-image" data-image-url="${escape(item.url)}" data-image-name="${name}" aria-label="查看图片：${name}"><img src="${escape(item.url)}" alt="${name}" loading="lazy" decoding="async"><span>${name}</span></button>`;
       }
       return ui.html`<span class="chat-file"><span aria-hidden="true">附件</span> ${name}</span>`;
-    }).join("") + "</div>";
+    }).join("") + note + "</div>";
   }
   return { render, isPreviewUrl, clipboardImages };
 });

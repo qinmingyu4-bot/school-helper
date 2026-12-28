@@ -85,7 +85,7 @@
 .gp-grade-name { display:grid; gap:4px; min-width:0; overflow-wrap:anywhere; }
 .gp-grade-name small { font-size:9px; color:var(--muted); }
 .gp-grade-name small:not(.is-source) { display:none; }
-.gp-grade-row:focus-within { background:color-mix(in srgb,var(--green) 3%,transparent); }
+:where(:root:not([data-sb-pointer-focus])) .gp-grade-row:focus-within { background:color-mix(in srgb,var(--green) 3%,transparent); }
 .gp-category-title>.gp-chevron .gp-icon svg { width:14px; height:14px; }
 .gp-grade-head { font-size:11px; }
 .gp-score-field { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:7px; align-items:center; color:var(--muted); }
@@ -292,7 +292,7 @@
 #grade-app .gp-linked-number input { width:calc(6ch + 12px); max-width:calc(100% - 48px); flex:0 0 auto; padding:0 0 4px; border:0; border-bottom:1px solid transparent; border-radius:0; background:transparent; color:var(--ink); font-size:38px; font-weight:450; letter-spacing:-1.5px; line-height:1.25; font-variant-numeric:tabular-nums; appearance:textfield; -moz-appearance:textfield; }
 #grade-app .gp-linked-number input::-webkit-inner-spin-button, #grade-app .gp-linked-number input::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
 #grade-app .gp-linked-number input:hover { border-bottom-color:var(--line); }
-#grade-app .gp-linked-number input:focus-visible { border-bottom-color:var(--green); outline:2px solid color-mix(in srgb,var(--green) 35%,transparent); outline-offset:5px; border-radius:2px; }
+:where(:root:not([data-sb-pointer-focus])) #grade-app .gp-linked-number input:focus-visible { border-bottom-color:var(--green); outline:2px solid color-mix(in srgb,var(--green) 35%,transparent); outline-offset:5px; border-radius:2px; }
 .gp-linked-number>span { color:var(--muted); font-size:13px; white-space:nowrap; }
 .gp-linked-number>small { font-size:10px; color:var(--muted); margin-left:auto; text-align:right; }
 .gp-linked-connector { display:flex; justify-content:center; color:var(--muted); opacity:.55; padding-top:28px; }
@@ -501,4 +501,9 @@
 @media(max-width:700px) {
   .gp-status.is-dropped { display:none; }
   .gp-grade-name .gp-mobile-dropped { display:block; }
+}
+
+@media (min-width:901px) {
+  .gp-embedded .gp-page-header { padding-inline-end:20px;padding-block:8.5px }
+  .gp-embedded .gp-page-header > slot { display:flex;align-self:flex-start }
 }

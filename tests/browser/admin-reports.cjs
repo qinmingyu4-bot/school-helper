@@ -47,6 +47,9 @@ async function check(baseURL, password) {
     const options = page.locator("#developerDirectory .developer-nav");
     for (const width of [629, 375]) {
       await page.setViewportSize({ width, height: 852 });
+      // The media-query listener closes an existing directory when entering
+      // mobile layout. Wait for that transition before testing raw hit targets.
+      await toggle.click({ trial: true });
       const { x, y, height } = await toggle.boundingBox();
       for (const offset of [130, 16, 130]) {
         await page.mouse.click(x + offset, y + height / 2);

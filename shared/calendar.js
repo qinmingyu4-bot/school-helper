@@ -1,7 +1,9 @@
 "use strict";
 
-// Browser and server use the same implementations. Keep existing public URLs stable.
-exports.scheduleImport = require("../public/schedule-import");
-exports.scheduleManagement = require("../public/schedule-management");
-exports.dailyChecklist = require("../public/daily-checklist");
-exports.schoolAutocomplete = require("../public/school-autocomplete");
+// Defer each browser-compatible rule until accessed. Node caches its implementation.
+module.exports = {
+  get scheduleImport() { return require("../public/schedule-import"); },
+  get scheduleManagement() { return require("../public/schedule-management"); },
+  get dailyChecklist() { return require("../public/daily-checklist"); },
+  get schoolAutocomplete() { return require("../public/school-autocomplete"); }
+};

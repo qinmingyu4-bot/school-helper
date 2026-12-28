@@ -427,7 +427,7 @@ const handleCreative = require("./lib/creative-api").createCreativeApi({
   creative, requireUser, readJson, sendJson, sendError
 });
 
-const { dispatch, NEXT } = require("./lib/routes/dispatch");
+const { createApiDispatcher, NEXT } = require("./lib/routes/dispatch");
 const billingRoute = require("./lib/routes/billing").createBillingRoute({
   sendError, alipay, billing, sendJson, currentUser, readJson
 });
@@ -468,15 +468,15 @@ const coursesRoute = require("./lib/routes/courses").createCoursesRoute({
 const assistantRoute = require("./lib/routes/assistant").createAssistantRoute({
   requireUser, creative, aiUsage, alipay, sendJson, sendError, productHelp, readJson
 });
-const features = require("./lib/routes/features").createFeatureRoutes({
-  currentUser, usage, sendError, handleGrade, handleCreative, serviceHealth, sendJson,
-  schedulePush, handleMailbox, handleCommunity, handleClassmates, lectureCaption, handleSchedule
+const { grades: gradeRoute, health } = require("./lib/routes/features").createFeatureRoutes({
+  currentUser, usage, sendError, handleGrade, serviceHealth, sendJson, schedulePush
 });
-const dispatchApi = dispatch([
-  features.grades, assistantRoute, billingRoute, officeRoute, features.creative, releasesRoute,
-  features.health, authRoute, accountRoute, features.communication, adminRoute, betaAuthorityRoute,
-  features.classroom, coursesRoute
-]);
+const dispatchApi = createApiDispatcher({
+  grades: gradeRoute, health, assistant: assistantRoute, billing: billingRoute, office: officeRoute,
+  creative: handleCreative, releases: releasesRoute, auth: authRoute, account: accountRoute,
+  mailbox: handleMailbox, community: handleCommunity, admin: adminRoute, betaAuthority: betaAuthorityRoute,
+  classmates: handleClassmates, schedule: handleSchedule, lectureCaption, courses: coursesRoute
+});
 
 async function routeApi(req, res) {
   res.setHeader("Cache-Control", "private, no-store");

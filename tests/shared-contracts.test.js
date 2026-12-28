@@ -34,3 +34,26 @@ test("web and server agree on upload limits, course keys and default chats", () 
     if (name === "course-conversations") assert.equal(loaded.key("a", "b", "c"), rule.key("a", "b", "c"));
   }
 });
+
+test("a cold import resolves only the selected rule without initializing unrelated views", () => {
+  const { execFileSync } = require("node:child_process");
+  const samples = [
+    ["study", "chatSpaces", "chat-spaces"], ["files", "uploadLimits", "upload-limits"],
+    ["calendar", "scheduleImport", "schedule-import"], ["presentation", "feedbackContext", "feedback-context"],
+    ["workspace", "gradeLocations", "grade-locations"]
+  ];
+  for (const [group, member, file] of samples) {
+    // Fresh process for each rule, independent of the test runner's require cache.
+    const script = `
+      const rules = require("./shared/" + process.argv[1]);
+      const rule = rules[process.argv[2]];
+      const path = require("node:path");
+      const prefix = path.join(process.cwd(), "public") + path.sep;
+      const files = Object.keys(require.cache).filter(f => f.startsWith(prefix));
+      console.log(JSON.stringify({ files, same: rule === require("./public/" + process.argv[3]) }));
+    `;
+    const result = execFileSync(process.execPath, ["-e", script, group, member, file],
+      { cwd: path.resolve(__dirname, ".."), encoding: "utf8" });
+    assert.deepEqual(JSON.parse(result), { files: [require.resolve("../public/" + file)], same: true });
+  }
+});

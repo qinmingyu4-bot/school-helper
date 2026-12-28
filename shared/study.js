@@ -1,11 +1,13 @@
 "use strict";
 
-// Browser and server use the same implementations. Keep existing public URLs stable.
-exports.chatSpaces = require("../public/chat-spaces");
-exports.chatStream = require("../public/chat-stream");
-exports.courseConversations = require("../public/course-conversations");
-exports.studyFormulas = require("../public/study-formulas");
-exports.studyModes = require("../public/study-modes");
-exports.studySourceLinks = require("../public/study-source-links");
-exports.studyThinking = require("../public/study-thinking");
-exports.learningStyle = require("../public/learning-style");
+// Defer each browser-compatible rule until accessed. Node caches its implementation.
+module.exports = {
+  get chatSpaces() { return require("../public/chat-spaces"); },
+  get chatStream() { return require("../public/chat-stream"); },
+  get courseConversations() { return require("../public/course-conversations"); },
+  get studyFormulas() { return require("../public/study-formulas"); },
+  get studyModes() { return require("../public/study-modes"); },
+  get studySourceLinks() { return require("../public/study-source-links"); },
+  get studyThinking() { return require("../public/study-thinking"); },
+  get learningStyle() { return require("../public/learning-style"); }
+};

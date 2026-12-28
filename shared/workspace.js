@@ -1,8 +1,10 @@
 "use strict";
 
-// Browser and server use the same implementations. Keep existing public URLs stable.
-exports.officeModel = require("../public/office-model");
-exports.cheatsheetPrint = require("../public/cheatsheet-print");
-exports.gradeLocations = require("../public/grade-locations");
-exports.gradePlannerModel = require("../public/grade-planner-model");
-exports.courseNotesModel = require("../public/course-notes-model");
+// Defer each browser-compatible rule until accessed. Node caches its implementation.
+module.exports = {
+  get officeModel() { return require("../public/office-model"); },
+  get cheatsheetPrint() { return require("../public/cheatsheet-print"); },
+  get gradeLocations() { return require("../public/grade-locations"); },
+  get gradePlannerModel() { return require("../public/grade-planner-model"); },
+  get courseNotesModel() { return require("../public/course-notes-model"); }
+};

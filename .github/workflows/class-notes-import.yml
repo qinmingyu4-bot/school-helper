@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/class-notes-import.yml'
       - 'public/course-notes*'
+      - 'public/core/**'
+      - 'public/tools/**'
+      - 'lib/routes/courses.js'
+      - 'lib/services/uploads.js'
+      - 'lib/repositories/documents.js'
       - 'lib/note-import.js'
       - 'lib/note-import-pages.js'
       - 'lib/class-note-imports.js'

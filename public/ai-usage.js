@@ -7,8 +7,8 @@
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const refreshLabels = { idle: "刷新额度", loading: "刷新中…", success: "已刷新", error: "重试刷新" };
   const refreshIcon = "M13 6A5 5 0 1 0 13 10M13 2v4H9";
-  function refreshButton() {
-    return `<button type="button" class="ai-usage-refresh" data-usage-refresh>
+  function refreshButton(iconOnly = false) {
+    return `<button type="button" class="ai-usage-refresh" data-usage-refresh${iconOnly ? ` title="${ui.text(refreshLabels.idle)}"` : ""}>
       <svg aria-hidden="true" viewBox="0 0 16 16"><path d="${refreshIcon}"/></svg>
       <span class="ai-usage-refresh-label">${Object.values(refreshLabels).map((label) => `<span class="ai-usage-refresh-size" aria-hidden="true">${ui.text(label)}</span>`).join("")}<span data-usage-refresh-label>${ui.text(refreshLabels.idle)}</span></span>
     </button><span class="ai-usage-refresh-status" data-usage-refresh-status role="status" aria-live="polite" aria-atomic="true"></span>`;
@@ -23,8 +23,9 @@
         ? ` <a href="/login" target="_blank" rel="noopener">${ui.text("重新登录")}</a>` : "";
       return `<p role="status">${esc(ui.text(error || "正在读取 AI 额度…"))}${login}</p>${refreshButton()}`;
     }
-    if (data.unlimited) return `<div class="ai-usage-title"><strong>${ui.text("AI 额度")}</strong><span>${ui.text("不限额")}</span></div>
-      ${refreshButton()}
+    if (data.unlimited) return `<div class="ai-usage-unlimited">
+      <span>${ui.text("AI 额度")}</span><span class="ai-usage-balance" data-usage-summary>${ui.text("不限额")}</span>${refreshButton(true)}
+    </div>
       ${error ? `<p role="status">${esc(ui.text(error))}</p>` : ""}`;
     const percent = Math.floor(data.remainingUsd / data.limitUsd * 100);
     const reset = data.resetsAt ? `${ui.text("恢复时间")} · ${new Date(data.resetsAt).toLocaleString(ui.locale())}` : ui.text("首次使用 AI 后，每 7 天恢复额度。");
@@ -47,7 +48,9 @@
         button.dataset.refreshState = feedback;
         button.setAttribute("aria-busy", String(feedback === "loading"));
         button.setAttribute("aria-disabled", String(feedback === "loading"));
-        button.querySelector("[data-usage-refresh-label]").textContent = ui.text(refreshLabels[feedback]);
+        const label = ui.text(refreshLabels[feedback]);
+        button.querySelector("[data-usage-refresh-label]").textContent = label;
+        if (button.hasAttribute("title")) button.title = label;
         button.querySelector("svg path").setAttribute("d", feedback === "success" ? "m3 8 3 3 7-7" : refreshIcon);
       }
       const status = feedback === "idle" ? "" : ui.text(feedback === "error" ? "刷新失败，请重试。" : refreshLabels[feedback]);
@@ -56,26 +59,35 @@
       }
     }
     function disclosureHtml() {
-      return `<details class="ai-usage-disclosure" data-usage-disclosure${expanded ? " open" : ""}>
-        <summary><span>${ui.text("AI 额度")}</span><span data-usage-summary></span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></summary>
-        <div data-ai-usage></div>
+      return '<div class="ai-usage-disclosure" data-ai-usage data-usage-card></div>';
+    }
+    function cardHtml(content) {
+      if (data?.unlimited) return content;
+      return `<details data-usage-disclosure>
+        <summary><span>${ui.text("AI 额度")}</span><span class="ai-usage-balance" data-usage-summary></span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></summary>
+        <div class="ai-usage-details">${content}</div>
       </details>`;
     }
     function render() {
+      const content = markup(data, error);
+      for (const element of doc.querySelectorAll("[data-ai-usage]")) {
+        const html = element.hasAttribute("data-usage-card") ? cardHtml(content) : content;
+        if (rendered.get(element) === html) continue;
+        const focusedAction = element.contains(doc.activeElement)
+          ? ["summary", "[data-usage-refresh]", "[data-usage-upgrade]", "[data-usage-plans]"].find(selector => doc.activeElement.matches(selector)) : null;
+        element.innerHTML = html;
+        rendered.set(element, html);
+        if (focusedAction) {
+          const disclosure = element.querySelector("[data-usage-disclosure]");
+          if (disclosure && focusedAction !== "summary") expanded = disclosure.open = true;
+          (element.querySelector(focusedAction) || element.querySelector("[data-usage-refresh]"))?.focus({ preventScroll: true });
+        }
+      }
       for (const disclosure of doc.querySelectorAll("[data-usage-disclosure]")) disclosure.open = expanded;
       const balance = data?.unlimited ? ui.text("不限额")
         : data ? `${ui.text("剩余")} ${Math.floor(data.remainingUsd / data.limitUsd * 100)}%` : "—";
       for (const summary of doc.querySelectorAll("[data-usage-summary]")) {
         if (summary.textContent !== balance) summary.textContent = balance;
-      }
-      for (const element of doc.querySelectorAll("[data-ai-usage]")) {
-        const html = markup(data, error);
-        if (rendered.get(element) === html) continue;
-        const focusedAction = element.contains(doc.activeElement)
-          ? ["data-usage-refresh", "data-usage-upgrade"].find((name) => doc.activeElement.hasAttribute(name)) : null;
-        element.innerHTML = html;
-        rendered.set(element, html);
-        if (focusedAction) element.querySelector(`[${focusedAction}]`)?.focus({ preventScroll: true });
       }
       paintRefresh();
     }

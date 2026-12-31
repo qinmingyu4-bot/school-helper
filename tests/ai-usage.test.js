@@ -298,7 +298,7 @@ for (const dynamo of [false, true]) test(`${dynamo ? "DynamoDB" : "local"} clock
 
 function allowancePanel(t, responses) {
   const { create } = require("../public/ai-usage");
-  const summary = {}, panel = { contains: () => false }, calls = [];
+  const summary = {}, panel = { contains: () => false, hasAttribute: name => name === "data-usage-card" }, calls = [];
   const user = { id: "alice", role: "student" };
   const view = create({
     getUser: () => user,
@@ -323,6 +323,26 @@ function allowancePanel(t, responses) {
 const allowance = { usage: { userId: "alice", tier: "plus", remainingUsd: 1, limitUsd: 5 } };
 const workspace = { user: { id: "alice" } };
 const readAllowance = "/api/me/ai-usage", checkWorkspace = "/api/me?view=workspace";
+
+test("unlimited sidebar shows one balance and a direct refresh, while metered accounts keep details", async t => {
+  const ui = require("../public/i18n");
+  t.after(() => ui.setLanguage("zh-CN"));
+  const { view, panel } = allowancePanel(t, [{ usage: { userId: "alice", unlimited: true } }, 503, allowance]);
+  assert.match(view.disclosureHtml(), /data-usage-card/);
+  await view.refresh();
+  assert.equal(panel.innerHTML.match(/AI 额度/g)?.length, 1);
+  assert.equal(panel.innerHTML.match(/不限额/g)?.length, 1);
+  assert.doesNotMatch(panel.innerHTML, /<details|<summary|<progress/);
+  assert.match(panel.innerHTML, /data-usage-refresh title="刷新额度"/);
+  ui.setLanguage("en");
+  assert.match(panel.innerHTML, /Unlimited.*data-usage-refresh title="Refresh allowance"/);
+  assert.equal(await view.refresh(true), false);
+  assert.match(panel.innerHTML, /<p role="status">/);
+  assert.doesNotMatch(panel.innerHTML, /<details/);
+  await view.refresh(true);
+  assert.match(panel.innerHTML, /<details data-usage-disclosure>[\s\S]*<progress/);
+  assert.doesNotMatch(panel.innerHTML, /Unlimited/);
+});
 
 test("allowance rechecks the same account and retries only once on authorization failures", async t => {
   const { view, panel, calls, summary } = allowancePanel(t, [401, workspace, allowance, 403, workspace, 401]);

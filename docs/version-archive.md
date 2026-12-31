@@ -1,5 +1,9 @@
 # StudyBridge Version Archive
 
+## 3.0.1 — 2026-12-31 — Monochrome by default
+
+PATCH from AWS 3.0.0 (`b9566fd`). Use the existing monochrome palette for accounts without a saved choice, including first paint and sign-out. Keep saved palettes, dark mode, logos and reply source preferences. Classic blue and green remains available.
+
 ## 3.0.0 — 2026-12-31 — Modular workspace and AI allowance
 
 Major release from AWS 2.0.0 (`ff972be`). Promote the modular workspace, direct dispatch and compact AI allowance from B 112. The application keeps existing storage formats, account permissions, usage limits and billing rules. Retain the other five B-only entries on B.

@@ -1882,7 +1882,7 @@ AI 额度每 7 天恢复，Plus 享有 4 倍额度。|AI allowance resets every 
 黑夜模式|Dark mode
 暮色深灰：炭灰底色与香槟色点缀。关闭后恢复你选择的白天色调。|Charcoal backgrounds with champagne accents. Turn off to restore your daytime palette.
 界面色调|Interface colors
-保留默认蓝绿，也可选择柔和色调，或与首页一致的黑白灰简约。|Keep blue and green, choose softer colors, or use the home page’s monochrome palette.
+默认使用黑白灰简约，也可选择经典蓝绿或其他柔和色调。|Monochrome is the default. You can also choose classic blue and green or a softer palette.
 重试|Retry
 界面色调不会改变文档、幻灯片或表格中已经设置的内容颜色。|Interface colors do not change colors set in documents, slides or spreadsheets.
 课程空间|Course space
@@ -1939,7 +1939,7 @@ AI 额度每 7 天恢复，Plus 享有 4 倍额度。|AI allowance resets every 
 把课程、资料和重要时间放在一起管理。|Manage courses, materials and important dates together.
 了解个人信息的用途，保留一份自己的偏好副本。|Understand how information is used and keep a copy of your preferences.
 一些常用说明，帮助你更顺手地使用 StudyBridge。|Helpful guidance for using StudyBridge.
-现有蓝绿|Blue and green
+经典蓝绿|Classic blue and green
 默认色调|Default palette
 白 · 烟紫灰|Smoky purple
 柔和、安静|Soft and quiet
@@ -1954,7 +1954,7 @@ AI 额度每 7 天恢复，Plus 享有 4 倍额度。|AI allowance resets every 
 白 · 冷银灰|Cool silver
 利落、轻盈|Clean and light
 黑白灰简约|Monochrome
-与首页一致 · 清晰边框|Matches home · Clear borders
+清新、明快|Fresh and bright
 黑白简约|Monochrome
 默认 · 书页成桥|Default · Pages form a bridge
 蓝紫 · 薄荷青|Blue-purple and mint

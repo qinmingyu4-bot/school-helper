@@ -147,7 +147,7 @@ test("account, course, upload, and persistence health check", { timeout: 150000 
     const route = "/api/me/appearance";
     assert.equal((await request(route)).status, 401);
     assert.equal((await request(route, { method: "PUT", body: { theme: "graphite" } })).status, 401);
-    assert.deepEqual((await request(route, { cookie: alice.cookie })).data.appearance, { theme: "default" });
+    assert.deepEqual((await request(route, { cookie: alice.cookie })).data.appearance, { theme: "monochrome" });
     for (const body of [null, [], {}, { theme: "<script>" }, { theme: "silver", userId: bob.data.user.id }]) {
       assert.equal((await request(route, { cookie: alice.cookie, method: "PUT", body })).status, 400);
     }
@@ -162,10 +162,11 @@ test("account, course, upload, and persistence health check", { timeout: 150000 
       assert.equal(result.status, 200);
       assert.equal(result.data.appearance.theme, theme.id);
     }
+    await request(route, { cookie: alice.cookie, method: "PUT", body: { theme: "monochrome" } });
     await request("/api/me/preferences", { cookie: alice.cookie, method: "PUT", body: prefs });
     await stop(); await start();
     assert.deepEqual((await request(route, { cookie: alice.cookie })).data.appearance, { theme: "monochrome" });
-    assert.deepEqual((await request(route, { cookie: bob.cookie })).data.appearance, { theme: "default" });
+    assert.deepEqual((await request(route, { cookie: bob.cookie })).data.appearance, { theme: "monochrome" });
     assert.deepEqual((await request("/api/me", { cookie: alice.cookie })).data.user.preferences, require("../public/learning-style").normalize(prefs));
     await request(route, { cookie: alice.cookie, method: "PUT", body: { theme: "default" } });
     assert.deepEqual((await request(route, { cookie: alice.cookie })).data.appearance, { theme: "default" });
@@ -178,7 +179,7 @@ test("account, course, upload, and persistence health check", { timeout: 150000 
     assert.deepEqual((await request(route, { cookie: alice.cookie, method: "PUT", body: dark })).data.appearance, dark);
     await stop(); await start();
     assert.deepEqual((await request(route, { cookie: alice.cookie })).data.appearance, dark);
-    assert.deepEqual((await request(route, { cookie: bob.cookie })).data.appearance, { theme: "default" });
+    assert.deepEqual((await request(route, { cookie: bob.cookie })).data.appearance, { theme: "monochrome" });
     assert.deepEqual((await request(route, { cookie: alice.cookie, method: "PUT", body: { theme: "monochrome", mode: "light" } })).data.appearance, { theme: "monochrome" });
   });
 
@@ -193,7 +194,7 @@ test("account, course, upload, and persistence health check", { timeout: 150000 
     assert.equal(result.status, 200); assert.deepEqual(result.data.appearance, colorful);
     await stop(); await start();
     assert.deepEqual((await request(route, { cookie: alice.cookie })).data.appearance, colorful);
-    assert.deepEqual((await request(route, { cookie: bob.cookie })).data.appearance, { theme: "default" });
+    assert.deepEqual((await request(route, { cookie: bob.cookie })).data.appearance, { theme: "monochrome" });
     const after = (await request("/api/me", { cookie: alice.cookie })).data.user;
     for (const field of ["id", "email", "profile", "preferences"]) assert.deepEqual(after[field], before[field]);
     const monochrome = { theme: "celadon", mode: "dark", logo: "monochrome" };

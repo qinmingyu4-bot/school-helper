@@ -1,5 +1,22 @@
 [
   {
+    "id": "monochrome-default",
+    "commit": "d9e440b9024ca978df813c64f57788b05d9d2fbc",
+    "betaDate": "2026-12-31",
+    "area": [
+      "个性化",
+      "Personalization"
+    ],
+    "title": [
+      "默认使用黑白灰简约",
+      "Monochrome by default"
+    ],
+    "detail": [
+      "未保存界面色调的账号默认使用黑白灰简约。已保存的色调、深色模式和 Logo 保持不变。",
+      "Accounts without a saved palette start in monochrome. Saved colors, dark mode and logo choices are preserved."
+    ]
+  },
+  {
     "id": "ai-allowance-layout",
     "commit": "02ed37510e86693e95dd129eb010262fb9e41fe4",
     "betaDate": "2026-12-31",

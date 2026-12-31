@@ -7,14 +7,15 @@
   const ui = typeof module === "object" && module.exports ? require("./i18n") : globalThis.StudyBridgeI18n;
 
   const themes = Object.freeze([
-    { id: "default", name: "现有蓝绿", accent: "#2c8067", tint: "#edf4f9", detail: "默认色调" },
+    { id: "monochrome", name: "黑白灰简约", accent: "#202020", tint: "#ededed", detail: "默认色调" },
+    // Keep the original ID for accounts that saved blue and green.
+    { id: "default", name: "经典蓝绿", accent: "#2c8067", tint: "#edf4f9", detail: "清新、明快" },
     { id: "smoke-purple", name: "白 · 烟紫灰", accent: "#716b7b", tint: "#f4f2f6", detail: "柔和、安静" },
     { id: "graphite", name: "白 · 石墨灰", accent: "#53565a", tint: "#f2f2f2", detail: "中性、简约" },
     { id: "mist-blue", name: "白 · 雾蓝灰", accent: "#586b7b", tint: "#f1f4f6", detail: "清爽、克制" },
     { id: "dusty-rose", name: "白 · 灰玫瑰", accent: "#806b6f", tint: "#f6f2f3", detail: "细腻、温和" },
     { id: "celadon", name: "白 · 青瓷灰", accent: "#5a7473", tint: "#f0f5f4", detail: "清透、平静" },
-    { id: "silver", name: "白 · 冷银灰", accent: "#69747c", tint: "#f2f4f5", detail: "利落、轻盈" },
-    { id: "monochrome", name: "黑白灰简约", accent: "#202020", tint: "#ededed", detail: "与首页一致 · 清晰边框" }
+    { id: "silver", name: "白 · 冷银灰", accent: "#69747c", tint: "#f2f4f5", detail: "利落、轻盈" }
   ].map(Object.freeze));
   const logos = Object.freeze([
     { id: "monochrome", name: "黑白简约", detail: "默认 · 书页成桥", image: "/brand/book-bridge-monochrome.svg" },
@@ -27,7 +28,7 @@
     && (value.mode === undefined || value.mode === "light" || value.mode === "dark")
     && (value.logo === undefined || logos.some((logo) => logo.id === value.logo)));
   // Omit default choices for compatibility with existing records and clients.
-  const normalize = (value) => ({ theme: themes.some((theme) => theme.id === value?.theme) ? value.theme : "default",
+  const normalize = (value) => ({ theme: themes.some((theme) => theme.id === value?.theme) ? value.theme : "monochrome",
     ...(value?.mode === "dark" ? { mode: "dark" } : {}),
     ...(value?.logo === "color" ? { logo: "color" } : {}),
     ...(value?.showReplySources === true ? { showReplySources: true } : {}) });
@@ -67,7 +68,12 @@
     if (storage === undefined) { try { storage = globalThis.localStorage; } catch { /* Storage is optional. */ } }
     let userId = "", saver = null, dialog = null, loading = false, loadError = false, edited = false, generation = 0;
     const cacheKey = (id) => `studybridge.appearance.${id}`;
-    function cache(value) { try { storage?.setItem(cacheKey(userId), JSON.stringify(normalize(value))); } catch { /* Storage is optional. */ } }
+    function cache(value) {
+      const saved = normalize(value);
+      // Older clients cached "default" even for accounts without saved preferences.
+      if (saved.theme === "default") saved.blueGreen = true;
+      try { storage?.setItem(cacheKey(userId), JSON.stringify(saved)); } catch { /* Storage is optional. */ }
+    }
     function apply(value) {
       const { theme, mode, logo, showReplySources } = normalize(value);
       if (theme === "default") doc.documentElement.removeAttribute("data-sb-theme");
@@ -130,6 +136,7 @@
       userId = id;
       let initial;
       try { initial = JSON.parse(storage?.getItem(cacheKey(id)) || "null"); } catch { /* Fall back to the default. */ }
+      if (initial?.theme === "default" && !initial.blueGreen) delete initial.theme;
       saver = makeSaver(initial, id); apply(initial);
       void read();
     }
@@ -137,7 +144,7 @@
       ++generation; userId = ""; edited = false; loading = false; loadError = false;
       saver?.dispose(); saver = null;
       if (dialog) { dialog.disposeSettings?.(); dialog.close(); dialog.remove(); dialog = null; }
-      apply({ theme: "default" });
+      apply(null);
     }
     function open() {
       if (!userId || !saver) return;

@@ -7,14 +7,16 @@ const { themes, logos, normalize, isValid, createSaver, createController } = req
 const { StudyBridgeDatabase } = require("../lib/database");
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 
-test("appearance keeps the original palettes and allows the new monochrome option", () => {
-  assert.deepEqual(themes.map((theme) => theme.id), ["default", "smoke-purple", "graphite", "mist-blue", "dusty-rose", "celadon", "silver", "monochrome"]);
+test("monochrome is the default and saved blue and green stays available", () => {
+  assert.deepEqual(themes.map((theme) => theme.id), ["monochrome", "default", "smoke-purple", "graphite", "mist-blue", "dusty-rose", "celadon", "silver"]);
+  assert.deepEqual(themes.filter(theme => theme.detail === "默认色调").map(theme => theme.id), ["monochrome"]);
+  assert.deepEqual(normalize({ theme: "default" }), { theme: "default" });
   for (const theme of themes) assert.equal(isValid({ theme: theme.id }), true);
   for (const value of [null, [], {}, "graphite", { theme: "<style>" }, { theme: 1 }, { theme: "graphite", userId: "another" }]) {
     assert.equal(isValid(value), false);
   }
-  assert.deepEqual(normalize({ theme: "unknown" }), { theme: "default" });
-  assert.deepEqual(normalize(null), { theme: "default" });
+  assert.deepEqual(normalize({ theme: "unknown" }), { theme: "monochrome" });
+  assert.deepEqual(normalize(null), { theme: "monochrome" });
 });
 
 test("rapid changes serialize saves and retain the latest theme, including returning to default", async () => {
@@ -24,16 +26,16 @@ test("rapid changes serialize saves and retain the latest theme, including retur
   const pending = saver.flush();
   await turn();
   saver.setDraft({ theme: "mist-blue" });
-  saver.setDraft({ theme: "default" });
+  saver.setDraft({ theme: "monochrome" });
   assert.equal(saver.flush(), pending);
   assert.deepEqual(starts, ["smoke-purple"]);
   releases[0]();
   await turn();
-  assert.deepEqual(starts, ["smoke-purple", "default"]);
+  assert.deepEqual(starts, ["smoke-purple", "monochrome"]);
   releases[1]();
   await pending;
   assert.equal(saver.snapshot().status, "saved");
-  assert.equal(saver.snapshot().saved.theme, "default");
+  assert.equal(saver.snapshot().saved.theme, "monochrome");
 });
 
 test("dark mode is independent of the daytime theme and legacy records stay light", () => {
@@ -52,7 +54,7 @@ test("logo choices default to monochrome and stay independent of palette and dar
   assert.deepEqual(normalize({ theme: "graphite", mode: "dark" }), { theme: "graphite", mode: "dark" });
   assert.deepEqual(normalize({ theme: "graphite", mode: "dark", logo: "color" }), { theme: "graphite", mode: "dark", logo: "color" });
   assert.deepEqual(normalize({ theme: "graphite", logo: "monochrome" }), { theme: "graphite" });
-  assert.deepEqual(normalize({ logo: "unknown" }), { theme: "default" });
+  assert.deepEqual(normalize({ logo: "unknown" }), { theme: "monochrome" });
 });
 
 test("logo-only changes serialize and save returning to monochrome without losing other choices", async () => {
@@ -133,11 +135,11 @@ test("failed or lost save responses keep the draft and explicitly re-save on ret
   assert.equal(saver.snapshot().status, "error");
   assert.equal(saver.snapshot().draft.theme, "silver");
   // The previous write may have reached the server despite losing its response.
-  saver.setDraft({ theme: "default" });
+  saver.setDraft({ theme: "monochrome" });
   failed = false;
   await saver.flush();
   assert.equal(calls, 2);
-  assert.equal(saver.snapshot().saved.theme, "default");
+  assert.equal(saver.snapshot().saved.theme, "monochrome");
 });
 
 test("disposed saves cannot send queued choices or notify the next account", async () => {
@@ -164,18 +166,36 @@ test("account switches reject late loads, isolate cached themes and reset the de
   assert.equal(attrs.get("data-sb-theme"), "graphite");
   assert.equal(attrs.get("data-sb-logo"), "color");
   controller.sync({ id: "bob" });
-  assert.equal(attrs.has("data-sb-theme"), false);
+  assert.equal(attrs.get("data-sb-theme"), "monochrome");
   assert.equal(attrs.has("data-sb-logo"), false);
   loads.get("alice")({ theme: "smoke-purple", logo: "color" }); await turn();
-  assert.equal(attrs.has("data-sb-theme"), false);
+  assert.equal(attrs.get("data-sb-theme"), "monochrome");
   assert.equal(attrs.has("data-sb-logo"), false);
   loads.get("bob")({ theme: "celadon", logo: "color" }); await turn();
   assert.equal(attrs.get("data-sb-theme"), "celadon");
   assert.equal(attrs.get("data-sb-logo"), "color");
   assert.equal(JSON.parse(cache.get("studybridge.appearance.alice")).theme, "graphite");
   controller.sync(null);
-  assert.equal(attrs.has("data-sb-theme"), false);
+  assert.equal(attrs.get("data-sb-theme"), "monochrome");
   assert.equal(attrs.has("data-sb-logo"), false);
+});
+
+test("old implicit blue caches start monochrome until the server confirms a saved palette", async () => {
+  const attrs = new Map();
+  let cached = JSON.stringify({ theme: "default", mode: "dark" });
+  const controller = createController({
+    document: { documentElement: { setAttribute: (k, v) => attrs.set(k, v), removeAttribute: (k) => attrs.delete(k) } },
+    storage: { getItem: () => cached, setItem: (_, value) => { cached = value; } },
+    load: async () => ({ theme: "default", mode: "dark" }), save: async () => {}
+  });
+  controller.sync({ id: "alice" });
+  assert.equal(attrs.get("data-sb-theme"), "monochrome");
+  assert.equal(attrs.get("data-sb-mode"), "dark");
+  await turn();
+  assert.equal(attrs.has("data-sb-theme"), false);
+  controller.reset();
+  controller.sync({ id: "alice" });
+  assert.equal(attrs.has("data-sb-theme"), false);
 });
 
 test("cached dark mode applies with the saved daytime palette and clears across accounts/logout", async () => {

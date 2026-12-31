@@ -1,4 +1,4 @@
-/* The default has no data-sb-theme attribute and retains the existing blue/green UI. */
+/* Only the classic blue/green palette omits data-sb-theme. */
 :root[data-sb-theme="smoke-purple"] { --sb-accent: #716b7b; --sb-tint: #f4f2f6; }
 :root[data-sb-theme="graphite"] { --sb-accent: #53565a; --sb-tint: #f2f2f2; }
 :root[data-sb-theme="mist-blue"] { --sb-accent: #586b7b; --sb-tint: #f1f4f6; }

@@ -1,11 +1,8 @@
 {
-  "previousCommit": "ff972be8e4e96e1a6bf1989944274b0bcabf3480",
-  "previousVersion": "2.0.0",
-  "version": "3.0.0",
-  "level": "major",
-  "reason": "Split workspace, HTTP and data access into domain modules, use direct dispatch, protect writes during the architecture transition and simplify the AI allowance display.",
-  "features": [
-    "ai-allowance-layout",
-    "workspace-architecture-routing"
-  ]
+  "previousCommit": "b9566fd1a9f8219872ed7f4109ff9671d408fccb",
+  "previousVersion": "3.0.0",
+  "version": "3.0.1",
+  "level": "patch",
+  "reason": "Correct the default interface palette to monochrome without changing saved appearance choices.",
+  "features": []
 }

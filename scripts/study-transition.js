@@ -94,7 +94,7 @@ async function stopHeldWriter(root, tag, candidate = false, { getPid = online, s
 // Only the command that acquired this hold may abandon it. A resume (even
 // after a PM2 restart) requires a fresh challenge and the same release tag.
 async function changeAdmission(action, root, tag, { processId = online, timeout = 180000, poll = 250 } = {}) {
-  if (!["hold","resume"].includes(action) || !/^[a-f0-9]{40}$/.test(tag)) throw Error("Invalid transition");
+  if (!["hold","resume","recheck"].includes(action) || !/^[a-f0-9]{40}$/.test(tag)) throw Error("Invalid transition");
   root = await fs.realpath(root);
   const folder = directory(root);
   const owner = path.join(folder, "release");
@@ -127,7 +127,7 @@ async function changeAdmission(action, root, tag, { processId = online, timeout 
     }
     if (pid !== processId(root, true) || !await stillOwned()) throw Error("Study process changed");
     await assertNoStop();
-    if (!holding) await fs.rm(folder, { recursive: true });
+    if (action === "resume") await fs.rm(folder, { recursive: true });
   } catch (error) {
     if (holding && await stillOwned().catch(() => false)) {
       await assertNoStop();

@@ -24,8 +24,34 @@ for rev in "$previous" "$target"; do
       exit 1
     }
 done
+# One reviewed transition across the repository split. Pin the predecessor,
+# candidate parent and EVERY tracked byte, including scripts and file modes.
+# Normalize only the digest literal in this file to avoid a self-reference.
+reviewed=800ffeacdc331117f4a46ef0773036b3b0a77dab0dee31682495dbed39f58611
+if [[ "$previous" == ff972be8e4e96e1a6bf1989944274b0bcabf3480 ]] &&
+    git cat-file -e "$target:lib/release-journal.js" 2>/dev/null; then
+  test "$(git show -s --format=%P "$target")" = f3f2a4c629ded963f8d1cbf1febee6a18bd26c99
+  node - "$target" "$reviewed" <<'PIN'
+const {execFileSync} = require("node:child_process");
+const {createHash} = require("node:crypto");
+const [rev, expected] = process.argv.slice(2);
+const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 16*1024*1024 });
+const file = "scripts/check-rollback-pair.sh";
+const guard = git("show", rev + ":" + file);
+const tree = git("ls-tree", "-r", "--full-tree", rev);
+const normalized = tree.replace(/^(100[0-7]{3} blob )\w+(\tscripts\/check-rollback-pair\.sh)$/m, "$1SELF$2");
+const digest = createHash("sha256").update(normalized).update(guard.replace(/^reviewed=[a-f0-9]{64}$/m, "reviewed=SELF")).digest("hex");
+if (normalized === tree || !guard.includes("\nreviewed=" + expected + "\n") || digest !== expected) {
+  console.error("Unreviewed architecture tree. Repeat isolated cutover and rollback qualification.");
+  process.exit(1);
+}
+PIN
+  # The queue, external billing and storage formats must still be identical.
+  git diff --quiet "$previous" "$target" -- lib/{study-transition,study-job-store,study-jobs,local-write-group,material-files,material-commit,aws-dynamodb,billing-store,billing-service,billing-identity,ai-cost-store,ai-usage-store}.js scripts/{release-backup,stage-client-assets,finish-release}.js package-lock.json
+  echo "architecture-200"
+else
 # Both sides must share the reviewed worker, request index and recovery format.
-git diff --quiet "$previous" "$target" -- lib/repositories shared lib/workers lib/integrations lib/routes/billing.js lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
+git diff --quiet "$previous" "$target" -- lib/release-journal.js scripts/release-replay.js lib/repositories shared lib/workers lib/integrations lib/routes/billing.js lib/study-{jobs,job-store,job-status,dispatch,results,recovery,review-draft,transition}.js \
   lib/{request-trace,ai-reply-stream,auth-api,private-beta,chat-file-library,chat-delivery,study-chat-writes}.js aws/configure-alipay.js lib/{ai-provider-result,ai-costs,ai-cost-store,ai-usage-store,billing-store,billing-identity,billing-service,coadmin-plus,ai-cost-reconciliation,ai-cost-guard,ai-usage,alipay-service,billing-passes}.js public/billing.js \
   scripts/{study-transition,verify-study-bootstrap,finish-release}.js lib/{problem-set,chat-write-store,community-store,schedule-store,mailbox-store,course-removal,file-cleanup,material-commit,local-store,local-write-group,service-drain,service-health}.js \
   lib/{file-environment,material-files,database,aws-dynamodb,manual-password-reset,learning-loop-store,local-backup,backup-imports,backup-creative,static-assets}.js \
@@ -33,6 +59,7 @@ git diff --quiet "$previous" "$target" -- lib/repositories shared lib/workers li
   echo "Study task compatibility needs a newly verified rollback target." >&2
   exit 1
 }
+fi
 # Refuse an older deployment tool that could resume after a failed recovery.
 for rev in "$previous" "$target"; do
   git cat-file -e "$rev:scripts/stage-client-assets.js" &&

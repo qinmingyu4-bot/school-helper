@@ -61,6 +61,7 @@
 | 资源打包、缓存和旧链接 | 入口引用顺序、资源内容摘要和旧地址兼容记录 | `lib/static-assets.js` 生成资源包，`scripts/check.js` 做构建检查，退役依据见 `docs/legacy-assets.md` | `tests/static-assets.test.js`、`tests/web-performance.test.js` |
 | 待发布清单与发布检查 | 两端已部署清单、主站验收记录和候选版本 | `lib/release-queue.js` 对照清单，`scripts/check-release-policy.py` 核验发布计划。验收标记不能触发发布 | `tests/release-queue.test.js`、`tests/test_release_policy.py` |
 | 健康、备份与恢复 | 存储健康、备份清单、摘要和隔离恢复结果 | `lib/service-health.js` 监测，`lib/file-environment.js` 统一解析应用启动、备份与停机配置，`lib/local-backup.js` 和 `scripts/release-backup.js` 负责备份。恢复必须另验新增数据 | `tests/health-http.test.js`、`tests/local-backup.test.js`、`tests/release-backup.test.js` |
+| 架构升级与原版回退 | 受审版本、停止回执、发布前备份和逐笔增量 | `lib/release-journal.js` 保护写入，`scripts/release-replay.js` 在独立目录重建并比对，见 `docs/architecture-recovery.md` | `tests/release-journal.test.js`、`tests/performance/architecture-release.cjs` |
 | 中断切换和程序回退 | 任务、费用和当前快照，适配版本见 `docs/study-rollback.md` | `lib/study-transition.js` 协调停收与恢复，`scripts/verify-study-bootstrap.js` 复用持久化检查。历史前端归档只供查证 | `tests/study-transition.test.js`、`tests/legacy-archive.test.js` |
 | 停止服务与接管 | 在途请求、后台写入、本次关停回执、PM2 退出状态 | `server.js` 和 `lib/service-drain.js` 排空业务。`lib/study-transition.js` 在排空后回执，`scripts/study-transition.js` 与 `scripts/deploy-release.sh` 在升级和失败回退前核查，异常不启动下一进程 | `tests/service-drain.test.js`、`tests/backup-schedule.test.js`、`tests/deployment.test.js`、`tests/performance/study-handover.cjs` |
 

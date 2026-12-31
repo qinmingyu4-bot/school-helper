@@ -28,3 +28,36 @@ jobs:
       - run: bash -n scripts/deploy-release.sh
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
+
+  architecture-recovery:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/architecture-2-0-0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev
+      - name: Exercise the pinned production reader and independent recovery
+        run: |
+          set -euo pipefail
+          old=ff972be8e4e96e1a6bf1989944274b0bcabf3480
+          bash scripts/check-rollback-pair.sh "$old" "$GITHUB_SHA"
+          base="$(mktemp -d)"
+          trap 'rm -rf -- "$base"' EXIT
+          git archive "$old" | tar -x -C "$base"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$base/node_modules"
+          STUDYBRIDGE_TEST_BASELINE="$base" node --test tests/database-roundtrip.test.js tests/release-journal.test.js
+      - name: Run isolated PM2 switch, fault and closure drills
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/recovery-test" --ignore-scripts --no-save pm2@6.0.14
+          export PATH="$RUNNER_TEMP/recovery-test/node_modules/.bin:$PATH"
+          for scenario in normal held failed-probe failed-rollback preflight corrupt seal; do
+            node tests/performance/architecture-release.cjs "$GITHUB_SHA" "$scenario"
+          done

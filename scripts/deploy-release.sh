@@ -8,11 +8,30 @@ cd "${2:-$HOME/school-helper}"
 test -z "$(git status --porcelain --untracked-files=no)"
 previous="$(git rev-parse HEAD)"
 mode="${3:-deploy}"
+# The existing 2.0.0 checkout predates the architecture verifier. Only
+# the exact baseline can use the candidate's pinned, stricter verifier.
 case "$mode" in
-  deploy|--keep-paused) bash scripts/check-rollback-pair.sh "$previous" "$target" ;;
-  --rollback) bash scripts/check-rollback-pair.sh "$target" "$previous" ;;
+  deploy|--keep-paused)
+    if [[ "$previous" == ff972be8e4e96e1a6bf1989944274b0bcabf3480 ]] &&
+        git cat-file -e "$target:lib/release-journal.js" 2>/dev/null; then
+      pair="$(git show "$target:scripts/check-rollback-pair.sh" | bash -s -- "$previous" "$target")"
+      test "$pair" = architecture-200
+    else
+      pair="$(bash scripts/check-rollback-pair.sh "$previous" "$target")"
+    fi ;;
+  --rollback) pair="$(bash scripts/check-rollback-pair.sh "$target" "$previous")" ;;
   *) exit 1 ;;
 esac
+marker="$PWD/.studybridge-recovery.json"
+journal_started=0
+owner="$target"
+inherited_hold=0
+if [[ "$pair" == architecture-200 && "$mode" == --rollback ]]; then
+  test -f "$marker" && test ! -L "$marker" || exit 1
+elif [ -e "$marker" ] || [ -L "$marker" ]; then
+  echo "An active recovery journal requires its verified rollback target." >&2
+  exit 1
+fi
 staging="$(mktemp -d "$PWD/.studybridge-deploy.XXXXXXXX")"
 backup=""
 rehearsal=""
@@ -55,6 +74,27 @@ require("./scripts/release-backup").prepareRecovery(process.cwd(), directory, pr
 CHECK
 }
 
+# Verify the process manager actually persisted this writer and is
+# pointing at the same live store. Do not print process environment values.
+save_writer() {
+  pm2 save || return 1
+  if [ "$pair" = architecture-200 ]; then
+    node - "$backup" <<'VERIFY'
+const fs = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
+const root = process.cwd();
+const live = require("./scripts/study-transition").instance(root);
+const m = JSON.parse(fs.readFileSync(path.join(process.argv[2],"manifest.json")));
+const proc = live.pm2_env;
+const env = require("./lib/file-environment").fileEnvironment(fs.readFileSync(".env","utf8"), { ...proc, ...proc.env });
+assert.ok(live.pid > 0 && proc.status === "online" && proc.pm_exec_path === path.join(root,"server.js"));
+assert.ok((env.STUDYBRIDGE_DB || "local") === "local" && env.STUDYBRIDGE_PRIVATE_BETA !== "true");
+assert.ok(path.resolve(root,env.LOCAL_DB_FILE || ".data/studybridge.json") === m.databaseFile && Number(env.PORT || 3000) === m.port);
+const dump = path.join(process.env.PM2_HOME || path.join(require("node:os").homedir(),".pm2"), "dump.pm2");
+require("./scripts/finish-release").savedProcess(proc, JSON.parse(fs.readFileSync(dump)));
+VERIFY
+  fi
+}
+
 recover() {
   result=$?
   trap - EXIT
@@ -62,12 +102,15 @@ recover() {
   if [ "$result" -ne 0 ] && [ "$restore_needed" -eq 1 ]; then
     echo "Release failed; restoring previous application code without restoring or deleting user data."
     if [ "$candidate_started" -eq 1 ]; then
-      if ! node "$staging/candidate/scripts/study-transition.js" stop-candidate "$PWD" "$target"; then
+      if ! node "$staging/candidate/scripts/study-transition.js" stop-candidate "$PWD" "$owner"; then
         echo "Could not stop the candidate; retained the rollback files at $staging." >&2
         exit "$result"
       fi
     fi
-    # Both readers are identical and support private files. Preserve the current
+    if [ "$journal_started" -eq 1 ]; then
+      node "$staging/candidate/scripts/release-replay.js" compare "$PWD" "$backup_root" "$previous" "$target" || exit "$result"
+    fi
+    # Both readers support private files. Preserve the current
     # references in place. verify_recovery_source checks every file before restart.
     if [ "$(git rev-parse HEAD)" != "$previous" ]; then
       git switch --detach "$previous"
@@ -84,14 +127,22 @@ recover() {
       echo "Recovery source unverified. Keep writes paused, retain the backup and inspect $staging." >&2
       exit "$result"
     fi
+    if [ "$journal_started" -eq 1 ]; then
+      mv "$marker" "$backup/closed-recovery.json" || exit "$result"
+    elif [[ "$pair" == architecture-200 && "$mode" == --rollback ]]; then
+      # An attempted older writer may itself have changed data. Never
+      # restart a journal against a different live state.
+      node scripts/release-replay.js compare "$PWD" "$backup_root" "$target" "$previous" || exit "$result"
+    fi
     if ! pm2 restart studybridge --update-env || ! verify_running recovered; then
       echo "Previous service not verified. Keep admission paused and inspect $staging." >&2
       exit "$result"
     fi
-    pm2 save
+    save_writer || exit "$result"
   fi
-  if [ "$held" -eq 1 ] && { [ "$result" -ne 0 ] || [ "$mode" != "--keep-paused" ]; }; then
-    node scripts/study-transition.js resume "$PWD" "$target"
+  if [ "$held" -eq 1 ] && { [ "$result" -eq 0 ] || [ "$inherited_hold" -eq 0 ]; } &&
+      { [ "$result" -ne 0 ] || [ "$mode" != "--keep-paused" ]; }; then
+    node scripts/study-transition.js resume "$PWD" "$owner"
   fi
   rm -rf -- "$staging"
   exit "$result"
@@ -113,7 +164,15 @@ backup_root="${STUDYBRIDGE_RELEASE_BACKUP_ROOT:-$HOME/studybridge-release-backup
 # Fail while still serving traffic if local files or available space are inadequate.
 backup_tool="$staging/candidate/scripts/release-backup.js"
 node "$backup_tool" "$PWD" "$backup_root" "$previous" "$target" --preflight-restore
-node "$staging/candidate/scripts/study-transition.js" hold "$PWD" "$target"
+if [[ "$pair" == architecture-200 && "$mode" == --rollback && -d .study-transition ]]; then
+  # A post-install configuration failure can leave the new version held.
+  # Rechallenge the active writer under the original tag without reopening.
+  owner="$previous"
+  inherited_hold=1
+  node scripts/study-transition.js recheck "$PWD" "$owner"
+else
+  node "$staging/candidate/scripts/study-transition.js" hold "$PWD" "$target"
+fi
 held=1
 mkdir -p "$backup_root"
 backup="$(mktemp -d "$backup_root/release-${target:0:12}-XXXXXXXX")"
@@ -121,11 +180,19 @@ backup="$(mktemp -d "$backup_root/release-${target:0:12}-XXXXXXXX")"
 printf '%s\n' "$previous" > "$backup/previous-commit.txt"
 
 # Pause writes for a consistent backup of the database and authored files.
-if ! node "$staging/candidate/scripts/study-transition.js" stop "$PWD" "$target"; then
+if ! node "$staging/candidate/scripts/study-transition.js" stop "$PWD" "$owner"; then
   # Neither resume admission nor risk another process on an uncertain exit.
   trap - EXIT
   echo "Shutdown not confirmed. Keep admission paused and inspect the writer. Retained $staging." >&2
   exit 1
+fi
+if [[ "$pair" == architecture-200 && "$mode" == --rollback ]]; then
+  # No automatic restart on divergence, even if the JSON still parses.
+  node scripts/release-replay.js compare "$PWD" "$backup_root" "$target" "$previous" || {
+    trap - EXIT
+    echo "Journal mismatch. Leave the writer stopped and preserve both trees." >&2
+    exit 1
+  }
 fi
 restore_needed=1
 # A stalled copy must trigger the existing EXIT recovery before installing code.
@@ -139,6 +206,10 @@ if (result.error || result.status !== 0) process.exit(1);
 BACKUP
 rm -rf -- "$rehearsal"
 rehearsal=""
+if [[ "$pair" == architecture-200 && "$mode" != --rollback ]]; then
+  node "$staging/candidate/scripts/release-replay.js" initialize "$PWD" "$backup" "$previous" "$target"
+  journal_started=1
+fi
 # The writer is stopped. Preserve both sets of original entry assets in the
 # checkout before switching, including for clients returning after recovery.
 node "$asset_tool" "$PWD" "$staging/candidate"
@@ -179,6 +250,9 @@ verify_running live
 if [ -f /etc/nginx/sites-available/studybridge-domain ] || [ -f /etc/nginx/sites-available/studybridge-ip ]; then
   sudo python3 aws/web-performance.py
 fi
-pm2 save
+save_writer
+if [[ "$pair" == architecture-200 && "$mode" == --rollback ]]; then
+  mv "$marker" "$backup/closed-recovery.json"
+fi
 restore_needed=0
 echo "Deployed $(node -p "require('./package.json').version") at $(git rev-parse HEAD). Private backup: $backup"

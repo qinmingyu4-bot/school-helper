@@ -515,7 +515,7 @@ async function handleRequest(res, respond) {
 }
 
 let stopBackups, stopWatching, stopMonitor;
-staticAssets.prepare().then(() => !drain.stopping && server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
+staticAssets.prepare().then(() => require("./lib/release-journal").bind(__dirname, db)).then(() => !drain.stopping && server.listen(port, privateBeta ? "127.0.0.1" : undefined, () => {
   console.log(`StudyBridge cloud app running on http://localhost:${server.address().port}`);
   if (hostedBeta) void drain.track(refreshBetaAccounts()).catch(() => console.warn("Beta role refresh deferred until access."));
   void drain.track(db.backfillMissingSbIds()).catch(() => console.warn("Legacy SB ID backfill deferred; accounts can still receive an ID on access."));
@@ -532,7 +532,7 @@ staticAssets.prepare().then(() => !drain.stopping && server.listen(port, private
     await studyJobs.drained(pendingStudyProviderRequests) && studyTransition.canConfirmSaves(db));
   // Calendar lookup is demand-driven; saved schedule reminders remain automatic.
   void drain.track(db.compactStudyMaterials()).catch(() => console.warn("Private material compaction deferred; legacy data remains readable."));
-})).catch((error) => { console.error("Static asset preparation failed."); process.exit(1); });
+})).catch((error) => { console.error("Asset or recovery preparation failed."); process.exit(1); });
 
 function shutdown() {
   if (drain.stopping) return;

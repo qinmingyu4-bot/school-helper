@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Qualify the architecture transition against the 2.0.0 production reader. Protect acknowledged writes during the rollback window, compare independent reconstructions at shutdown and rehearse both switch directions with a private process manager. See [recovery procedures](docs/architecture-recovery.md).
+
 - Confirm the account and session together when opening the workspace after password sign-in. Keep both checks when tab storage is unavailable. Route requests and workspace actions directly to their handlers and load shared rules on demand. No storage migration is required.
 
 ## 2.0.0 — 2026-12-28 — Service and storage architecture

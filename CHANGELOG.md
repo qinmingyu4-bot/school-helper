@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta B release labels · 2026-12-31
+
+- Verify the public production inventory for each new B candidate. Bind the baseline to the request and package fingerprint. Use the actual activated slot for the beta suffix and preserve the label across restarts and same-revision checks.
+
 ## Private beta B release checks · 2026-12-31
 
 - Keep deferred feedback intact with delivery disabled. Check up to three reviewed automatic notifications and one separately reviewed user notification. Reject mismatched sources, changed records, missing earlier review files, duplicates and active or attempted deliveries.

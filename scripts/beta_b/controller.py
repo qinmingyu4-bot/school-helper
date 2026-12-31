@@ -1,4 +1,4 @@
-"""Mac entry point for private B releases. No access to production services."""
+"""Mac entry point for private B releases. Only the public inventory is read from production."""
 
 import argparse
 import base64
@@ -18,7 +18,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gate import canonical, sha, check, contract, POLICY
+from gate import canonical, sha, check, contract, POLICY, BASE_FILE
 from inventory import MAX_LINE_BYTES, MAX_WIRE_BYTES, MAX_RECORD_BYTES
 from request import REPO, REQUEST, BRANCH, git, plan, fingerprint
 from transport import CONFIG, private, source, connection, status, remote
@@ -47,7 +47,7 @@ def probe(closed, *, stopped=False):
 def delta(app, before, after):
     changes = {k: base64.b64encode(v).decode() for k, v in after.items() if before.get(k) != v}
     changes.update({k: None for k in before.keys() - after.keys()})
-    modes = {}
+    modes = {BASE_FILE: 0o644} if BASE_FILE in changes else {}
     for row in git(app, "ls-tree", "-rz", "HEAD").split(b"\0"):
         if not row:
             continue
@@ -283,16 +283,17 @@ def main():
     cli.add_argument("--source", type=Path, default=REPO.parent / "StudyBridge-Beta-B")
     args = cli.parse_args()
     state, (current, deps) = status()
-    print("B live", state["revision"], "slot", state["serial"], flush=True)
+    label = f'{state["production"]}-beta.{state["serial"]}' if state["production"] else "legacy"
+    print("B live", state["revision"], "slot", state["serial"], "version", label, flush=True)
     if args.mode == "status":
         probe(False)
         print("Tree", current, "dependencies", deps)
         return
     app = args.source.resolve(strict=True)
     req, before, after = plan(app, state, deps, current)
-    if args.mode == "deploy" and req["target"] == state["revision"]:
+    if args.mode in ("prepare", "deploy") and req["target"] == state["revision"]:
         expected = contract(json.loads(REQUEST.read_text()))
-        check(all(expected[k] == req[k] for k in ["target", "source", "dependencies"]), "Wrong B source")
+        check(all(expected[k] == req[k] for k in ["target", "source", "dependencies", "production"]), "Wrong B source")
         probe(False)
         print("B already current. No restart.")
         return
@@ -308,7 +309,7 @@ def main():
             )
             receipt_path(req).write_bytes(canonical(dict(request=req, tested=time.time())))
             REQUEST.write_text(json.dumps(req, indent=2) + "\n")
-            print("Prepared B request for", req["target"])
+            print("Prepared B request for", req["target"], "production baseline", req["production"])
         return
     prepared(req)
     exchange(dict(mode="preflight", request=req))
@@ -319,6 +320,10 @@ def main():
         dict(mode="deploy", commit=commit, request=req, state=state, package=delta(app, before, after)), app
     )
     cleanup_after_deploy(req, commit)
+    active, digests = status()
+    check(active["revision"] == req["target"] and active["production"] == req["production"]
+          and digests == [req["source"], req["dependencies"]], "B changed after deployment")
+    print(f'B active version {active["production"]}-beta.{active["serial"]}', flush=True)
 
 
 if __name__ == "__main__":

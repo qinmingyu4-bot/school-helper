@@ -39,12 +39,33 @@ def canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
 
 
+BASE_FILE = ".release-base"
+VERSION = r"(?:0|[1-9][0-9]{0,5})(?:[.](?:0|[1-9][0-9]{0,5})){2}"
+
+
+def valid_version(value):
+    return isinstance(value, str) and re.fullmatch(VERSION, value) is not None
+
+
+def release_base(root):
+    stamp = root / BASE_FILE
+    if not os.path.lexists(stamp):
+        check(not (root / "lib/app-version.js").exists(), "Missing B release baseline")
+        return None  # Older packages predate the version label.
+    trusted(stamp)
+    raw = stamp.read_bytes()
+    check(re.fullmatch(VERSION + r"\n", raw.decode("ascii")), "Invalid B release baseline")
+    return raw[:-1].decode("ascii")
+
+
 def contract(req):
     check(
-        isinstance(req, dict) and set(req) == {"format", "base", "target", "source", "dependencies"},
+        isinstance(req, dict) and set(req) == {"format", "base", "target", "source", "dependencies", "production"},
         "Expected a B release request",
     )
     check(req["format"] == "studybridge-b-v1", "Wrong release family")
+    check(valid_version(req["production"]) or
+          (req["production"] is None and req["base"] == req["target"]), "Invalid production baseline")
     for key in ("base", "target", "source", "dependencies"):
         check(
             re.fullmatch(SHA if key in ("base", "target") else r"[0-9a-f]{64}", req[key]),
@@ -188,7 +209,8 @@ def live(opened=True):
         check(permit.read_text() == rev + "\n", "Admission mismatch")
     else:
         check(not os.path.lexists(permit), "B must be closed")
-    return dict(revision=rev, serial=n, pid=pid, started=p["ExecMainStartTimestampMonotonic"])
+    return dict(revision=rev, serial=n, pid=pid, started=p["ExecMainStartTimestampMonotonic"],
+                production=release_base(base))
 
 
 def fingerprints(base):
@@ -219,6 +241,7 @@ def fingerprints(base):
 def verify_target(req):
     state = live()
     check(state["revision"] == req["target"], "Wrong live B revision")
+    check(state["production"] == req["production"], "B release baseline mismatch")
     check(fingerprints(CURRENT.resolve()) == [req["source"], req["dependencies"]], "B package mismatch")
     check(live() == state, "Changed during B verification")
     return state
@@ -259,7 +282,7 @@ def action(req, github_sha, timeout=1200):
                     with receipt.open("x") as stream:
                         json.dump(dict(commit=github_sha, state=verified), stream)
                     receipt.replace(RUN / "verified")
-                    print("Verified B release", req["target"])
+                    print("Verified B release", req["target"], f'{verified["production"]}-beta.{verified["serial"]}')
                     return
                 time.sleep(3)
             raise RuntimeError("B controller timed out. No generic deployment fallback.")

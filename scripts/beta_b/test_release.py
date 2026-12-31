@@ -22,7 +22,7 @@ import request
 from transport import source
 
 A, B = "a" * 40, "b" * 40
-REQ = dict(format="studybridge-b-v1", base=A, target=B, source="1" * 64, dependencies="2" * 64)
+REQ = dict(format="studybridge-b-v1", production="2.0.0", base=A, target=B, source="1" * 64, dependencies="2" * 64)
 
 
 class RetentionTests(unittest.TestCase):
@@ -85,6 +85,7 @@ class RetentionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.ns["action"](REQ, A)
             self.assertFalse(receipt.exists())
+            self.state["production"] = REQ["production"]
             self.ns["verify_target"] = Mock(return_value=self.state)
             self.ns["action"](REQ, A)
             self.assertEqual(json.loads(receipt.read_text()), dict(commit=A, state=self.state))
@@ -140,6 +141,81 @@ class ContractTests(unittest.TestCase):
         ]:
             with self.assertRaises(RuntimeError):
                 gate.contract(dict(REQ, **bad))
+
+    def test_baseline_reads_only_verified_public_inventory(self):
+        files = {"releases/beta-updates.json": b'[{"id":"study"},{"id":"beta"}]'}
+        with patch.object(request.http.client, "HTTPSConnection") as client:
+            connection = client.return_value
+            response = connection.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"version":"2.0.0","ids":["study"]}'
+            self.assertEqual(request.production_baseline(files), "2.0.0")
+            client.assert_called_once_with("studybridge.ink", timeout=12)
+            connection.request.assert_called_once_with("GET", "/api/release-inventory",
+                                                       headers={"Cache-Control": "no-cache"})
+            for invalid in ["2.0", "01.2.3", "2.0.0-beta.110", "2.0.0\n", "2.0.0/../", 12, None]:
+                response.read.return_value = json.dumps(dict(version=invalid, ids=["study"])).encode()
+                with self.assertRaises(RuntimeError):
+                    request.production_baseline(files)
+                with self.assertRaises(RuntimeError):
+                    gate.contract(dict(REQ, production=invalid))
+            for ids in [[], ["unknown"], ["study", "study"], [42]]:
+                response.read.return_value = json.dumps(dict(version="2.0.0", ids=ids)).encode()
+                with self.assertRaises(RuntimeError):
+                    request.production_baseline(files)
+            response.status = 302
+            with self.assertRaises(RuntimeError):
+                request.production_baseline(files)
+
+    def test_baseline_bound_to_package_reopens_offline_and_advances(self):
+        files = {key: b"locked" for key in (
+            "package.json", "package-lock.json", "lib/beta-ai-egress.js", "lib/beta-weather.js",
+            "lib/study-transition.js", "scripts/start-private-beta.js", "lib/service-drain.js",
+            "lib/feedback.js", "lib/app-version.js")}
+        def command(app, *args):
+            return B.encode() if args[0] == "rev-parse" else b""
+        with patch.object(request, "git", command), patch.object(controller, "git", command), \
+             patch.object(request, "archive", side_effect=lambda *args: files.copy()), \
+             patch.object(request, "production_baseline", return_value="2.0.0") as lookup:
+            args = dict(revision=A, production=None)
+            req, before, after = request.plan(".", args, REQ["dependencies"], request.fingerprint(files))
+            self.assertNotIn(gate.BASE_FILE, before)
+            self.assertEqual(after[gate.BASE_FILE], b"2.0.0\n")
+            diff = controller.delta(".", before, after)
+            self.assertEqual(diff["modes"][gate.BASE_FILE], 0o644)
+            self.assertNotEqual(req["source"], request.fingerprint(before))
+            lookup.return_value = "2.1.0"
+            state = dict(revision=B, production="2.0.0")
+            same, prior, current = request.plan(".", state, REQ["dependencies"], req["source"])
+            self.assertEqual(prior, current)
+            self.assertEqual(same["production"], "2.0.0")
+            self.assertEqual(lookup.call_count, 1)
+            next_req, old, new = request.plan(".", dict(state, revision=A), REQ["dependencies"], req["source"])
+            self.assertEqual(next_req["production"], "2.1.0")
+            self.assertEqual(new[gate.BASE_FILE], b"2.1.0\n")
+            self.assertNotEqual(req["source"], next_req["source"])
+            with self.assertRaisesRegex(RuntimeError, "differs"):
+                request.plan(".", dict(state, production="2.0.1"), REQ["dependencies"], req["source"])
+
+    def test_baseline_file_is_mandatory_for_new_packages_and_verified_after_start(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gate, "trusted") as trusted:
+            root = Path(tmp)
+            self.assertIsNone(gate.release_base(root))
+            (root / "lib").mkdir()
+            (root / "lib/app-version.js").touch()
+            with self.assertRaisesRegex(RuntimeError, "Missing"):
+                gate.release_base(root)
+            file = root / gate.BASE_FILE
+            file.write_bytes(b"2.0.0\n")
+            self.assertEqual(gate.release_base(root), "2.0.0")
+            trusted.assert_called_once_with(file)
+            for value in [b"2.0.0", b"0.00.1\n", b"2.0.0\n\n"]:
+                file.write_bytes(value)
+                with self.assertRaises(RuntimeError):
+                    gate.release_base(root)
+        with patch.object(gate, "live", return_value=dict(revision=B, production="2.0.1")):
+            with self.assertRaisesRegex(RuntimeError, "baseline mismatch"):
+                gate.verify_target(REQ)
 
     def test_b_snapshot_capacity_and_transfer(self):
         size = 12 * 1024**2
@@ -223,7 +299,7 @@ class ContractTests(unittest.TestCase):
 
     def test_already_live_is_read_only(self):
         with (
-            patch.object(gate, "live", return_value=dict(revision=B)),
+            patch.object(gate, "live", return_value=dict(revision=B, production=REQ["production"])),
             patch.object(gate, "fingerprints", return_value=[REQ["source"], REQ["dependencies"]]),
         ):
             gate.verify_target(REQ)

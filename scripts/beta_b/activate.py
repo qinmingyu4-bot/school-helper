@@ -310,6 +310,7 @@ def stage(req, old, new, serial, next_serial, owner, package):
     fresh(dest / ".release-commit", (req["target"] + "\n").encode())
     marker.parent.mkdir(mode=0o700)
     os.chown(marker.parent, owner.pw_uid, owner.pw_gid)
+    check(release_base(dest) == req["production"], "Staged B baseline mismatch")
     check(fingerprints(dest) == [req["source"], req["dependencies"]], "Staged release mismatch")
     fresh(preload, code.encode())
     subprocess.run(

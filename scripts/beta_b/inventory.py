@@ -38,17 +38,19 @@ def digest(obj):
 def reviewed_mail(state, pins):
     # B disables feedback delivery. Only individually reviewed, unchanged
     # notifications may survive a switch. Never learn pins from a live release.
-    ensure(isinstance(pins, list) and 1 <= len(pins) <= 2 and len(set(pins)) == len(pins)
+    ensure(isinstance(pins, list) and 1 <= len(pins) <= 4 and len(set(pins)) == len(pins)
            and all(re.fullmatch("[a-f0-9]{64}", pin) for pin in pins), "invalid mail pins")
-    remaining = set(pins)
+    # The fourth slot is reserved for one separately reviewed user report.
+    remaining = {pin: "user" if i == 3 else "automatic" for i, pin in enumerate(pins)}
     for message in state.get("feedbackIssues", {}).values():
         mail = message.get("mail", {})
         if mail.get("state") != "queued":
             continue
         key = digest(message)
-        ensure(key in remaining and mail.get("attempts") == 0 and "lease" not in mail
-               and message.get("source") == "automatic", "new mail")
-        remaining.remove(key)
+        ensure(key in remaining and type(mail.get("attempts")) is int and mail["attempts"] == 0
+               and "lease" not in mail and "leaseUntil" not in mail
+               and message.get("source") == remaining[key], "new mail")
+        del remaining[key]
     return len(pins) - len(remaining)
 
 

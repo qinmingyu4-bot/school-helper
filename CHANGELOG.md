@@ -1,5 +1,9 @@
 # Changelog
 
+## Private beta B release checks · 2026-12-31
+
+- Keep deferred feedback intact with delivery disabled. Check up to three reviewed automatic notifications and one separately reviewed user notification. Reject mismatched sources, changed records, missing earlier review files, duplicates and active or attempted deliveries.
+
 ## Private beta B release retention · 2026-12-25
 
 - Keep the active B package and four previous verified releases after a successful rollout. Run cleanup under both release locks after independent verification, preserving data, backups and failed staging attempts.

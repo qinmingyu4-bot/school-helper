@@ -176,6 +176,35 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             count([first], [pins[0], pins[0]])
 
+    def test_separate_user_review_and_unchanged_delivery_state(self):
+        rows = [dict(id=n, source="user" if n == 3 else "automatic",
+                     mail=dict(state="queued", attempts=0)) for n in range(4)]
+        pins = list(map(inventory.digest, rows))
+        def validate(records, reviewed=pins):
+            return inventory.reviewed_mail(dict(feedbackIssues=dict(enumerate(records))), reviewed)
+        self.assertEqual(validate(rows[::-1]), 4)
+        for records, reviewed in [
+            (rows, pins[::-1]), (rows, pins[:3]), (rows, pins + ["f" * 64]),
+            (rows + [rows[3]], pins), ([dict(rows[3], note="changed")], pins),
+            ([rows[3]], [pins[3]]), ([rows[0]], pins[1:] + [pins[0]])
+        ]:
+            with self.assertRaises(ValueError):
+                validate(records, reviewed)
+        for change in [dict(lease="held"), dict(leaseUntil=1), dict(attempts=1), dict(attempts=False)]:
+            row = dict(rows[3], mail=dict(rows[3]["mail"], **change))
+            with self.assertRaises(ValueError):
+                validate([row], pins[:3] + [inventory.digest(row)])
+        with tempfile.TemporaryDirectory() as root, patch.object(controller, "CONFIG", Path(root).resolve()):
+            files = [controller.CONFIG / name for name in ("sealed-mail.digest", "sealed-mail-2.digest",
+                     "sealed-mail-3.digest", "sealed-user-mail.digest")]
+            for file, pin in zip(files, pins):
+                file.write_text(pin)
+                file.chmod(0o600)
+            self.assertEqual(controller.reviewed_pins(), pins)
+            files[1].unlink()
+            with self.assertRaises(RuntimeError):
+                controller.reviewed_pins()
+
     def test_release_programs_compile(self):
         compile(authorize.program(A, REQ), "gate", "exec")
         compile(controller.supervisor(), "worker", "exec")

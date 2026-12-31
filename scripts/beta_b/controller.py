@@ -158,16 +158,23 @@ def decode_backup(raw):
     return json.loads(data)
 
 
-def exchange(job, app=None):
-    job["deferred"] = []
-    for name in ("sealed-mail.digest", "sealed-mail-2.digest"):
+def reviewed_pins():
+    pins = []
+    for index, name in enumerate(("sealed-mail.digest", "sealed-mail-2.digest",
+                                  "sealed-mail-3.digest", "sealed-user-mail.digest")):
         pin = CONFIG / name
-        if name == "sealed-mail-2.digest" and not os.path.lexists(pin):
+        if index and not os.path.lexists(pin):
             continue
         private(pin)
         digest = pin.read_text().strip()
-        check(re.fullmatch("[a-f0-9]{64}", digest) and digest not in job["deferred"], "Invalid deferred-mail pin")
-        job["deferred"].append(digest)
+        check(re.fullmatch("[a-f0-9]{64}", digest) and digest not in pins, "Invalid deferred-mail pin")
+        check(len(pins) == index, "Missing earlier B notification review")
+        pins.append(digest)
+    return pins
+
+
+def exchange(job, app=None):
+    job["deferred"] = reviewed_pins()
     payload = canonical(job) + b"\n"
     check(len(payload) < 32 * 1024**2, "Split this large deployment into reviewed B releases")
     slots = {}

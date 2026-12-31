@@ -1,8 +1,8 @@
 {
   "format": "studybridge-b-v1",
-  "base": "8ec81bcc0206cf4617b9e6275eb7d56b91e2145d",
-  "target": "84a69dbf2f0a10a62d4544bcb28370b62da9c1b0",
-  "source": "255196dbac8e84993258bdfc5c29da9ffb22c1b432c6e0e377f06c2728c92888",
+  "base": "84a69dbf2f0a10a62d4544bcb28370b62da9c1b0",
+  "target": "af156d2270445426bfcbc8068861e67df0d8a5c7",
+  "source": "fd205230aa0c70c4e0ee031f5bbd292d2ab67f5aa6b76ed5ee75ee28e97f3321",
   "dependencies": "5834de19b95a43565b399bddaf0ec03814268111a6f56b1b0097024555be16d1",
-  "production": "3.0.0"
+  "production": "3.0.1"
 }

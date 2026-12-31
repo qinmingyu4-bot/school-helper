@@ -4,7 +4,7 @@
 'use strict';
 const template=document.createElement('template');
 template.innerHTML=`
-  <link rel="stylesheet" href="/lecture-panel.css?v=2.0.0">
+  <link rel="stylesheet" href="/lecture-panel.css?v=3.0.0">
   <div id="editor"><slot name="toolbar"></slot><slot name="navigation"></slot></div>
   <main>
     <section id="notes"><slot name="pages"></slot></section>

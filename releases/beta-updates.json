@@ -1,5 +1,39 @@
 [
   {
+    "id": "ai-allowance-layout",
+    "commit": "02ed37510e86693e95dd129eb010262fb9e41fe4",
+    "betaDate": "2026-12-31",
+    "area": [
+      "AI 额度",
+      "AI allowance"
+    ],
+    "title": [
+      "AI 额度布局优化",
+      "Compact AI allowance display"
+    ],
+    "detail": [
+      "不限额账号可在同一行查看并刷新额度。有每周额度的账号只显示一次套餐和剩余比例，展开后可查看进度、恢复时间和套餐。",
+      "Unlimited accounts can refresh directly in one row. Weekly plans show the tier and remaining percentage once, with progress, reset time and plan options in the expanded view."
+    ]
+  },
+  {
+    "id": "workspace-architecture-routing",
+    "commit": "e54b1915d1eb83c0e6cee5e39abed0444dbe66a6",
+    "betaDate": "2026-12-31",
+    "area": [
+      "工作区与服务端",
+      "Workspace and services"
+    ],
+    "title": [
+      "工作区模块拆分与调用路径精简",
+      "Workspace modules and direct routing"
+    ],
+    "detail": [
+      "合并普通密码登录后的会话核验，按功能分派页面操作和接口请求。请核对已有课程、对话、附件、日程和协管权限。",
+      "Verify the session in the workspace request after password login and route actions directly to each feature. Check existing courses, chats, attachments, schedules and team permissions."
+    ]
+  },
+  {
     "id": "membership-gifts",
     "commit": "7cb906a5bc7c04cd9ea51cc7b384ea8ed4c922b3",
     "betaDate": "2026-12-25",

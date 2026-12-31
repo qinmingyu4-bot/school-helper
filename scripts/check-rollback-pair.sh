@@ -27,10 +27,10 @@ done
 # One reviewed transition across the repository split. Pin the predecessor,
 # candidate parent and EVERY tracked byte, including scripts and file modes.
 # Normalize only the digest literal in this file to avoid a self-reference.
-reviewed=800ffeacdc331117f4a46ef0773036b3b0a77dab0dee31682495dbed39f58611
+reviewed=809661c7554b4ffe3eaa6429f869cdbe2266577522c1ae0e84b2fdd862acca61
 if [[ "$previous" == ff972be8e4e96e1a6bf1989944274b0bcabf3480 ]] &&
     git cat-file -e "$target:lib/release-journal.js" 2>/dev/null; then
-  test "$(git show -s --format=%P "$target")" = f3f2a4c629ded963f8d1cbf1febee6a18bd26c99
+  test "$(git show -s --format=%P "$target")" = e54b1915d1eb83c0e6cee5e39abed0444dbe66a6
   node - "$target" "$reviewed" <<'PIN'
 const {execFileSync} = require("node:child_process");
 const {createHash} = require("node:crypto");
@@ -47,7 +47,24 @@ if (normalized === tree || !guard.includes("\nreviewed=" + expected + "\n") || d
 }
 PIN
   # The queue, external billing and storage formats must still be identical.
-  git diff --quiet "$previous" "$target" -- lib/{study-transition,study-job-store,study-jobs,local-write-group,material-files,material-commit,aws-dynamodb,billing-store,billing-service,billing-identity,ai-cost-store,ai-usage-store}.js scripts/{release-backup,stage-client-assets,finish-release}.js package-lock.json
+  git diff --quiet "$previous" "$target" -- lib/{study-transition,study-job-store,study-jobs,local-write-group,material-files,material-commit,aws-dynamodb,billing-store,billing-service,billing-identity,ai-cost-store,ai-usage-store}.js scripts/{release-backup,stage-client-assets,finish-release}.js
+  # Only the root package version changes. Compare every other byte, including all dependencies.
+  node - "$previous" "$target" <<'LOCK'
+const { execFileSync } = require("node:child_process");
+const assert = require("node:assert/strict");
+const [old, next] = process.argv.slice(2);
+for (const file of ["package.json", "package-lock.json"]) {
+  const load = rev => execFileSync("git", ["show", rev + ":" + file], {encoding:"utf8"});
+  const before = load(old), after = load(next);
+  let upgraded = before.replace('    "version": "2.0.0",', '    "version": "3.0.0",');
+  if (file === "package-lock.json") {
+    upgraded = upgraded.replace('            "version": "2.0.0",', '            "version": "3.0.0",');
+    assert.equal(JSON.parse(after).packages[""].version, "3.0.0");
+  }
+  assert.equal(JSON.parse(after).version, "3.0.0");
+  assert.ok(upgraded === after, "Unexpected dependency or package change in " + file);
+}
+LOCK
   echo "architecture-200"
 else
 # Both sides must share the reviewed worker, request index and recovery format.

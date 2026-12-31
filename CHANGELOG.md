@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 3.0.0 — 2026-12-31 — Modular workspace and AI allowance
 
+Major release from AWS 2.0.0 (`ff972be`). Promote the modular workspace, direct dispatch and compact AI allowance from B 112. The application keeps existing storage formats, account permissions, usage limits and billing rules. Retain the other five B-only entries on B.
+
+- Show the unlimited balance and refresh control in one row. Show the plan and remaining percentage once for weekly allowances. Expand for progress, reset time, plan options and refresh.
 - Qualify the architecture transition against the 2.0.0 production reader. Protect acknowledged writes during the rollback window, compare independent reconstructions at shutdown and rehearse both switch directions with a private process manager. See [recovery procedures](docs/architecture-recovery.md).
 
 - Confirm the account and session together when opening the workspace after password sign-in. Keep both checks when tab storage is unavailable. Route requests and workspace actions directly to their handlers and load shared rules on demand. No storage migration is required.

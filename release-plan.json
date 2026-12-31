@@ -1,8 +1,11 @@
 {
-  "previousCommit": "25daae4c57293546d4ec02c145a22951422cd34d",
-  "previousVersion": "1.44.0",
-  "version": "2.0.0",
+  "previousCommit": "ff972be8e4e96e1a6bf1989944274b0bcabf3480",
+  "previousVersion": "2.0.0",
+  "version": "3.0.0",
   "level": "major",
-  "reason": "Replace the monolithic request and persistence paths with modular services, grouped local commits, durable task receipts and verified writer handover.",
-  "features": ["modular-service-boundaries", "grouped-local-writes", "durable-study-recovery", "verified-release-handover"]
+  "reason": "Split workspace, HTTP and data access into domain modules, use direct dispatch, protect writes during the architecture transition and simplify the AI allowance display.",
+  "features": [
+    "ai-allowance-layout",
+    "workspace-architecture-routing"
+  ]
 }

@@ -1,5 +1,13 @@
 # StudyBridge Version Archive
 
+## 3.0.0 — 2026-12-31 — Modular workspace and AI allowance
+
+Major release from AWS 2.0.0 (`ff972be`). Promote the modular workspace, direct dispatch and compact AI allowance from B 112. The application keeps existing storage formats, account permissions, usage limits and billing rules. Retain the other five B-only entries on B.
+
+- Show the unlimited balance and refresh control in one row. Show the plan and remaining percentage once for weekly allowances. Expand for progress, reset time, plan options and refresh.
+- Split workspace actions, HTTP handlers and data access by domain. Keep the existing service and database. Verify the old reader and replay writes during the [recovery window](architecture-recovery.md).
+
+
 ## 2.0.0 — 2026-12-28 — Service and storage architecture
 
 Major release from 1.44.0. Split API handlers and page controllers, group local writes, and coordinate task receipts, usage accounting, material commits and shutdown. Keep existing public account access and the production feature catalog. Preserve drafts and prevent duplicate submissions after an interruption. Require verified restore and compatible writer protocols for future rollbacks. See [the module map](module-map.md) and [handover procedure](study-rollback.md).

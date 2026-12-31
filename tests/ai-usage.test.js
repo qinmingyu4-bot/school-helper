@@ -298,7 +298,7 @@ for (const dynamo of [false, true]) test(`${dynamo ? "DynamoDB" : "local"} clock
 
 function allowancePanel(t, responses) {
   const { create } = require("../public/ai-usage");
-  const summary = {}, panel = { contains: () => false }, calls = [];
+  const summary = {}, panel = { contains: () => false, hasAttribute: name => name === "data-usage-card" }, calls = [];
   const user = { id: "alice", role: "student" };
   const view = create({
     getUser: () => user,
@@ -323,6 +323,50 @@ function allowancePanel(t, responses) {
 const allowance = { usage: { userId: "alice", tier: "plus", remainingUsd: 1, limitUsd: 5 } };
 const workspace = { user: { id: "alice" } };
 const readAllowance = "/api/me/ai-usage", checkWorkspace = "/api/me?view=workspace";
+
+test("unlimited sidebar shows one balance and a direct refresh, while metered accounts keep details", async t => {
+  const ui = require("../public/i18n");
+  t.after(() => ui.setLanguage("zh-CN"));
+  const { view, panel } = allowancePanel(t, [{ usage: { userId: "alice", unlimited: true } }, 503, allowance]);
+  assert.match(view.disclosureHtml(), /data-usage-card/);
+  await view.refresh();
+  assert.equal(panel.innerHTML.match(/AI 额度/g)?.length, 1);
+  assert.equal(panel.innerHTML.match(/不限额/g)?.length, 1);
+  assert.doesNotMatch(panel.innerHTML, /<details|<summary|<progress/);
+  assert.match(panel.innerHTML, /data-usage-refresh title="刷新额度"/);
+  ui.setLanguage("en");
+  assert.match(panel.innerHTML, /Unlimited.*data-usage-refresh title="Refresh allowance"/);
+  assert.equal(await view.refresh(true), false);
+  assert.match(panel.innerHTML, /<p role="status">/);
+  assert.doesNotMatch(panel.innerHTML, /<details/);
+  await view.refresh(true);
+  assert.match(panel.innerHTML, /<details data-usage-disclosure>[\s\S]*<progress/);
+  assert.doesNotMatch(panel.innerHTML, /Unlimited/);
+});
+
+test("metered cards keep the tier and balance in one heading and retain all actions", async t => {
+  const ui = require("../public/i18n");
+  t.after(() => ui.setLanguage("zh-CN"));
+  const { view, panel, summary } = allowancePanel(t, [
+    { usage: { ...allowance.usage, resetsAt: "2027-01-04T01:30:00Z" } },
+    { usage: { ...allowance.usage, tier: "standard", canUpgrade: true, remainingUsd: 0 } }
+  ]);
+  await view.refresh();
+  assert.match(panel.innerHTML, /<summary>.*本周 AI 额度.*Plus.*data-usage-summary/);
+  assert.equal(summary.textContent, "剩余 20%");
+  assert.doesNotMatch(panel.innerHTML, /ai-usage-title|剩余 20%/);
+  assert.match(panel.innerHTML, /<progress max="100" value="20"/);
+  assert.match(panel.innerHTML, /恢复时间.*<\/p>/);
+  assert.match(panel.innerHTML, /data-usage-plans>查看套餐.*data-usage-refresh title="刷新额度"/);
+  ui.setLanguage("en");
+  assert.equal(summary.textContent, "Remaining 20%");
+  assert.match(panel.innerHTML, /Weekly AI allowance.*Plus/);
+  assert.match(panel.innerHTML, /View plans.*title="Refresh allowance"/);
+  await view.refresh(true);
+  assert.match(panel.innerHTML, /data-usage-upgrade>Upgrade to Plus/);
+  assert.match(panel.innerHTML, /Your weekly AI allowance is used up/);
+  assert.doesNotMatch(panel.innerHTML, /data-usage-plans/);
+});
 
 test("allowance rechecks the same account and retries only once on authorization failures", async t => {
   const { view, panel, calls, summary } = allowancePanel(t, [401, workspace, allowance, 403, workspace, 401]);

@@ -2,7 +2,8 @@
 
 ## Unreleased — AI allowance layout
 
-- Show unlimited AI allowance and a direct refresh button in one row in the main menu, course directory and settings. Keep weekly allowance details expandable for metered accounts.
+- Show unlimited AI allowance and a direct refresh button in one row in the main menu, course directory and settings.
+- Show the plan and remaining percentage once in the weekly allowance heading. Expand it to see a theme-aware progress bar, reset time, plan options and refresh control.
 
 ## 2.0.0 — 2026-12-28 — Service and storage architecture
 

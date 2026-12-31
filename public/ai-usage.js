@@ -8,7 +8,7 @@
   const refreshLabels = { idle: "刷新额度", loading: "刷新中…", success: "已刷新", error: "重试刷新" };
   const refreshIcon = "M13 6A5 5 0 1 0 13 10M13 2v4H9";
   function refreshButton(iconOnly = false) {
-    return `<button type="button" class="ai-usage-refresh" data-usage-refresh${iconOnly ? ` title="${ui.text(refreshLabels.idle)}"` : ""}>
+    return `<button type="button" class="ai-usage-refresh${iconOnly ? " ai-usage-icon" : ""}" data-usage-refresh${iconOnly ? ` title="${ui.text(refreshLabels.idle)}"` : ""}>
       <svg aria-hidden="true" viewBox="0 0 16 16"><path d="${refreshIcon}"/></svg>
       <span class="ai-usage-refresh-label">${Object.values(refreshLabels).map((label) => `<span class="ai-usage-refresh-size" aria-hidden="true">${ui.text(label)}</span>`).join("")}<span data-usage-refresh-label>${ui.text(refreshLabels.idle)}</span></span>
     </button><span class="ai-usage-refresh-status" data-usage-refresh-status role="status" aria-live="polite" aria-atomic="true"></span>`;
@@ -17,7 +17,7 @@
   const denied = "请重新验证访问权限。";
   const changed = "登录账号已变更，请刷新页面。";
   const authFailure = cause => cause.status === 401 || cause.status === 403;
-  function markup(data, error = "") {
+  function markup(data, error = "", inCard = false) {
     if (!data) {
       const login = error === expired || error === denied
         ? ` <a href="/login" target="_blank" rel="noopener">${ui.text("重新登录")}</a>` : "";
@@ -28,14 +28,22 @@
     </div>
       ${error ? `<p role="status">${esc(ui.text(error))}</p>` : ""}`;
     const percent = Math.floor(data.remainingUsd / data.limitUsd * 100);
-    const reset = data.resetsAt ? `${ui.text("恢复时间")} · ${new Date(data.resetsAt).toLocaleString(ui.locale())}` : ui.text("首次使用 AI 后，每 7 天恢复额度。");
-    return `<div class="ai-usage-title"><strong>${ui.text("本周 AI 额度")} · ${ui.membershipLabel(data.tier)}</strong><span>${ui.text("剩余")} ${percent}%</span></div>
+    const reset = data.resetsAt ? new Date(data.resetsAt) : null;
+    const resetText = reset ? `${ui.text("恢复时间")} · ${reset.toLocaleString(ui.locale(), {
+      year: inCard ? undefined : "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+    })}` : ui.text("首次使用 AI 后，每 7 天恢复额度。");
+    const heading = inCard ? "" : `<div class="ai-usage-title"><strong>${ui.text("本周 AI 额度")} · ${ui.membershipLabel(data.tier)}</strong><span>${ui.text("剩余")} ${percent}%</span></div>`;
+    const plans = data.canUpgrade ? `<button type="button" data-usage-upgrade>${ui.text("升级 Plus")}</button>`
+      : `<button type="button" data-usage-plans>${ui.text(inCard ? "查看套餐" : "查看会员套餐")}</button>`;
+    return `${heading}
       <progress max="100" value="${percent}" aria-label="${ui.text("剩余 AI 额度")}"></progress>
-      <p>${esc(reset)}</p>
+      <div class="ai-usage-footer">
+        <p${reset ? ` title="${esc(reset.toLocaleString(ui.locale()))}"` : ""}>${esc(resetText)}</p>
+        <div class="ai-usage-actions">${plans}${refreshButton(true)}</div>
+      </div>
       ${data.pendingUsd ? `<p>${ui.text("正在生成的任务已暂留部分额度，完成后按实际用量结算。")}</p>` : ""}
       ${data.estimatedUsd ? `<p>${ui.text("部分请求缺少实际用量，余额包含预估扣额；历史中断扣额可联系管理员核对。")}</p>` : ""}
       ${data.remainingUsd <= 0 ? `<p role="status">${ui.text("本周 AI 额度已用完，将在恢复时间自动补充。")}</p>` : ""}
-      <div class="ai-usage-actions">${refreshButton()}${data.canUpgrade ? `<button type="button" data-usage-upgrade>${ui.text("升级 Plus")}</button>` : `<button type="button" data-usage-plans>${ui.text("查看会员套餐")}</button>`}</div>
       ${error ? `<p role="status">${esc(ui.text(error))}</p>` : ""}`;
   }
   function create({ request, getUser, openBilling, doc = document }) {
@@ -61,17 +69,20 @@
     function disclosureHtml() {
       return '<div class="ai-usage-disclosure" data-ai-usage data-usage-card></div>';
     }
-    function cardHtml(content) {
+    function cardHtml() {
+      const content = markup(data, error, true);
       if (data?.unlimited) return content;
+      const tier = data?.tier === "plus" ? "Plus" : data?.tier === "pro" ? "Pro" : ui.text("普通版");
+      const title = data ? `${ui.text("本周 AI 额度")} <span class="ai-usage-tier">${tier}</span>` : ui.text("AI 额度");
       return `<details data-usage-disclosure>
-        <summary><span>${ui.text("AI 额度")}</span><span class="ai-usage-balance" data-usage-summary></span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></summary>
+        <summary><span>${title}</span><span class="ai-usage-balance" data-usage-summary></span><svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></summary>
         <div class="ai-usage-details">${content}</div>
       </details>`;
     }
     function render() {
-      const content = markup(data, error);
+      const card = cardHtml();
       for (const element of doc.querySelectorAll("[data-ai-usage]")) {
-        const html = element.hasAttribute("data-usage-card") ? cardHtml(content) : content;
+        const html = element.hasAttribute("data-usage-card") ? card : markup(data, error);
         if (rendered.get(element) === html) continue;
         const focusedAction = element.contains(doc.activeElement)
           ? ["summary", "[data-usage-refresh]", "[data-usage-upgrade]", "[data-usage-plans]"].find(selector => doc.activeElement.matches(selector)) : null;
